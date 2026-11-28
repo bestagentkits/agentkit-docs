@@ -61,15 +61,50 @@ ak run engineer/ak-bro "Giải thích repo này" --target opencode
 `ak run` khởi chạy `opencode run` với provider bạn đã cấu hình. OpenCode cần
 đăng nhập vào một provider hoạt động trước.
 
+## Hook trên OpenCode 2.x
+
+Từ AgentKit CLI `v3.3.0-beta.20`, bản cài cho OpenCode 2.x nối Hook của Kit vào
+một plugin do AgentKit sở hữu, `plugins/agentkit-<kit>/` bên dưới `.opencode/`
+(project) hoặc thư mục config của OpenCode (global). OpenCode 2.x tự nạp thư
+mục đó. Plugin chứa entrypoint `index.js` của bridge, `hooks.json` của Kit và
+các script Hook. Refresh ghi lại plugin và gỡ cài đặt xoá nó, nên đừng sửa tay.
+
+Bridge chạy các command Hook cho `PreToolUse`, `PostToolUse`, `SessionStart`,
+`UserPromptSubmit`, `SubagentStart`, `SubagentStop`, `Stop`, `PreCompact` và
+`SessionEnd`. Bản cài cảnh báo cho từng event Hook khác mà Kit dùng, vì OpenCode
+2.x không có plugin hook tương đương. Hook không chặn gì khi spawn lỗi, hết thời
+gian hoặc trả output sai định dạng. Chỉ một lệnh chặn rõ ràng, exit code `2`
+hoặc quyết định deny, mới dừng tool call, từ chối prompt hoặc nhắc lại session.
+
+AgentKit đọc major version từ `opencode --version` và coi là 2.x khi không chạy
+được binary. Đặt `AGENTKIT_OPENCODE_MAJOR=1` hoặc `2` để cố định, ví dụ khi
+`opencode` không có trên `PATH` lúc cài. Trên OpenCode 1.x, Hook vẫn là sidecar
+không hoạt động và không chạy.
+
+## MCP server trong `opencode.json`
+
+Từ AgentKit CLI `v3.3.0-beta.17`, bản cài gộp các MCP server của Kit vào file
+config của chính OpenCode. Với bản cài project, đó là file đầu tiên có sẵn trong
+`opencode.json`, `opencode.jsonc`, `.opencode/opencode.json` hoặc
+`.opencode/opencode.jsonc` ở thư mục gốc project, cùng thứ tự mà
+`opencode mcp add` dùng, hoặc một `opencode.json` mới. Bản cài global sửa file
+trong thư mục config của OpenCode. Server nằm dưới `mcp.<name>`, hoặc dưới
+`mcp.servers.<name>` khi file đã dùng layout của OpenCode 2.x.
+
+AgentKit sở hữu từng server theo tên, ghi trong `opencode-mcp-ownership.json`
+của Kit, không bao giờ sở hữu cả file. Comment và mọi key khác vẫn là của bạn.
+Server cùng tên do bạn hoặc `opencode mcp add` thêm, server do Kit khác sở hữu,
+hoặc server bạn đã sửa sau khi cài đều được giữ nguyên kèm cảnh báo. File config
+là link hoặc không parse được thì được để nguyên, kèm cảnh báo nêu cách sửa.
+Refresh gỡ các server mà Kit không còn export. Gỡ cài đặt chỉ xoá các server của
+Kit còn giữ đúng giá trị AgentKit đã ghi, và chỉ xoá file khi AgentKit đã tạo
+file đó và trong file không còn gì khác.
+
 ## Giới hạn đã biết
 
-- **Hook, output style và status line chỉ được giữ lại, không chạy.** Chúng
-  được lưu dưới dạng sidecar không hoạt động vì OpenCode chạy plugin JS/TS thay
-  vì shell hook và không có bề mặt output style hay status line.
-- **MCP server chưa được thêm vào `opencode.json`.** Cấu hình MCP của Kit vẫn là
-  sidecar không hoạt động; hiện tại hãy tự thêm server vào `opencode.json`. Theo
-  dõi tại
-  [bestagentkits/agentkit#937](https://github.com/bestagentkits/agentkit/issues/937).
+- **Output style và status line chỉ được giữ lại, không chạy.** OpenCode không
+  có bề mặt output style hay status line, nên chúng vẫn là sidecar không hoạt
+  động, giống Hook trên OpenCode 1.x.
 - **OpenCode 2.x chưa có cách liệt kê Skill ổn định.** `opencode debug skill`
   chỉ có trên 1.x; trên 2.x, hãy hỏi model liệt kê Skill.
 - **Skill trùng tên.** OpenCode cũng nạp `.claude/skills` và `.agents/skills`,
