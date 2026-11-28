@@ -1,0 +1,69 @@
+---
+title: ak host
+description: "Kiểm tra áp lực tài nguyên của máy trước khi chạy song song."
+---
+
+Từ AgentKit CLI `v3.3.0-beta.18`, `ak host` báo CPU, bộ nhớ, hoạt động của ổ đĩa
+vật lý, dung lượng trống và các process đang đọc ghi nhiều nhất trên máy, gộp
+thành một verdict. Build, test và agent chạy song song trên một máy thường làm
+nghẽn ổ đĩa trước CPU hay bộ nhớ, nên hãy kiểm tra máy trước khi chia việc chạy
+song song.
+
+| Verdict | Khi nào | Nên làm gì |
+| --- | --- | --- |
+| `go` | Không chỉ số nào vượt ngưỡng throttle | Bắt đầu việc nặng. |
+| `throttle` | Thời gian bận của ổ đĩa từ 70% hoặc độ trễ từ 50 ms, CPU từ 85%, hoặc bộ nhớ từ 88% | Chỉ thêm tối đa một việc nặng nữa. |
+| `hold` | Thời gian bận của ổ đĩa từ 90% hoặc độ trễ từ 100 ms, CPU từ 95%, hoặc bộ nhớ từ 95% | Không bắt đầu việc nặng mới; chờ rồi kiểm tra lại. |
+| `clean` | Một volume đang theo dõi còn ít hơn ngưỡng dung lượng trống (mặc định 25 GB) | Giải phóng dung lượng trước khi chạy thêm việc nặng. |
+| `unknown` | Không đo được chỉ số áp lực nào | Chạy lần lượt từng việc nặng. |
+
+Verdict là tín hiệu nghiêm trọng nhất. Chỉ số không đo được sẽ được báo là
+`null` kèm lý do, không bao giờ bị đoán. Mọi verdict đều exit `0`; hãy đọc
+verdict từ đầu ra.
+
+Quy trình thường dùng:
+
+1. [`ak host status`](./status) đo máy, hoặc đọc snapshot còn mới của watcher,
+   rồi in verdict.
+2. [`ak host watch --detach`](./watch) giữ một watcher cho toàn máy ghi snapshot
+   đó để mọi runtime đọc được ngay.
+3. [`ak host gate -- <cmd>`](./gate) chờ qua `hold` hoặc `clean`, rồi chạy một
+   lệnh nặng ở độ ưu tiên thấp.
+
+Engineer Kit cũng ship Hook `host-pressure-reminder`, đọc snapshot của watcher
+và nhắc agent điều tốc các lệnh nặng; xem [Hook của Engineer](../../../kits/engineer/hooks).
+
+Phần help nguyên bản dưới đây giữ nguyên thuật ngữ, cú pháp, tác động và điều kiện thực thi của CLI để đối chiếu chính xác.
+
+## Contract và help của lệnh
+
+Inspect host pressure before starting parallel work
+
+### Synopsis
+
+Reports CPU, memory, physical disk activity, free space and the processes moving the most I/O on this machine, folded into one verdict (go, throttle, hold, clean, unknown). Check status before fanning out parallel builds, tests or agents, keep one watcher running so every runtime reads a fresh snapshot, and run heavy commands through gate so they wait out a saturated disk and run at low priority.
+
+### Examples
+
+```
+  ak host status --json
+  ak host watch --detach
+  ak host gate -- go test ./...
+```
+
+### Options
+
+```
+  -h, --help             help for host
+      --json             Emit machine-readable JSON (implies --no-interactive)
+      --no-interactive   Disable interactive prompts (CI-safe)
+  -q, --quiet            Suppress non-error output on stderr
+  -V, --verbose          Extra diagnostic output on stderr (loses to --quiet)
+  -y, --yes              Assume yes for all prompts
+```
+
+### SEE ALSO
+
+* [ak host gate](./gate)	 - Wait out a saturated host, then run a heavy command at low priority
+* [ak host status](./status)	 - Sample CPU, memory, disk activity and free space into one verdict
+* [ak host watch](./watch)	 - Keep one machine-wide watcher writing the host status snapshot

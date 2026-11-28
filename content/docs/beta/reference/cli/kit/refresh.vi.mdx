@@ -62,6 +62,7 @@ Lệnh không có alias.
 | `--local` | `false` | Dùng nguồn cục bộ rõ ràng thay cho registry. |
 | `--no-backup` | `false` | Bỏ qua recovery snapshot trước khi refresh. |
 | `--registry-url <url>` | Biến môi trường hoặc mặc định bản phát hành | Ghi đè URL gốc của registry. |
+| `--rebuild-ownership` | `false` | Dựng lại bản ghi ownership native không đọc được hoặc bị thiếu, sau recovery snapshot. Bị từ chối cùng `--no-backup` khi có phần cần dựng lại. Xem [Dựng lại bản ghi ownership không đọc được](#dựng-lại-bản-ghi-ownership-không-đọc-được). |
 | `--remote` | `true` | Dùng remote registry có xác thực; không cần truyền rõ. |
 | `--switch-to-plugin` | `false` | Chọn Claude Code plugin delivery tại project hoặc user scope. |
 | `--target <ids>` | Các target đã cài được phát hiện | Chọn một hoặc nhiều emitter target phân tách bằng dấu phẩy, gồm `grok` và `pi`. |
@@ -264,6 +265,35 @@ ak backups verify <id>
 Dùng lệnh restore được báo khi snapshot nằm trong restore scope; nếu không, dùng
 thư mục khôi phục thủ công được báo. Khôi phục có giới hạn và restore nhiều tệp
 không được đảm bảo có tính giao dịch.
+
+### Dựng lại bản ghi ownership không đọc được
+
+Bản ghi ownership native của một Kit là cặp file
+`<lifecycle>/.agentkit/native-skill-paths.json` và `native-skill-hashes.json`.
+Khi một trong hai file bị hỏng, hoặc một đường dẫn đã ghi nhận không có hash,
+refresh, `--force`, `--fresh` và `ak update` sẽ từ chối thay vì đoán file nào
+thuộc Kit. Thông báo thường gặp là
+`native ownership for ... has no recorded hash; refusing refresh`. Thông báo từ
+chối, cùng `remediation` trong `--json` với reason `ownership.index_unreadable`,
+nêu đúng một lệnh khôi phục:
+
+```bash
+ak kit refresh <kit> [--global] --target <runtime> --rebuild-ownership --yes
+```
+
+Từ AgentKit CLI `v3.2.0-beta.12`, việc dựng lại chạy dưới lifecycle lock và lấy
+recovery snapshot trước, snapshot này giữ bản ghi cũ. File có bytes vẫn khớp Kit
+được ghi nhận lại. File khác đi được giữ và liệt kê là preserved. File mà bản ghi
+cũ nêu nhưng Kit không còn ship được giữ lại nhưng không còn được ghi nhận. Nếu
+thất bại, bản ghi cũ được khôi phục. Nếu việc dựng lại bị gián đoạn, refresh sẽ
+nêu lại đúng lệnh đó; hãy chạy lại.
+
+Khi install manifest bị thiếu hoặc ghi tên một Kit khác, việc dựng lại không chứng
+minh được thư mục gốc thuộc Kit. Lệnh từ chối với reason `ownership.root_unproven`
+và chỉ sang lệnh reset có xem trước
+`ak kit init <kit> [--global] --target <runtime> --fresh`. Khi bản ghi đọc được,
+cờ này không thay đổi gì và lần chạy là một refresh bình thường. Đừng bao giờ xoá
+hoặc sửa tay các file index để vượt qua lỗi từ chối.
 
 Codex không thể chiếu mọi Claude command, Hook matcher hoặc status-line feature.
 Refresh Engineer có thể báo một full drop task-state cùng hai shared narrow;

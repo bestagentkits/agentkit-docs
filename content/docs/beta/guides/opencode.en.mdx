@@ -61,14 +61,53 @@ ak run engineer/ak-bro "Explain this repo" --target opencode
 `ak run` starts `opencode run` with your configured provider. OpenCode must be
 signed in to a working provider first.
 
+## Hooks on OpenCode 2.x
+
+From AgentKit CLI `v3.3.0-beta.20`, an install for OpenCode 2.x bridges the
+Kit's Hooks into an AgentKit-owned plugin, `plugins/agentkit-<kit>/` below
+`.opencode/` (project) or the OpenCode config root (global). OpenCode 2.x loads
+that directory automatically. The plugin holds the bridge entrypoint
+`index.js`, the Kit's `hooks.json`, and its Hook scripts. Refresh rewrites it
+and uninstall removes it, so do not edit it.
+
+The bridge runs command Hooks for `PreToolUse`, `PostToolUse`, `SessionStart`,
+`UserPromptSubmit`, `SubagentStart`, `SubagentStop`, `Stop`, `PreCompact`, and
+`SessionEnd`. The install warns about each other Hook event the Kit uses,
+because OpenCode 2.x has no equivalent plugin hook. A Hook fails open on a
+spawn error, timeout, or malformed output. Only an explicit block, exit code
+`2` or a deny decision, stops the tool call, rejects the prompt, or re-prompts
+the session.
+
+AgentKit reads the major version from `opencode --version` and assumes 2.x when
+it cannot run the binary. Set `AGENTKIT_OPENCODE_MAJOR=1` or `2` to pin it, for
+example when `opencode` is not on `PATH` at install time. On OpenCode 1.x the
+Hooks stay an inactive sidecar and are not run.
+
+## MCP servers in `opencode.json`
+
+From AgentKit CLI `v3.3.0-beta.17`, the install merges the Kit's MCP servers
+into OpenCode's own config file. For a project install that is the first
+existing `opencode.json`, `opencode.jsonc`, `.opencode/opencode.json`, or
+`.opencode/opencode.jsonc` in the project root, the same order
+`opencode mcp add` uses, or a new `opencode.json`. A global install edits the
+file in the OpenCode config root. Servers go under `mcp.<name>`, or under
+`mcp.servers.<name>` when the file already uses the OpenCode 2.x layout.
+
+AgentKit owns each server by name, recorded in the Kit's
+`opencode-mcp-ownership.json`, never the whole file. Comments and every other
+key stay yours. A server with the same name that you or `opencode mcp add`
+added, one another Kit owns, or one you edited after install is preserved with
+a warning. A config file that is a link or does not parse is left unchanged,
+with a warning that names the fix. Refresh retires servers the Kit no longer
+exports. Uninstall removes only the Kit's servers that still hold the value
+AgentKit wrote, and removes the file only when AgentKit created it and nothing
+else is left in it.
+
 ## Known limits
 
-- **Hooks, output styles, and the status line are kept, not run.** They are
-  stored as inactive sidecars because OpenCode runs JS/TS plugins instead of
-  shell hooks and has no output-style or status-line surface.
-- **MCP servers are not added to `opencode.json` yet.** Kit MCP config stays an
-  inactive sidecar; add servers to `opencode.json` yourself for now. Tracked in
-  [bestagentkits/agentkit#937](https://github.com/bestagentkits/agentkit/issues/937).
+- **Output styles and the status line are kept, not run.** OpenCode has no
+  output-style or status-line surface, so they stay inactive sidecars, as do
+  Hooks on OpenCode 1.x.
 - **OpenCode 2.x has no stable skill listing.** `opencode debug skill` exists
   only on 1.x; on 2.x, ask the model to list its skills.
 - **Duplicate skills.** OpenCode also loads `.claude/skills` and

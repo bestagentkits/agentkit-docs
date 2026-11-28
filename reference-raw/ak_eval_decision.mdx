@@ -10,7 +10,77 @@ Compare an explicitly enabled semantic judgment with a legacy decision
 
 ### Synopsis
 
-Run a shadow profile: domain-routing, fix-complexity, orchestration-risk, or skill-routing-eval. Input contains consumer, compact state and legacy answers. User-scope semantic_decision consent and a credential are required for external evaluation. Invoking this command does not enable the provider.
+Run a shadow profile: domain-routing, fix-complexity, orchestration-risk, skill-routing-eval, test-impact, or e2e-classification. Input contains consumer, compact state and legacy answers: a criterion for each choice question, true or false for a boolean, a rubric label for a score. Agreement omits a boolean between 0.2 and 0.8 and a score whose most likely labels tie. The other semantic_decision consumers have their own commands: review-triage (ak eval triage), workflow-controller (ak eval workflow) and ui-regression (ak eval ui). User-scope semantic_decision consent and a credential are required for external evaluation. Invoking this command does not enable the provider.
+
+Request: one JSON object &#123;consumer, state, legacy&#125;. Field types are strict; an invalid request names the failing location (consumer, state.&lt;field&gt;, legacy.&lt;id&gt;) and the expected type or values.
+
+domain-routing
+  state: object
+    state.summary string (required, non-blank, at most 2000 bytes)
+    state.catalog array of object (1 to 15 entries)
+    state.catalog[].id string (unique, matches ^[a-z][a-z0-9-]&#123;0,63&#125;$, not none)
+    state.catalog[].description string (required, non-blank, at most 500 bytes)
+  legacy.domain: none or one state.catalog[].id
+
+e2e-classification
+  state: array of 1 to 8 objects
+    state[].id string (unique, matches ^[a-z][a-z0-9-]&#123;0,63&#125;$)
+    state[].global_mutation boolean
+    state[].process_mutation boolean
+    state[].external_runtime boolean
+    state[].harness_calls boolean
+    state[].unknown_effects boolean
+  legacy.&lt;state[].id&gt;: exclusive-process|external-runtime|parallel-hermetic|serial-global
+
+fix-complexity
+  state: object
+    state.summary string (required, non-blank, at most 2000 bytes)
+    state.changed_files integer (count of changed files, 0 to 100000; not a list of paths)
+    state.root_cause_confirmed boolean
+    state.architecture_decision boolean
+    state.security_sensitive boolean
+  legacy.complexity: complex|moderate|simple
+
+orchestration-risk
+  state: object
+    state.task string (one of scout|architecture|implement|review|audit|security|test|docs|mechanical|arbiter)
+    state.effect string (one of read-only|scoped-write|high-impact-write|external|destructive)
+    state.importance string (one of normal|high)
+    state.parallel boolean
+  legacy.risk: R0|R1|R2|R3
+  legacy.capability: C1|C2|C3
+
+skill-routing-eval
+  state: object
+    state.catalog array of object (2 to 127 entries)
+    state.catalog[].id string (unique, matches ^[A-Za-z0-9][A-Za-z0-9_.:-]&#123;0,63&#125;$, not none)
+    state.catalog[].name string (required, non-blank, at most 256 bytes)
+    state.catalog[].description string (required, non-blank, at most 2048 bytes)
+    state.catalog[].when_to_use string (optional, at most 2048 bytes)
+    state.catalog[].keywords array of string (optional, at most 32 non-blank entries of at most 128 bytes)
+    state.cases array of object (1 to 8 entries)
+    state.cases[].id string (unique, matches ^[A-Za-z0-9][A-Za-z0-9_.:-]&#123;0,63&#125;$)
+    state.cases[].prompt string (required, non-blank, at most 1500 bytes; must not force a skill with $&lt;name&gt;, /&lt;name&gt; or a namespaced name)
+  legacy.&lt;state.cases[].id&gt;: none or one state.catalog[].id
+
+test-impact
+  state: object
+    state.changed_paths array of string (at most 4096 entries of at most 2048 bytes)
+    state.summary string (optional, at most 2048 bytes)
+    state.groups array of object (1 to 2 entries)
+    state.groups[].id string (unique, non-empty, at most 128 bytes)
+    state.groups[].owned_paths array of string (at most 4096 entries)
+    state.groups[].dependencies array of string (optional, at most 1024 entries)
+    state.groups[].mandatory boolean
+    state.groups[].critical boolean
+    state.groups[].class string (one of exclusive-process|external-runtime|parallel-hermetic|serial-global)
+    state.groups[].test_names array of string (optional, at most 1024 entries)
+    state.groups[].co_changes integer (optional, 0 or more)
+    state.groups[].failures integer (optional, 0 or more)
+  legacy.g&lt;N&gt;-relevance: false|true
+  legacy.g&lt;N&gt;-risk: low|moderate|high
+  legacy.g&lt;N&gt;-broaden: false|true
+  legacy.g&lt;N&gt;-class: exclusive-process|external-runtime|parallel-hermetic|serial-global
 
 Effects:
   When explicitly configured, sends bounded redacted facts to the provider and may incur charges. Prints local comparison only; never changes the legacy decision or persists input.
