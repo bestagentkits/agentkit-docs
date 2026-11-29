@@ -1,6 +1,6 @@
 ---
 title: ak skill repair
-description: Repair a verified corrupt skill runtime with a per-skill lock and explicit shared-cache recovery limits.
+description: Repair a verified corrupt skill runtime with a per-skill lock, and recover when the shared env cache itself is broken.
 ---
 
 Use `ak skill repair` only after `ak skill verify` reports `corrupt`.
@@ -23,7 +23,7 @@ for `corrupt`:
 
 | Verified state | Behavior |
 | --- | --- |
-| `corrupt` | Remove the per-skill record, then run the install primitive. |
+| `corrupt` | Remove the per-skill record, then run the install primitive. If the shared cache entry is broken, change nothing and exit `1` instead. |
 | `ok` | No-op. |
 | `missing` | No-op; use `ak skill install`. |
 | `unknown` | No-op, including when `AGENTKIT_SKILL_RUNTIME=0`. |
@@ -33,9 +33,34 @@ repair from a no-op.
 
 Repair does not delete the content-addressed cache, make a snapshot, or roll back
 the removed record if reinstall fails. It can fix a bad manifest by pointing the
-record at a ready cache. A damaged cache directory is preserved and can cause the
-reinstall to fail; there is no cache-prune command in this family. Before moving
-any reported cache hash aside, check that no other manifest references it.
+record at a ready cache.
+
+## Broken shared cache
+
+Reinstall builds into the cache entry for the skill's current `runtime:`
+declaration, `~/.agentkit/cache/<runtime-hash>/`, and cannot build over a broken
+one. When that entry exists but is unusable, for example because
+`venv/pyvenv.cfg`, `node_modules`, or the venv interpreter is missing, repair
+refuses before it removes anything:
+
+- The per-skill record stays, so `ak skill verify` keeps reporting `corrupt`
+  and a repeated repair fails the same way.
+- The command exits `1`. The message names the cache directory; under `--json`
+  the error envelope uses error code `conflict` and remediation reason
+  `skill_env.broken_cache`.
+
+Delete the directory the message names, then repair again. On macOS or Linux:
+
+```bash
+rm -rf <cache-dir-from-message>
+ak skill repair <kit>/<skill>
+```
+
+The entry is a rebuildable cache, and its path comes from the declaration, never
+from the record, so a tampered record cannot point the remediation at another
+directory. Skills with an identical declaration share that entry, so one
+successful repair also restores them. Repair does not rebuild a broken cache
+entry on its own.
 
 ## Prompts, output, and exits
 
@@ -46,7 +71,7 @@ object and `--quiet` does not hide the line.
 | Exit | Meaning |
 | --- | --- |
 | `0` | Repair completed or the verified state required no action. |
-| `1` | The lock was busy, verification failed, or remove/reinstall failed. Missing `uv` or `pnpm` during reinstall also uses `1`. |
+| `1` | The lock was busy, verification failed, the shared cache entry is broken (nothing changed), or remove/reinstall failed. Missing `uv` or `pnpm` during reinstall also uses `1`. |
 | `2` | The reference or flags were invalid. |
 | `4` | The source skill has no runtime block. |
 | `5` | The source kit or skill was not found. |
