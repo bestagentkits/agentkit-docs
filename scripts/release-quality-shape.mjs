@@ -15,12 +15,11 @@ export const RELEASE_SHAPE_BASELINE = Object.freeze({
   // Per-channel route counts follow each channel's immutable evidence. The
   // shape guard still requires Beta to contain every Stable route; the Kit
   // catalog guard separately enforces each channel's exact inventory snapshot.
-  // The v3.0.0 promotion whole-copied Beta into Stable, so both channels carry
-  // the same route set until Beta authors routes ahead of the next promotion.
-  // Beta adds guides/cloud-and-ci, guides/opencode and the four ak host pages
-  // ahead of the next promotion.
-  sourceRoutesPerLocaleChannel: { stable: 561, beta: 609 },
-  routesPerLocaleChannel: { stable: 560, beta: 608 },
+  // The v3.2.0 promotion whole-copied the docs/v3.2.0-beta.13 Beta snapshot
+  // into Stable. Beta adds guides/opencode and the four ak host pages ahead of
+  // the next promotion.
+  sourceRoutesPerLocaleChannel: { stable: 604, beta: 609 },
+  routesPerLocaleChannel: { stable: 603, beta: 608 },
   reviewedSourceOnlyRoutes: [
     {
       route: 'changelog',
