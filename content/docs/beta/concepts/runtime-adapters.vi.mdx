@@ -214,7 +214,7 @@ các bề mặt hoạt động khác nhau:
 | Grok Build | Target Kit registry đã ký với projection native. Rule, Skill, Agent và Hook được hỗ trợ nằm dưới `<project>/.grok` hoặc `${GROK_HOME:-~/.grok}`; metadata lifecycle nằm riêng dưới `<project>/.agentkit/adapters/grok/<kit>` hoặc `${AGENTKIT_HOME:-~/.agentkit}/adapters/grok/<kit>`. Script dùng cho hook của Kit có bản sao chạy được dưới `.grok/hooks/scripts/`, nằm cạnh hook, để `require('../scripts/...')` trong hook resolve được; cài đặt và refresh giữ chúng luôn mới, gỡ cài đặt sẽ xóa chúng. Command và export không được hỗ trợ vẫn là sidecar không hoạt động. Cài từ nguồn cục bộ vẫn khả dụng cho development và CI. |
 | Pi | Projection Kit `--target pi` đã đăng ký ở source. `ak setup --adapter` và onboard `--target` liệt kê `pi` như Kit target chỉ emit. Bản cài project ghi Skill portable `ak-<slug>` dưới `.pi/skills/`, Agent đã remap dưới `.pi/agents/`, rule thuộc sở hữu dưới `.pi/rules/` và extension first-party dưới `.pi/extensions/`. Bản cài global có điều kiện ghi trực tiếp dưới profile Pi coding-agent đang hoạt động. Pi vẫn là spike cho dispatch: không có `ak run --target pi`, không wrap harness đầy đủ, không ghi `.pi/commands/`, và sidecar không hoạt động vẫn nằm trong lifecycle ownership. Pi giữ native TUI footer theo mặc định; AgentKit chỉ gọi `setFooter` khi được truyền `statuslineMode` khác `none` một cách tường minh. |
 | Oh My Pi | Target cài native cho scope project hoặc người dùng, đồng thời hỗ trợ dispatch Skill không tương tác qua `ak run --target omp`. Skill, Agent, rule và instruction của Kit dùng các bề mặt discovery native của OMP; export không được hỗ trợ vẫn là sidecar không hoạt động. Oh My Pi tự quản backend và credential đã cấu hình. |
-| OpenCode | Projection native (Production, kênh beta). Skill, Agent và command nằm dưới `<project>/.opencode/` hoặc `$XDG_CONFIG_HOME/opencode` (mặc định `~/.config/opencode`, ghi đè bằng `AGENTKIT_OPENCODE_HOME`), còn rule được gộp vào một phần Kit có marker giới hạn trong `AGENTS.md`, và gỡ cài đặt chỉ xoá phần đó. Agent được projection với `mode: subagent` và không có model, nên model của session hoặc `opencode.json` được áp dụng. Từ `v3.3.0-beta.17`, MCP server của Kit được gộp vào `opencode.json` của project hoặc global, với quyền sở hữu theo từng server. Từ `v3.3.0-beta.20`, Hook chạy trên OpenCode 2.x qua một plugin do AgentKit sở hữu trong `plugins/agentkit-<kit>/`. Hook trên OpenCode 1.x, status line, output style, schema và script vẫn là sidecar không hoạt động. OpenCode cũng nạp `.claude/skills` và `.agents/skills`, nên một Skill Claude Code hoặc Codex cùng tên sẽ được hiển thị hai lần; bản cài cảnh báo và không đụng tới bản nào. |
+| OpenCode | Projection native (Production, kênh beta). Skill, Agent và command nằm dưới `<project>/.opencode/` hoặc `$XDG_CONFIG_HOME/opencode` (mặc định `~/.config/opencode`, ghi đè bằng `AGENTKIT_OPENCODE_HOME`), còn rule được gộp vào một phần Kit có marker giới hạn trong `AGENTS.md`, và gỡ cài đặt chỉ xoá phần đó. Agent được projection với `mode: subagent` và không có model, nên model của session hoặc `opencode.json` được áp dụng. Từ `v3.3.0-beta.17`, MCP server của Kit được gộp vào `opencode.json` của project hoặc global, với quyền sở hữu theo từng server. Từ `v3.3.0-beta.20`, Hook chạy trên OpenCode 2.x qua một plugin do AgentKit sở hữu trong `plugins/agentkit-<kit>/`. Hook trên OpenCode 1.x, status line, output style, schema và script vẫn là sidecar không hoạt động. OpenCode cũng nạp `.claude/skills` và `.agents/skills`, nên một Skill Claude Code hoặc Codex cùng tên sẽ được hiển thị hai lần. Chỉ bản cài project kiểm tra các root đó trong project và cảnh báo kèm đường dẫn; bản cài global không in cảnh báo này. Không bản cài nào đụng tới các bản đó. |
 
 ### Projection và discovery trên Pi
 
@@ -278,13 +278,18 @@ projection Kit để runtime discover; `ak run <kit>/<skill> --target omp` chạ
 một Skill đã resolve qua OMP CLI cục bộ mà không thay thế inventory đã cài hoặc
 thay đổi selector `<kit>/<skill>`.
 
-OMP trong project đã trust cũng discover `.agents/skills` của project. Nếu các
-dạng canonical như `ak-advise` và `ak-advise` xung đột, bản cài OMP project dưới
-`.omp/skills` che bản trong `.agents/skills` của project. Khi dùng bản cài OMP
-global từ project đã trust đó, bản `.agents/skills` của project che bản trong
-profile OMP. `ak kit init --target omp` cảnh báo rồi tiếp tục: lệnh vẫn emit nội
-dung OMP, không xóa hoặc viết lại Skill nào, không thay đổi `.agents` hay setting
-OMP, đồng thời không cần `--force` và không trả exit `6`.
+OMP trong project đã trust cũng discover `.agents/skills` của project, nhưng xếp
+nó sau `.omp/skills` của project và `skills/` của profile OMP (và trước
+`~/.agents/skills` của người dùng), nên bản OMP do AgentKit cài thắng khi trùng
+tên ở cả hai scope. OMP âm thầm bỏ bản thấp hơn nếu giống hệt, còn bản thấp hơn
+có nội dung khác vẫn dùng được dưới một tên có namespace kèm thông báo name
+collision của OMP. Chỉ bản cài OMP project cảnh báo khi `.agents/skills` của
+project có Skill cùng tên mà `SKILL.md` khác với bản trong `.omp/skills`, và
+cảnh báo nêu đường dẫn đó; bản giống hệt từng byte được bỏ qua vì OMP âm thầm bỏ
+chúng. Bản cài và update global không bao giờ kiểm tra thư mục hiện tại và không
+cảnh báo. Cảnh báo không bỏ qua emission OMP, không xóa hoặc viết lại Skill nào,
+không thay đổi `.agents` hay setting OMP, đồng thời không cần `--force` và không
+trả exit `6`.
 
 Hook command exec-form native trên Grok dùng launcher
 `agentkit-grok-envelope-shim.cjs` thuộc quyền sở hữu để bổ sung field và tên tool
