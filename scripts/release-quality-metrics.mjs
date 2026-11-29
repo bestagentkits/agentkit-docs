@@ -41,7 +41,9 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // bytes, so the budget rounds up to the next 10 MB again.
     // The v3.2.0 promotion adds 43 Stable routes per locale (560 -> 603); the
     // Linux CI fresh build is 5_257_815_724 bytes, rounded up to the next 10 MB.
-    outputBudgetBytes: 5_260_000_000,
+    // The Beta ak skill env page (one route per locale) brings the Linux fresh
+    // build to 5_266_100_977 bytes, rounded up to the next 10 MB again.
+    outputBudgetBytes: 5_270_000_000,
     fileCount: 23_584,
     // Grows with the same per-route file allowance as the 485 -> 517 step.
     // After the v3.2.0 promotion the Linux CI fresh build has 31_727 files; the
