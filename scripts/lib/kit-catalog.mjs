@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { promotionReceiptDigest } from './stable-promotion.mjs';
 
 export const CLASSIFICATIONS = Object.freeze([
   'public',
@@ -499,7 +500,20 @@ function validateManifestObject(manifest, expected, label, errors) {
   if (manifest.runtime !== expected.runtime) errors.push(`${label}.runtime: expected ${expected.runtime}`);
   if (manifest.kitId !== expected.kitId) errors.push(`${label}.kitId: expected ${expected.kitId}`);
   if (manifest.sourceCommit !== expected.sourceCommit) errors.push(`${label}.sourceCommit: expected ${expected.sourceCommit}`);
-  if (manifest.requiredCliVersion !== expected.version) errors.push(`${label}.requiredCliVersion: expected ${expected.version}`);
+  if (manifest.requiredCliVersion !== expected.version) {
+    // Upstream agentkit 59245e649 (docs/specs/remote-registry-contract.md,
+    // "Required CLI version"): a stable Kit X.Y.Z declares the Beta it was
+    // promoted from, X.Y.Z-beta.N, as its CLI floor. Accept exactly that Beta,
+    // read from the committed promotion receipt, and only on the stable channel.
+    const floor = expected.promotedFloor;
+    if (expected.channel !== 'stable') {
+      errors.push(`${label}.requiredCliVersion: expected ${expected.version}`);
+    } else if (!floor || floor.error) {
+      errors.push(`${label}.requiredCliVersion: expected ${expected.version} or the promoted Beta floor (${floor?.error ?? 'no promotion receipt'})`);
+    } else if (manifest.requiredCliVersion !== floor.version) {
+      errors.push(`${label}.requiredCliVersion: expected ${expected.version} or the promoted Beta floor ${floor.version}`);
+    }
+  }
   if (manifest.adapterSchemaVersion !== 'agentkit-adapter.v1') errors.push(`${label}.adapterSchemaVersion: expected agentkit-adapter.v1`);
   if (typeof manifest.tier !== 'string' || !manifest.tier) errors.push(`${label}.tier: must be a non-empty string`);
   if (manifest.createdAt !== expected.syncedAt) errors.push(`${label}.createdAt: expected channels.json syncedAt ${expected.syncedAt}`);
@@ -616,6 +630,45 @@ async function enumerateCatalogEvidenceFiles({ root, rootReal, errors }) {
 // Offline scope only: this verifies committed manifest/sidecar bytes and the
 // archive digest metadata they bind. It does not prove remote availability or
 // verify the manifest's embedded signature.
+// readPromotedFloor returns the CLI floor a stable binding may declare: the
+// promotedFrom Beta version from the committed receipt
+// docs-promotions/<stable tag>.json. The receipt must be a regular in-repo
+// file whose digest verifies and whose Stable identity matches the binding;
+// check-stable-promotion validates the rest of it. Any defect is reported as an
+// error, so a manifest that relies on the floor fails closed.
+async function readPromotedFloor({ root, rootReal, channelValue }) {
+  const tag = channelValue?.tag;
+  const version = channelValue?.version;
+  if (typeof tag !== 'string' || !/^v\d+\.\d+\.\d+$/.test(tag) || tag.slice(1) !== version) {
+    return { error: 'stable binding tag is not a release tag' };
+  }
+  const receiptPath = `docs-promotions/${tag}.json`;
+  const absolute = resolve(root, receiptPath);
+  let receipt;
+  try {
+    const [fileStat, actualReal] = await Promise.all([lstat(absolute), realpath(absolute)]);
+    if (!fileStat.isFile() || actualReal !== resolve(rootReal, receiptPath.split('/').join(sep))) {
+      return { error: `${receiptPath} must be a regular file inside the repository` };
+    }
+    receipt = parseJsonStrict(await readFile(absolute, 'utf8'), receiptPath);
+  } catch (error) {
+    return { error: error.code === 'ENOENT' ? `missing ${receiptPath}` : `${receiptPath}: ${error.message}` };
+  }
+  if (!isObject(receipt) || receipt.kind !== 'stable-docs-promotion' || receipt.schemaVersion !== 1) {
+    return { error: `${receiptPath} is not a stable docs promotion receipt` };
+  }
+  if (receipt.receiptDigest !== promotionReceiptDigest(receipt)) return { error: `${receiptPath} receiptDigest does not verify` };
+  if (receipt.stableTag !== tag || receipt.stableVersion !== version || receipt.stableSourceSha !== channelValue.sourceCommit) {
+    return { error: `${receiptPath} does not bind the stable channel ${tag} at ${channelValue.sourceCommit}` };
+  }
+  const promoted = typeof receipt.promotedFrom === 'string' ? receipt.promotedFrom.replace(/^v/, '') : '';
+  const escaped = version.replace(/[.]/g, '\\.');
+  if (!new RegExp(`^${escaped}-beta\\.\\d+$`).test(promoted)) {
+    return { error: `${receiptPath} promotedFrom is not a ${version} Beta` };
+  }
+  return { version: promoted };
+}
+
 export async function validateCatalogEvidence({ registry, channelsIdentity, root }) {
   const errors = [];
   const tuples = new Set();
@@ -632,6 +685,7 @@ export async function validateCatalogEvidence({ registry, channelsIdentity, root
     const channelValue = registry.channels?.[channel];
     const channelIdentity = channelsIdentity?.[channel];
     if (!isObject(channelValue) || !isObject(channelIdentity)) continue;
+    const promotedFloor = channel === 'stable' ? await readPromotedFloor({ root, rootReal, channelValue }) : null;
     if (registry.schemaVersion === 3) {
       const record = channelValue.runtimeContract;
       const bytes = await readEvidenceBytes({ root, rootReal, record, expectedPath: `release-evidence/runtime-contracts/${channelValue.sourceCommit}.json`, label: `${channel}.runtimeContract`, errors });
@@ -678,6 +732,7 @@ export async function validateCatalogEvidence({ registry, channelsIdentity, root
             kitId,
             sourceCommit: channelValue.sourceCommit,
             syncedAt: channelIdentity.syncedAt,
+            promotedFloor,
             archive: triad.archive,
             sidecar: triad.sidecar,
             names,
