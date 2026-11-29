@@ -53,9 +53,9 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Counts follow each channel's reviewed route inventory. Equal Kit artifact
     // snapshots require equal Kit route coverage across Stable and Beta. The
     // v3.2.0 promotion whole-copied the docs/v3.2.0-beta.13 Beta snapshot into
-    // Stable. Beta indexes guides/opencode and the four ak host pages ahead of
-    // the next promotion.
-    searchPagesPerLocaleChannel: { stable: 602, beta: 607 },
+    // Stable. Beta indexes guides/opencode, the four ak host pages and the
+    // ak skill env page ahead of the next promotion.
+    searchPagesPerLocaleChannel: { stable: 602, beta: 608 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.
