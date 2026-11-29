@@ -60,6 +60,7 @@ The command has no alias.
 | `--kits-dir <dir>` | Empty | Select an explicit local kit source. |
 | `--local` | `false` | Use the explicit local source instead of the registry. |
 | `--no-backup` | `false` | Skip the pre-refresh recovery snapshot. |
+| `--rebuild-ownership` | `false` | Rebuild an unreadable or missing native ownership record after the recovery snapshot. Refused with `--no-backup` when something will be rebuilt. See [Rebuild an unreadable ownership record](#rebuild-an-unreadable-ownership-record). |
 | `--registry-url <url>` | Environment or release default | Override the registry base URL. |
 | `--remote` | `true` | Use the authenticated remote registry; explicit use is unnecessary. |
 | `--switch-to-plugin` | `false` | Select Claude Code plugin delivery at project or user scope. |
@@ -236,8 +237,16 @@ manifests, and removes stale paths whose recorded hashes still match disk.
   generation dropped, the old hook files (that script and the helpers it loads)
   are kept and reported, so the extension never runs a missing file.
 - Unknown files are preserved and are not adopted into ownership.
+- A Skill alias that a personal Kit overlay took over with
+  [`ak skills kit apply`](../skills/kit/apply) is skipped in that runtime and
+  scope, with a notice; the overlay stays.
 - Unsafe linked paths and empty intended-output sets fail closed or are skipped
   with warnings instead of triggering broad deletion.
+
+After a project is moved or copied, a project refresh first re-keys the
+ownership records that still name the old location onto the current project and
+prints `project files were moved or copied from …: re-keyed N ownership record(s) …`
+with the backup that holds the original indexes.
 
 The previous Skill selection is retained when the refreshed route has selection
 metadata. Refresh is not permission to delete custom runtime content.
@@ -255,6 +264,35 @@ ak backups verify <id>
 Use the reported restore command when the snapshot is in restore scope;
 otherwise use the reported manual recovery directory. Recovery is bounded and
 multi-file restore is not guaranteed to be transactional.
+
+### Rebuild an unreadable ownership record
+
+A Kit's native ownership record is the pair
+`<lifecycle>/.agentkit/native-skill-paths.json` and `native-skill-hashes.json`.
+When either file is malformed, or a recorded path has no hash, refresh,
+`--force`, `--fresh`, and `ak update` refuse rather than guess which files the
+Kit owns. A typical message is
+`native ownership for ... has no recorded hash; refusing refresh`. The refusal,
+and its `--json` `remediation` with reason `ownership.index_unreadable`, names
+the one recovery command:
+
+```bash
+ak kit refresh <kit> [--global] --target <runtime> --rebuild-ownership --yes
+```
+
+From AgentKit CLI `v3.2.0-beta.12`, the rebuild runs under the lifecycle lock
+and takes the recovery snapshot first, which holds the old record. Files whose
+bytes still match the Kit are recorded again. Files that differ are kept and
+listed as preserved. Files the old record named that the Kit no longer ships
+are kept but no longer recorded. A failure rolls the old record back. If the
+rebuild is interrupted, refresh names the same command again; rerun it.
+
+When the install manifest is missing or names another Kit, the rebuild cannot
+prove the root belongs to the Kit. It refuses with reason
+`ownership.root_unproven` and points to the previewed
+`ak kit init <kit> [--global] --target <runtime> --fresh` reset instead. With a
+readable record, the flag changes nothing and the run is an ordinary refresh.
+Never delete or hand-edit the index files to clear the refusal.
 
 Codex does not project every Claude command, Hook matcher, or status-line
 feature. Engineer refresh can report one full task-state drop plus two shared

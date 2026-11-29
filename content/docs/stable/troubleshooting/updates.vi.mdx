@@ -101,8 +101,10 @@ trước mutation còn row Codex báo `updated`, Codex đã được cập nhậ
 toàn bộ lần cập nhật là thất bại.
 
 Đừng coi hướng dẫn terminal chung về dung lượng disk hoặc quyền backup là root
-cause. Guidance hiện tại dùng classification đó cho mọi raw error chứa
-`snapshot`. Snapshot ID được in chứng minh ít nhất một capture trước đó đã thành
+cause. CLI hiện tại vẫn dùng classification đó cho mọi raw error chứa
+`snapshot` mà nó không nhận diện được cụ thể hơn; các phiên bản trước
+3.2.0-beta.7 còn áp dụng cho cả recovery hint chỉ nhắc tới snapshot. Snapshot ID
+được in chứng minh ít nhất một capture trước đó đã thành
 công. Nó không chứng minh có partial write, và một capture sau vẫn có thể lỗi vì
 dung lượng, ACL hoặc security software, Claude path bị lock hoặc không đọc được,
 foreign-home refusal, hay lỗi snapshot-path khác.
@@ -149,6 +151,32 @@ Giữ nguyên `.agentkit`, `.claude` và snapshot. Không bypass safety boundary
   `ak kit init engineer --global --channel <channel>`, trong đó `<channel>` là
   kênh phát hành đang chọn trên header tài liệu. Đây là quyết định ownership,
   không phải lỗi permissions.
+- Nếu detail là `runtime marker ... is not owned by an AgentKit install` hoặc
+  `runtime marker ... has foreign or modified content`, lần cập nhật đã dừng
+  trước khi thay đổi bất kỳ runtime file nào. Đây là từ chối ownership, không phải lỗi
+  snapshot hay dung lượng disk. Nếu install này là của bạn, chạy đúng lệnh
+  `ak kit init ... --force --yes` in trong detail; lệnh đó tạo recovery
+  snapshot rồi mới thay marker.
+- Nếu detail là `checking target before snapshot` hoặc
+  `inspect ... before snapshot`, một path trong target không đúng loại AgentKit
+  mong đợi, ví dụ file symlink ở chỗ cần thư mục. Tạm chuyển path đó đi chỗ
+  khác, retry, rồi khôi phục lại nếu vẫn cần.
+- Nếu detail là `statusline target ... is not owned by an AgentKit install` hoặc
+  `statusline target ... has foreign or modified content`, lần cập nhật đã dừng
+  trước khi thay đổi bất kỳ runtime file nào. Nếu statusLine này là của bạn và
+  bạn muốn thay, chạy đúng lệnh `ak kit init ... --force --yes` in trong detail;
+  lệnh đó tạo recovery snapshot rồi mới thay statusLine.
+- Một số lỗi snapshot không liên quan tới dung lượng disk; detail cho biết đó
+  là trường hợp nào. Nếu path không phải file thường, tạm chuyển nó đi chỗ khác, retry, rồi
+  khôi phục lại. Nếu file thay đổi trong lúc chụp, đóng runtime đang dùng file đó
+  rồi retry. Nếu một Skill vượt giới hạn an toàn, gỡ các file lớn hoặc file sinh
+  tự động khỏi thư mục Skill được nêu. Nếu recovery snapshot không qua được bước
+  xác minh, kiểm tra nó bằng `ak backups verify <id>` rồi retry. Với stable
+  directory snapshot hoặc plugin activation snapshot, retry khi không còn gì ghi
+  vào path đó; nếu lỗi lặp lại, báo lỗi kèm support bundle.
+- Nếu detail là `... require a recovery snapshot` hoặc
+  `--fresh always takes a verified recovery snapshot`, lần chạy đã dùng
+  `--no-backup`. Chạy lại mà không có cờ đó.
 
 Sau khi sửa nguyên nhân, chỉ retry runtime đã lỗi:
 
@@ -190,6 +218,34 @@ sau chỉ quét helper, candidate, backup và tệp readiness không còn hoạt
 updater nhận diện được. Pending state đang hoạt động và tệp không liên quan có
 tên gần giống vẫn được giữ.
 
+## Kit yêu cầu phiên bản CLI mà kênh của bạn không có
+
+ak CLI và kit chọn kênh phát hành độc lập. CLI beta làm mới kit trên kênh kit
+mặc định `stable` có thể gặp mức tối thiểu của stable mà không bản beta nào đáp
+ứng, vì bản prerelease như `3.0.0-beta.41` xếp dưới chính bản phát hành `3.0.0`.
+Dòng lỗi nêu cả hai kênh và bản mới nhất trên kênh CLI, và dòng `Next` đưa ra lệnh chính xác:
+
+```text
+✗ engineer: failed
+    Why: the stable engineer kit requires ak >= 3.0.0; the newest beta build of ak is 3.0.0-beta.41
+```
+
+Đưa CLI và kit về cùng một kênh, sau đó cập nhật sẽ cài đặt bình thường:
+
+```bash
+# Giữ CLI beta và lấy kit từ kênh beta
+ak update --global --yes --kits engineer --channel beta
+
+# Hoặc chuyển ak sang kênh stable, rồi làm mới kit từ stable
+ak update --global --yes --kits engineer --channel stable
+```
+
+Khi cập nhật project, `--channel` chỉ chọn kênh kit, nên hãy chuyển CLI trước
+bằng `ak self-update --channel stable`, rồi chạy lại
+`ak update --yes --kits engineer`. Các lần cập nhật kit sau sẽ theo kênh bạn
+chọn. Mức tối thiểu của kit không bao giờ được nới
+cho bản prerelease, nên CLI cũ hơn không thể cài kit dành cho CLI mới hơn.
+
 ## Cần gia hạn khi cập nhật bị từ chối
 
 Nếu cập nhật bị từ chối với `renewal_required` (exit `15` với `ak kit init --version`,
@@ -213,6 +269,45 @@ ak licenses --json
 `ak update` không ghim phiên bản sẽ không lỗi: nó bỏ qua Kit với
 `reason: "renewal_required"` và thoát `0`. Xem
 [Cửa sổ cập nhật và gia hạn](../guides/updating#cửa-sổ-cập-nhật-và-gia-hạn).
+
+## Kit bị bỏ qua với `not_licensed`
+
+Nếu `ak update` báo một Kit với `status: "skipped"` và
+`reason: "not_licensed"`, tài khoản đang đăng nhập không có license cho Kit đó.
+Không có gì được ghi cho Kit này: bản đã cài được giữ nguyên. Việc bỏ qua không
+làm lần chạy thất bại, và chạy lại cập nhật cũng không thay đổi kết quả này.
+
+```bash
+ak licenses
+```
+
+1. Chạy `ak licenses` để xem tài khoản này sở hữu những Kit nào.
+2. Nếu tài khoản khác sở hữu Kit, hãy đăng nhập bằng tài khoản đó rồi chạy lại
+   cập nhật.
+3. Nếu không, hãy mua Kit rồi chạy lại cập nhật.
+4. Nếu không còn cần Kit, gỡ nó bằng `ak kit uninstall <kit>` (thêm `--global`
+   cho bản cài global).
+
+## Refresh hoặc cập nhật từ chối vì bản ghi ownership không đọc được
+
+Lỗi như `native ownership for ... has no recorded hash; refusing refresh` nghĩa là
+bản ghi ownership native của Kit trong `<lifecycle>/.agentkit/`
+(`native-skill-paths.json` và `native-skill-hashes.json`) bị hỏng hoặc thiếu.
+AgentKit từ chối thay vì đoán file nào thuộc Kit, và thông báo từ chối nêu lệnh
+khôi phục. Với `--json`, đó là `remediation` có reason
+`ownership.index_unreadable`.
+
+```bash
+ak kit refresh <kit> [--global] --target <runtime> --rebuild-ownership --yes
+```
+
+Lệnh lấy recovery snapshot trước, ghi nhận lại các file vẫn khớp Kit, và giữ
+lại cùng liệt kê các file đã khác đi. Nếu bị gián đoạn, hãy chạy lại đúng lệnh
+đó. Nếu lệnh từ chối với `ownership.root_unproven`, hãy làm theo lệnh reset
+`ak kit init <kit> [--global] --target <runtime> --fresh` mà nó nêu. Đừng bao giờ
+xoá hoặc sửa tay các file index. Xem
+[`ak kit refresh`](../reference/cli/kit/refresh#dựng-lại-bản-ghi-ownership-không-đọc-được)
+để biết đầy đủ hành vi.
 
 ## Kiểm tra kết quả
 
