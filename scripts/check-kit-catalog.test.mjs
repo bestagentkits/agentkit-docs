@@ -13,6 +13,7 @@ import {
   validateCatalogEvidence,
   validateRegistry,
 } from './lib/kit-catalog.mjs';
+import { promotionReceiptDigest } from './lib/stable-promotion.mjs';
 
 const HASH = '1'.repeat(64);
 const OTHER_HASH = '2'.repeat(64);
@@ -807,6 +808,83 @@ test('closed-world evidence rejects a 49th orphan archive file', async () => {
   await writeFile(join(root, orphan), 'not allowed\n');
   const errors = await validateCatalogEvidence({ registry, channelsIdentity: channels, root });
   assert.ok(errors.some((error) => error === `catalog evidence files: missing []; extra [${orphan}]`), errors.join('\n'));
+});
+
+async function writePromotionReceipt(fixture, overrides = {}) {
+  const stable = releases.stable;
+  const receipt = {
+    schemaVersion: 1,
+    kind: 'stable-docs-promotion',
+    stableTag: stable.tag,
+    stableVersion: stable.version,
+    stableSourceSha: stable.sha,
+    promotedFrom: `${stable.tag}-beta.3`,
+    ...overrides,
+  };
+  receipt.receiptDigest = promotionReceiptDigest(receipt);
+  await mkdir(join(fixture.root, 'docs-promotions'), { recursive: true });
+  await writeJson(join(fixture.root, 'docs-promotions', `${stable.tag}.json`), receipt);
+  return receipt;
+}
+
+async function catalogEvidenceErrors(fixture) {
+  const channels = JSON.parse(await readFile(fixture.channelsPath, 'utf8'));
+  return validateCatalogEvidence({ registry: fixture.registry, channelsIdentity: channels, root: fixture.root });
+}
+
+const floorErrors = (errors) => errors.filter((error) => error.includes('requiredCliVersion'));
+
+test('stable manifest may declare the receipt-bound promotedFrom Beta as its CLI floor', async () => {
+  const fixture = await makeFixture();
+  await writePromotionReceipt(fixture);
+  await rewriteManifest(fixture, 'stable', 'pi', (manifest) => { manifest.requiredCliVersion = '1.0.0-beta.3'; });
+  assert.deepEqual(await catalogEvidenceErrors(fixture), []);
+});
+
+test('stable CLI floor rejects any Beta other than the receipt promotedFrom', async () => {
+  const fixture = await makeFixture();
+  await writePromotionReceipt(fixture);
+  await rewriteManifest(fixture, 'stable', 'pi', (manifest) => { manifest.requiredCliVersion = '1.0.0-beta.2'; });
+  assert.deepEqual(floorErrors(await catalogEvidenceErrors(fixture)), [
+    'channels.stable.kits.test.artifacts.pi.manifest.parsed.requiredCliVersion: expected 1.0.0 or the promoted Beta floor 1.0.0-beta.3',
+  ]);
+});
+
+test('stable CLI floor rejects a receipt promotedFrom with a different base version', async () => {
+  const fixture = await makeFixture();
+  await writePromotionReceipt(fixture, { promotedFrom: 'v1.1.0-beta.3' });
+  await rewriteManifest(fixture, 'stable', 'pi', (manifest) => { manifest.requiredCliVersion = '1.1.0-beta.3'; });
+  const errors = floorErrors(await catalogEvidenceErrors(fixture));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /promotedFrom is not a 1\.0\.0 Beta/);
+});
+
+test('beta manifest never accepts the stable promotedFrom floor', async () => {
+  const fixture = await makeFixture();
+  await writePromotionReceipt(fixture);
+  await rewriteManifest(fixture, 'beta', 'pi', (manifest) => { manifest.requiredCliVersion = '1.0.0-beta.3'; });
+  assert.deepEqual(floorErrors(await catalogEvidenceErrors(fixture)), [
+    'channels.beta.kits.test.artifacts.pi.manifest.parsed.requiredCliVersion: expected 1.1.0-beta.1',
+  ]);
+});
+
+test('stable CLI floor fails closed without a valid committed receipt', async () => {
+  const fixture = await makeFixture();
+  await rewriteManifest(fixture, 'stable', 'pi', (manifest) => { manifest.requiredCliVersion = '1.0.0-beta.3'; });
+  let errors = floorErrors(await catalogEvidenceErrors(fixture));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /missing docs-promotions\/v1\.0\.0\.json/);
+
+  const receipt = await writePromotionReceipt(fixture);
+  await writeJson(join(fixture.root, 'docs-promotions', 'v1.0.0.json'), { ...receipt, promotedFrom: 'v1.0.0-beta.4' });
+  errors = floorErrors(await catalogEvidenceErrors(fixture));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /receiptDigest does not verify/);
+
+  await writePromotionReceipt(fixture, { stableSourceSha: 'c'.repeat(40) });
+  errors = floorErrors(await catalogEvidenceErrors(fixture));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /does not bind the stable channel v1\.0\.0/);
 });
 
 test('real registry validates every release-bound evidence triad', async () => {

@@ -402,6 +402,14 @@ expected packages independently of observed manifests. Schema 2 remains readable
 for historical receipts. AGY/export-only and external orchestration capabilities
 are audited separately; they are not invented registry entries.
 
+Each Kit manifest's `requiredCliVersion` must equal its channel version, with one
+exception. On the stable channel it may instead equal the `promotedFrom` Beta of
+the committed receipt `docs-promotions/<stable tag>.json`, the floor that upstream
+agentkit `59245e649` sets in `docs/specs/remote-registry-contract.md` ("Required CLI
+version"). A stable Kit is an exact snapshot of that Beta, so the Beta is the oldest
+binary that carries its code. A missing or invalid receipt, or any other Beta, fails
+`check:catalog`.
+
 ## Desktop release data
 
 `source.config.ts` runs `remarkDesktopRelease` before rendering. Desktop pages
