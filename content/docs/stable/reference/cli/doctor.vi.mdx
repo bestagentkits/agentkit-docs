@@ -11,7 +11,8 @@ thường. Theo mặc định, lệnh chỉ báo cáo sức khoẻ và không th
 đĩa. Setup lần chạy đầu chưa đủ hoặc thiếu phiên CLI có thể cảnh báo
 `onboard_incomplete` với gợi ý `ak onboard` hoặc `ak login`. Khi cả
 `updates.channel` và `kit.channel` đều có và khác nhau, `channel_drift` cảnh báo
-và gợi ý `ak onboard --channel` với kênh binary.
+và gợi ý dùng `ak config prefs set updates.channel stable` (hoặc `beta`) để lưu
+kênh CLI. Đặt riêng `kit.channel` nếu cần lưu kênh mặc định cho các Kit.
 
 Check chỉ đọc `auto_update`, hiển thị là **Auto-update**, báo lịch cập nhật nền
 tự động, kết quả gần nhất, lần chạy bị kẹt hoặc quá hạn, và các project đã
@@ -24,6 +25,10 @@ hạn từ project và credential có phân giải được không, mà không l
 hay in giá trị credential. Check bỏ qua khi chưa cấp consent và cảnh báo khi
 thiếu credential hoặc model. Xem
 [Chạy thử nghiệm semantic decision](../../guides/semantic-decision-experiments#kiểm-tra-trạng-thái).
+
+Phép kiểm tra phiên bản CLI dùng release pointer đã ký cho cùng kênh mà `ak versions`
+chọn. Phép kiểm tra mạng xem HTTP 404 là endpoint không đạt. Khi Doctor tìm thấy shim
+`ck` che khuất lệnh, hãy kiểm tra lệnh xoá và đường dẫn được in ra trước khi chạy.
 
 ## Cách dùng
 
@@ -120,6 +125,66 @@ Note mang tính tư vấn, không phải lỗi, nêu từng runtime assumed và 
 được certify. Note không làm thay đổi `healthy`, `--exit-on-fail` hay mã thoát.
 Xem [Tier hỗ trợ](../../concepts/runtime-adapters#tier-hỗ-trợ-certified-và-assumed) để biết ý nghĩa từng tier và
 cách báo sự cố với runtime assumed.
+
+### Kiểm tra giới hạn runtime Codex
+
+```bash
+ak doctor --check codex_runtime_limits
+```
+
+Check chỉ đọc `codex_runtime_limits`, hiển thị là **codex runtime limits**, nêu
+các giới hạn runtime của Codex áp dụng cho những gì bạn đã cài. Check xem thư
+mục hiện tại, mọi project đã đăng ký, cùng Hook registry Codex của người dùng và
+của project, rồi đưa ra một Note mang tính tư vấn cho mỗi giới hạn tìm thấy:
+
+- **Rules của project không hoạt động.** Cài ở scope project ghi rules của Kit
+  vào `<project>/.codex/AGENTS.md`, tệp mà Codex không đọc; Codex đọc
+  `AGENTS.md` trong cây repository. Note liệt kê từng tệp như vậy. Hãy cài Kit
+  với `--global` để rules nằm trong `~/.codex/AGENTS.md`, tệp Codex có nạp,
+  hoặc tự chép các rules cần dùng vào `AGENTS.md` của repository; AgentKit
+  không bao giờ sửa tệp đó.
+- **Privacy guard không bao phủ lệnh gọi MCP tool.** Codex không có công cụ
+  `Read`, nên Hook `privacy-block` chỉ chạy cho lệnh shell và `apply_patch`.
+  Thao tác đọc qua MCP và local function tool không được bảo vệ. Note liệt kê
+  từng Hook registry có đăng ký guard này. Xem
+  [Phê duyệt truy cập tệp nhạy cảm](../../kits/engineer/hooks#phê-duyệt-truy-cập-tệp-nhạy-cảm).
+
+Check bỏ qua khi không phát hiện Codex hoặc không có target nào bị ảnh hưởng.
+Note không làm thay đổi `healthy`, `--exit-on-fail` hay mã thoát. Trong lần chạy
+`ak doctor` đầy đủ, Note được thu gọn cùng các Note khác; thêm `-V` để xem.
+
+### Kiểm tra lệch phiên bản plugin Claude Code
+
+```bash
+ak doctor --check claude_plugin_version_drift
+```
+
+Check chỉ đọc `claude_plugin_version_drift` so sánh, với mỗi plugin Claude Code
+của AgentKit đang bật, phiên bản Claude Code ghi trong `installed_plugins.json`
+với `version` trong `plugin.json` mà AgentKit đã emit cho `ak-<kit>`. Check bao
+phủ user scope và project scope của thư mục hiện tại. Với project scope, check
+đọc cả `<project>/.claude/plugins/installed_plugins.json` lẫn registry trong
+Claude home, nơi Claude Code ghi một bản cài project được thực hiện mà không có
+`CLAUDE_CONFIG_DIR` của project.
+
+Khi lệch, check cảnh báo rằng Claude Code vẫn nạp một bản cache cũ và nêu cách
+sửa cho từng plugin:
+
+```bash
+claude plugin update ak-<kit>@agentkit-local --scope <user|project>
+```
+
+Chạy lệnh cập nhật cho project scope từ thư mục project. Khi lệnh cập nhật cần
+trỏ tới một Claude home khác, ví dụ `<project>/.claude` hoặc một
+`AGENTKIT_CLAUDE_HOME` tuỳ chỉnh, bước sửa nêu giá trị `CLAUDE_CONFIG_DIR` cần
+đặt. Sau đó khởi động lại Claude Code để nạp plugin đã cập nhật.
+
+Với `--json`, `details.drifts[]` liệt kê Kit, plugin reference, scope, phiên bản
+đã ghi và đã emit, đường dẫn registry và manifest, cùng lệnh sửa;
+`details.remediation` mang reason `claude_code.plugin_version_drift` và các
+`steps`. Phiên bản khớp, plugin bị tắt, thiếu bản ghi hoặc registry không đọc
+được thì không tạo finding. Cảnh báo này không đổi `healthy`, và `--fix` không
+chạy lệnh cập nhật.
 
 ## Áp dụng bản sửa an toàn
 
