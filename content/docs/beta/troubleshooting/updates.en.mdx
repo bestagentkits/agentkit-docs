@@ -365,6 +365,31 @@ ak update --global --target claude-code --force --yes
 
 Afterwards, `ak doctor --json` should report `hook_registration` as ok.
 
+## A linked `~/.claude/skills` folder stops a Claude Code update
+
+AgentKit does not write kit files through a folder link inside the Claude Code
+home. If `~/.claude/skills` (or `agents`, `commands`, `hooks`) is a symlink, for
+example to a dotfiles repository, or a Windows junction, older releases wrote
+part of the update through the link and then stopped with
+`path traversal rejected: linked path component ...` and a "partial write"
+restore hint ([agentkit#3832](https://github.com/bestagentkits/agentkit/issues/3832)).
+
+A build with that fix checks for the link before it takes a snapshot or writes
+anything. The update stops with `... is a link to ..., and AgentKit does not
+write through a linked Claude Code directory, so it stopped before writing
+anything`, and names one command. On macOS and Linux it looks like this:
+
+```bash
+rm ~/.claude/skills && cp -R ~/dotfiles/skills ~/.claude/skills && ak update -y -g
+```
+
+The command removes only the link, copies the folder it pointed to into its
+place, and reruns the update. Claude Code then reads the copy, so later changes
+in the old target no longer reach it. Nothing was written, so do not restore a
+backup. If an older release already left a partial write, restore the snapshot
+it named first. Links the kit does not write into, such as a linked
+`~/.claude/projects`, `settings.json` or `CLAUDE.md`, are not affected.
+
 ## Check the result
 
 ```bash
