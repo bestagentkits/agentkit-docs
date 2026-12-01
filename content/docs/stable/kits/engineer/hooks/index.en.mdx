@@ -30,13 +30,13 @@ The active graph is organized around outcomes rather than package file count:
 | Event | What you can observe |
 | --- | --- |
 | `PreToolUse` | Provides naming guidance for new files, checks sensitive-file access, stops overly broad or ignored-path scouting when the request falls outside the supported boundary, checks how much content a read, search, or shell command can return, and substitutes `${secret:NAME}` references in shell commands and fetch URLs. A check may allow the request, return guidance, or ask for approval. |
-| `PostToolUse` | Keeps plan formatting coherent after edits and writes, refreshes task/session state after supported task operations, updates usage state after tool activity, and records bounded tool-activity totals for the agent behavior linter. |
+| `PostToolUse` | Keeps plan formatting coherent after edits and writes, refreshes task/session state after supported task operations, updates usage state after tool activity, and records bounded tool-activity totals for the agent behavior linter. After `Bash` and `PowerShell` calls it can add a [host pressure reminder](#host-pressure-reminder). |
 | `PreCompact` | Captures enough workflow orientation to continue after context compaction and notes the compaction for the agent behavior linter. |
 | `SessionStart` | Initializes project and session context for the new session, and refreshes this project's background-auto-update liveness marker. Once per calendar day, the first session to start also deletes entries older than 30 days from Claude Code's `file-history`, `shell-snapshots`, and `todos` folders and from Codex `sessions`; set `AGENTKIT_STORAGE_GC_DRY_RUN=1` to report what it would delete without deleting. A failed sweep is logged and never blocks the session. When skill self-improvement is on, a Claude Code or Codex session can also start with one `[agentkit self-improve]` line naming Skills worth an `ak-dogfood` review; it is a suggestion to offer, not an instruction. |
 | `SubagentStart` | Initializes subagent state and supplies the relevant team context. |
 | `Stop` | Refreshes session and usage state, and refreshes the auto-update liveness marker. When an active plan is bound, the plan reminder can return valid nonblocking JSON with `continue` and `systemMessage`; otherwise it exits silently. The agent behavior linter can add an advisory session report. |
 | `SubagentStop` | Refreshes shared session state at the subagent boundary. |
-| `UserPromptSubmit` | Supplies project-development guidance (set `hooks.rules-section` to `false` to drop its rules section: the development-rules path, Markdown locations, and KISS/DRY reminders), checks for secret-like output risk, applies the simplify-before-shipping gate when relevant, refreshes usage state, and refreshes the auto-update liveness marker. |
+| `UserPromptSubmit` | Supplies project-development guidance (set `hooks.rules-section` to `false` to drop its rules section: the development-rules path, Markdown locations, and KISS/DRY reminders), checks for secret-like output risk, applies the simplify-before-shipping gate when relevant, refreshes usage state, refreshes the auto-update liveness marker, and can add a [host pressure reminder](#host-pressure-reminder). |
 | `SessionEnd` | Removes this session's auto-update liveness marker. When skill self-improvement is on, Claude Code and Codex also record a redacted, content-free event for each Skill the session invoked. |
 
 These outcomes support the Engineer workflow; they do not approve a plan,
@@ -184,7 +184,9 @@ Some accesses are never skipped, whatever the rules say:
 - a path with a `..` segment, or with a colon after the drive letter, such as a
   PowerShell provider path (`FileSystem::.env`) or a stream;
 - a path written with the `APPROVED:` prefix, which keeps the one-time
-  approval flow.
+  approval flow;
+- a path with more than 1,024 segments, which is too deep to check against the
+  rules.
 
 In a shell command, paths are skipped only when the whole command is one
 simple read: `cat`, `head`, `tail`, `less`, `more`, `wc`, `cut`, `bat`, `type`,
@@ -196,7 +198,9 @@ sensitive path it names. File tools such as Read are matched by their path
 alone.
 
 A `.akignore` that is a symlink, larger than 64 KB, or unreadable adds no
-rules. `.ckignore` is unrelated: it only tunes the scout-block size filter and
+rules. If any `.akignore` file has a line that cannot be parsed, such as
+`!.env.production[/`, no `.akignore` rule applies in any scope, so a broken
+negation never skips a protected path. `.ckignore` is unrelated: it only tunes the scout-block size filter and
 never affects the privacy guard. To turn the whole guard off instead, run
 `ak config prefs set hooks.privacy-block false`.
 
@@ -226,6 +230,23 @@ Claude Code and Grok register the Hook for `Bash|PowerShell|WebFetch`, and Codex
 narrows it to `Bash`. Codex cannot ask before a call, so there the Hook denies a
 reference until `AGENTKIT_SECRETS_INJECT_AUTO_ALLOW=1` is set in the environment
 that starts Codex. Cursor support for this Hook is not established in this release.
+
+## Host pressure reminder
+
+From AgentKit CLI `v3.3.0-beta.18`, the `host-pressure-reminder` Hook runs on
+`UserPromptSubmit` and after `Bash` and `PowerShell` calls. It reads the
+machine-wide snapshot that [`ak host watch`](../../../reference/cli/host/watch)
+writes under `<AGENTKIT_HOME or ~/.agentkit>/host/status.json`. When the snapshot
+is missing or stale, it starts `ak host watch --detach` at most once per minute
+per machine.
+
+When the verdict is `throttle`, `hold`, or `clean`, the Hook adds one line of
+context that names the verdict and its reasons and asks the agent to run heavy
+builds, tests, preflights, and installs one at a time or to queue them, through
+[`ak host gate -- <cmd>`](../../../reference/cli/host/gate). It keeps the task
+scope; it only paces heavy commands. `go` and `unknown` add nothing. The Hook
+never blocks the turn, never reaches the network, and always exits `0`. Set
+`hooks.host-pressure-reminder` to `false` to turn it off.
 
 ## Background auto-update liveness
 
