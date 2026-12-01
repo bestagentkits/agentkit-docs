@@ -31,13 +31,13 @@ package:
 | Event | Điều bạn có thể quan sát |
 | --- | --- |
 | `PreToolUse` | Cung cấp hướng dẫn đặt tên cho tệp mới, kiểm tra truy cập tệp nhạy cảm, dừng hoạt động scout quá rộng hoặc đi vào path bị bỏ qua khi request vượt ngoài ranh giới được hỗ trợ, kiểm tra lượng nội dung mà một lệnh read, search hoặc shell có thể trả về, và thay thế tham chiếu `${secret:NAME}` trong lệnh shell và URL fetch. Check có thể cho phép request, trả về hướng dẫn hoặc yêu cầu phê duyệt. |
-| `PostToolUse` | Giữ định dạng plan nhất quán sau khi edit và write, làm mới trạng thái task/session sau thao tác task được hỗ trợ, cập nhật trạng thái sử dụng sau hoạt động của tool và ghi lại số liệu tổng hợp có giới hạn về hoạt động tool cho agent behavior linter. |
+| `PostToolUse` | Giữ định dạng plan nhất quán sau khi edit và write, làm mới trạng thái task/session sau thao tác task được hỗ trợ, cập nhật trạng thái sử dụng sau hoạt động của tool và ghi lại số liệu tổng hợp có giới hạn về hoạt động tool cho agent behavior linter. Sau lệnh gọi `Bash` và `PowerShell`, Hook có thể thêm [lời nhắc áp lực tài nguyên máy](#lời-nhắc-áp-lực-tài-nguyên-máy). |
 | `PreCompact` | Ghi lại đủ định hướng workflow để tiếp tục sau khi compact context và đánh dấu lần compact đó cho agent behavior linter. |
 | `SessionStart` | Khởi tạo context của project và session cho phiên mới, đồng thời làm mới marker liveness cho background auto-update của project này. Mỗi ngày một lần, session khởi động đầu tiên còn xóa các mục cũ hơn 30 ngày trong thư mục `file-history`, `shell-snapshots`, `todos` của Claude Code và `sessions` của Codex; đặt `AGENTKIT_STORAGE_GC_DRY_RUN=1` để chỉ báo cáo những gì sẽ bị xóa mà không xóa. Lần dọn bị lỗi chỉ được ghi log và không bao giờ chặn session. Khi tính năng tự cải thiện Skill đang bật, session Claude Code hoặc Codex còn có thể bắt đầu bằng một dòng `[agentkit self-improve]` nêu các Skill nên được rà soát bằng `ak-dogfood`; đó là gợi ý để đề xuất, không phải chỉ thị. |
 | `SubagentStart` | Khởi tạo trạng thái subagent và cung cấp team context liên quan. |
 | `Stop` | Làm mới trạng thái session và usage, đồng thời làm mới marker liveness auto-update. Khi có plan đang hoạt động, lời nhắc plan có thể trả JSON hợp lệ, không chặn với `continue` và `systemMessage`; nếu không, hook thoát im lặng. Agent behavior linter có thể thêm một báo cáo session mang tính tư vấn. |
 | `SubagentStop` | Làm mới trạng thái session dùng chung tại ranh giới subagent. |
-| `UserPromptSubmit` | Cung cấp hướng dẫn phát triển theo project (đặt `hooks.rules-section` thành `false` để bỏ phần rules: đường dẫn development rules, vị trí Markdown và lời nhắc KISS/DRY), kiểm tra rủi ro output giống secret, áp dụng gate đơn giản hóa trước khi ship khi phù hợp, làm mới trạng thái usage và làm mới marker liveness auto-update. |
+| `UserPromptSubmit` | Cung cấp hướng dẫn phát triển theo project (đặt `hooks.rules-section` thành `false` để bỏ phần rules: đường dẫn development rules, vị trí Markdown và lời nhắc KISS/DRY), kiểm tra rủi ro output giống secret, áp dụng gate đơn giản hóa trước khi ship khi phù hợp, làm mới trạng thái usage, làm mới marker liveness auto-update và có thể thêm [lời nhắc áp lực tài nguyên máy](#lời-nhắc-áp-lực-tài-nguyên-máy). |
 | `SessionEnd` | Gỡ marker liveness auto-update của session này. Khi tính năng tự cải thiện Skill đang bật, Claude Code và Codex còn ghi một event đã ẩn dữ liệu nhạy cảm, không chứa nội dung, cho mỗi Skill mà session đã gọi. |
 
 Những kết quả này hỗ trợ workflow Engineer; chúng không tự phê duyệt plan,
@@ -187,7 +187,8 @@ Một số truy cập không bao giờ được bỏ qua, bất kể rule nói g
   `%VAR%`, command substitution, dấu ngoặc nhọn hoặc ký tự glob;
 - path có đoạn `..`, hoặc có dấu hai chấm sau ký tự ổ đĩa, như provider path
   của PowerShell (`FileSystem::.env`) hoặc một stream;
-- path viết với tiền tố `APPROVED:`, vốn giữ luồng phê duyệt một lần.
+- path viết với tiền tố `APPROVED:`, vốn giữ luồng phê duyệt một lần;
+- path có hơn 1.024 đoạn, quá sâu để so khớp với rule.
 
 Trong lệnh shell, path chỉ được bỏ qua khi cả lệnh là một lệnh đọc đơn giản:
 `cat`, `head`, `tail`, `less`, `more`, `wc`, `cut`, `bat`, `type`, `Get-Content`
@@ -198,7 +199,9 @@ sau `cd`, giữ luồng phê duyệt thông thường cho mọi path nhạy cả
 Công cụ tệp như Read chỉ được so khớp theo path của nó.
 
 Tệp `.akignore` là symlink, lớn hơn 64 KB hoặc không đọc được sẽ không thêm rule
-nào. `.ckignore` không liên quan: nó chỉ điều chỉnh bộ lọc kích thước của
+nào. Nếu bất kỳ tệp `.akignore` nào có một dòng không phân tích được, ví dụ
+`!.env.production[/`, thì không rule `.akignore` nào được áp dụng ở mọi phạm vi,
+nên một phủ định hỏng không bao giờ bỏ qua một path được bảo vệ. `.ckignore` không liên quan: nó chỉ điều chỉnh bộ lọc kích thước của
 scout-block và không bao giờ ảnh hưởng tới rào chắn privacy. Để tắt toàn bộ rào
 chắn thay vào đó, chạy `ak config prefs set hooks.privacy-block false`.
 
@@ -228,6 +231,22 @@ Claude Code và Grok đăng ký Hook cho `Bash|PowerShell|WebFetch`, còn Codex 
 hẹp thành `Bash`. Codex không thể hỏi trước một lệnh gọi, nên tại đó Hook từ chối
 tham chiếu cho đến khi `AGENTKIT_SECRETS_INJECT_AUTO_ALLOW=1` được đặt trong môi
 trường khởi chạy Codex. Hỗ trợ Cursor cho Hook này chưa được xác lập trong bản phát hành này.
+
+## Lời nhắc áp lực tài nguyên máy
+
+Từ AgentKit CLI `v3.3.0-beta.18`, Hook `host-pressure-reminder` chạy ở
+`UserPromptSubmit` và sau lệnh gọi `Bash` và `PowerShell`. Hook đọc snapshot cho
+toàn máy mà [`ak host watch`](../../../reference/cli/host/watch) ghi tại
+`<AGENTKIT_HOME or ~/.agentkit>/host/status.json`. Khi snapshot bị thiếu hoặc đã
+cũ, Hook khởi động `ak host watch --detach` tối đa một lần mỗi phút trên mỗi máy.
+
+Khi verdict là `throttle`, `hold` hoặc `clean`, Hook thêm một dòng ngữ cảnh nêu
+verdict và lý do, đồng thời yêu cầu agent chạy lần lượt hoặc xếp hàng các lệnh
+build, test, preflight và cài đặt nặng qua
+[`ak host gate -- <cmd>`](../../../reference/cli/host/gate). Hook giữ nguyên phạm
+vi công việc; nó chỉ điều tốc các lệnh nặng. `go` và `unknown` không thêm gì.
+Hook không bao giờ chặn lượt chạy, không truy cập mạng và luôn exit `0`. Đặt
+`hooks.host-pressure-reminder` thành `false` để tắt Hook.
 
 ## Liveness cho cập nhật nền tự động
 

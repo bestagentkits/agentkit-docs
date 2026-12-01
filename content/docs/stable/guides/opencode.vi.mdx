@@ -1,0 +1,138 @@
+---
+title: Dùng AgentKit với OpenCode
+description: Cài Kit AgentKit cho OpenCode 1.x và 2.x, chạy Skill qua OpenCode và xử lý các giới hạn hiện tại.
+---
+
+AgentKit cài Kit theo cách native vào [OpenCode](https://opencode.ai). Adapter
+`opencode` ở giai đoạn Production và được phát hành trên **kênh beta**: dùng
+AgentKit `v3.3.0-beta.15` trở lên với `--channel beta` cho đến khi một bản
+stable có adapter này.
+
+| Phiên bản OpenCode | Trạng thái |
+| --- | --- |
+| 1.x | Certified trên 1.18.18 (macOS, Apple silicon) |
+| 2.x | Đã kiểm thử thực tế trên 2.4.1 (macOS, Apple silicon) |
+
+Windows và Linux ở tier Assumed: dự kiến hoạt động nhưng chưa được đo. Xem
+[tier hỗ trợ](../concepts/runtime-adapters#tier-hỗ-trợ-certified-và-assumed).
+
+## Cài Kit
+
+Từ thư mục gốc của dự án:
+
+```bash
+ak kit init engineer --target opencode --channel beta
+```
+
+Thay `engineer` bằng Kit bạn sở hữu (ví dụ `marketing`). Thêm `--global` để cài
+vào thư mục cấu hình OpenCode thay vì dự án.
+
+Bản cài ghi:
+
+- Skill, Agent và command dưới `.opencode/` (dự án) hoặc
+  `$XDG_CONFIG_HOME/opencode` (global, mặc định `~/.config/opencode`).
+- Một phần Kit có marker giới hạn trong `AGENTS.md`. Các dòng của bạn được giữ
+  nguyên, và gỡ cài đặt chỉ xoá phần đó. `AGENTS.md` là symlink sẽ không bao giờ
+  bị ghi xuyên qua; bản cài chỉ cảnh báo.
+
+Agent được cài dưới dạng subagent không có model, nên model của session
+OpenCode hoặc `opencode.json` được áp dụng.
+
+Làm mới hoặc gỡ Kit bằng:
+
+```bash
+ak kit refresh engineer --target opencode --channel beta
+```
+
+```bash
+ak kit uninstall engineer
+```
+
+Gỡ cài đặt giữ lại Skill của bạn và một bản sao lưu `.opencode` để khôi phục
+thủ công. Các tệp do chính OpenCode ghi, như `.opencode/node_modules`, không bị
+đụng tới.
+
+## Chạy Skill qua OpenCode
+
+```bash
+ak run engineer/ak-bro "Giải thích repo này" --target opencode
+```
+
+`ak run` khởi chạy `opencode run` với provider bạn đã cấu hình. OpenCode cần
+đăng nhập vào một provider hoạt động trước.
+
+## Hook trên OpenCode 2.x
+
+Từ AgentKit CLI `v3.3.0-beta.20`, bản cài cho OpenCode 2.x nối Hook của Kit vào
+một plugin do AgentKit sở hữu, `plugins/agentkit-<kit>/` bên dưới `.opencode/`
+(project) hoặc thư mục config của OpenCode (global). OpenCode 2.x tự nạp thư
+mục đó. Plugin chứa entrypoint `index.js` của bridge, `hooks.json` của Kit và
+các script Hook. Refresh ghi lại plugin và gỡ cài đặt xoá nó, nên đừng sửa tay.
+
+Bridge chạy các command Hook cho `PreToolUse`, `PostToolUse`, `SessionStart`,
+`UserPromptSubmit`, `SubagentStart`, `SubagentStop`, `Stop`, `PreCompact` và
+`SessionEnd`. Bản cài cảnh báo cho từng event Hook khác mà Kit dùng, vì OpenCode
+2.x không có plugin hook tương đương. Hook không chặn gì khi spawn lỗi, hết thời
+gian hoặc trả output sai định dạng. Chỉ một lệnh chặn rõ ràng, exit code `2`
+hoặc quyết định deny, mới dừng tool call, từ chối prompt hoặc nhắc lại session.
+
+AgentKit đọc major version từ `opencode --version` và coi là 2.x khi không chạy
+được binary. Đặt `AGENTKIT_OPENCODE_MAJOR=1` hoặc `2` để cố định, ví dụ khi
+`opencode` không có trên `PATH` lúc cài. Trên OpenCode 1.x, Hook vẫn là sidecar
+không hoạt động và không chạy.
+
+## MCP server trong `opencode.json`
+
+Từ AgentKit CLI `v3.3.0-beta.17`, bản cài gộp các MCP server của Kit vào file
+config của chính OpenCode. Với bản cài project, đó là file đầu tiên có sẵn trong
+`opencode.json`, `opencode.jsonc`, `.opencode/opencode.json` hoặc
+`.opencode/opencode.jsonc` ở thư mục gốc project, cùng thứ tự mà
+`opencode mcp add` dùng, hoặc một `opencode.json` mới. Bản cài global sửa file
+trong thư mục config của OpenCode. Server nằm dưới `mcp.<name>`, hoặc dưới
+`mcp.servers.<name>` khi file đã dùng layout của OpenCode 2.x.
+
+AgentKit sở hữu từng server theo tên, ghi trong `opencode-mcp-ownership.json`
+của Kit, không bao giờ sở hữu cả file. Comment và mọi key khác vẫn là của bạn.
+Server cùng tên do bạn hoặc `opencode mcp add` thêm, server do Kit khác sở hữu,
+hoặc server bạn đã sửa sau khi cài đều được giữ nguyên kèm cảnh báo. File config
+là link hoặc không parse được thì được để nguyên, kèm cảnh báo nêu cách sửa.
+Refresh gỡ các server mà Kit không còn export. Gỡ cài đặt chỉ xoá các server của
+Kit còn giữ đúng giá trị AgentKit đã ghi, và chỉ xoá file khi AgentKit đã tạo
+file đó và trong file không còn gì khác.
+
+## Giới hạn đã biết
+
+- **Output style và status line chỉ được giữ lại, không chạy.** OpenCode không
+  có bề mặt output style hay status line, nên chúng vẫn là sidecar không hoạt
+  động, giống Hook trên OpenCode 1.x.
+- **OpenCode 2.x chưa có cách liệt kê Skill ổn định.** `opencode debug skill`
+  chỉ có trên 1.x; trên 2.x, hãy hỏi model liệt kê Skill.
+- **Skill trùng tên.** OpenCode cũng nạp `.claude/skills` và `.agents/skills`,
+  nên Skill Claude Code hoặc Codex cùng tên sẽ xuất hiện hai lần. Bản cài cảnh
+  báo và không đụng tới bản nào.
+
+## Khoá provider và `ak secrets run`
+
+OpenCode ưu tiên credential đã lưu bằng `opencode auth login` hơn biến môi
+trường. Vì vậy khoá truyền qua `ak secrets run` có thể bị bỏ qua khi còn một
+credential đã lưu cũ hoặc hết hạn.
+
+- **OpenCode 1.x:** trỏ provider tới biến môi trường trong `opencode.json` của
+  dự án:
+
+  ```json
+  {
+    "provider": {
+      "<provider-id>": {
+        "options": { "apiKey": "{env:YOUR_KEY_VAR}" }
+      }
+    }
+  }
+  ```
+
+  Sau đó chạy qua `ak secrets run` như bình thường.
+- **OpenCode 2.x:** chạy lại `opencode auth login` để thay credential đã lưu.
+
+Theo dõi tại
+[bestagentkits/agentkit#3686](https://github.com/bestagentkits/agentkit/issues/3686).
+Xem [Secrets vault](./secrets-vault) về `ak secrets run`.

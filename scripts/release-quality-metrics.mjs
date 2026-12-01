@@ -41,7 +41,9 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // bytes, so the budget rounds up to the next 10 MB again.
     // The v3.2.0 promotion adds 43 Stable routes per locale (560 -> 603); the
     // Linux CI fresh build is 5_257_815_724 bytes, rounded up to the next 10 MB.
-    outputBudgetBytes: 5_260_000_000,
+    // The v3.3.0 promotion adds 5 Stable routes per locale (603 -> 608); the
+    // Linux CI fresh build is 5_293_960_372 bytes, rounded up to the next 10 MB.
+    outputBudgetBytes: 5_300_000_000,
     fileCount: 23_584,
     // Grows with the same per-route file allowance as the 485 -> 517 step.
     // After the v3.2.0 promotion the Linux CI fresh build has 31_727 files; the
@@ -52,10 +54,10 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     searchBudgetBytes: SEARCH_ASSET_BUDGET_BYTES,
     // Counts follow each channel's reviewed route inventory. Equal Kit artifact
     // snapshots require equal Kit route coverage across Stable and Beta. The
-    // v3.2.0 promotion whole-copied the docs/v3.2.0-beta.13 Beta snapshot into
-    // Stable. Beta indexes guides/opencode and the four ak host pages ahead of
-    // the next promotion.
-    searchPagesPerLocaleChannel: { stable: 602, beta: 607 },
+    // v3.3.0 promotion whole-copied the docs/v3.3.0-beta.30 Beta snapshot into
+    // Stable, so both shards index the same pages until Beta authors pages
+    // ahead of the next promotion.
+    searchPagesPerLocaleChannel: { stable: 607, beta: 607 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.
