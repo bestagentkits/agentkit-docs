@@ -29,16 +29,54 @@ Discovery đọc các tệp hiện có theo thứ tự sau:
 | Project MCP config | `./.mcp.json` | Thay entry Claude cùng tên ở user scope. |
 | Codex config | `~/.codex/config.toml` | Giữ thành inventory Codex riêng, không merge vào Claude. |
 
-`AGENTKIT_CLAUDE_HOME` và `CODEX_HOME` thay đổi hai user root. Các cờ MCP sau
+`AGENTKIT_CLAUDE_HOME` (hoặc `CLAUDE_CONFIG_DIR` khi biến trên không được đặt)
+và `CODEX_HOME` thay đổi hai user root. Các cờ MCP sau
 chỉ ghi đè Claude home và thư mục project:
 
 | Cờ | Mặc định | Mô tả |
 | --- | --- | --- |
-| `--claude-home <dir>` | `AGENTKIT_CLAUDE_HOME` hoặc `~/.claude` | Chọn root cấu hình Claude. |
+| `--claude-home <dir>` | `AGENTKIT_CLAUDE_HOME`, rồi `CLAUDE_CONFIG_DIR`, rồi `~/.claude` | Chọn root cấu hình Claude. |
 | `--cwd <dir>` | Thư mục làm việc hiện tại | Chọn thư mục chứa project `.mcp.json`. |
 
 Tệp nguồn không tồn tại được bỏ qua. Một nguồn hiện có nhưng không đọc được
 hoặc sai định dạng làm thao tác discovery thất bại thay vì trả inventory thiếu.
+
+### Trạng thái enabled
+
+Entry Codex báo `enabled: false` khi bảng của nó trong `config.toml` đặt
+`enabled = false`. Entry Claude báo `enabled: false` khi Claude Code tắt nó, và
+JSON của entry khi đó có `disabledBy`, nêu setting và tệp, ví dụ
+`disabledMcpjsonServers in /p/.claude/settings.local.json`. Trường này bị bỏ
+qua với server đang enabled và với entry Codex.
+
+Claude Code tắt một server theo hai cách:
+
+- `disabledMcpjsonServers` từ chối một server trong project `.mcp.json`. Key
+  này được đọc từ `settings.json` trong Claude home và từ `.claude/settings.json`
+  cùng `.claude/settings.local.json` trong thư mục project, thư mục gốc của Git
+  repository bao quanh, và với linked worktree, cả main checkout. Danh sách từ
+  mọi tệp được gộp lại, và việc từ chối luôn thắng `enabledMcpjsonServers` hoặc
+  `enableAllProjectMcpServers`. Server project chưa được chấp thuận hay từ chối
+  vẫn là `enabled: true`.
+- `disabledMcpServers`, do nút bật/tắt `/mcp` của Claude Code ghi, tắt server
+  từ bất kỳ nguồn Claude nào, kể cả user `.mcp.json` và `mcpServers` trong
+  settings.
+
+Cả hai key cũng được đọc từ các entry `projects` trong state file của Claude
+Code cho đúng các thư mục trên; `disabledMcpjsonServers` ở đó là vị trí cũ
+(legacy). State file là `.claude.json` bên trong Claude home nếu tệp đó tồn
+tại, nếu không thì là `.claude.json` nằm cạnh Claude home (mặc định là
+`~/.claude.json`).
+
+Claude Code không nạp server project đã bị từ chối, nên server đó không che
+server cùng tên từ user `.mcp.json` hoặc settings. Discovery liệt kê entry có
+mức ưu tiên thấp hơn đó, đúng như Claude Code chạy.
+
+Tệp settings của project hoặc state file không đọc được hay không phải JSON hợp
+lệ không làm discovery thất bại. Tệp đó bị bỏ qua kèm một `warning:` trên stderr
+nêu tên tệp và cách sửa, và các server mà tệp đó lẽ ra tắt được liệt kê là
+enabled. `settings.json` trong Claude home cũng là một nguồn MCP, nên tệp này
+bị lỗi vẫn làm discovery thất bại như mô tả ở trên.
 
 <Callout type="warning">
   Discovery bỏ giá trị môi trường ngay khi parse, nhưng output vẫn lộ tên
@@ -48,8 +86,9 @@ hoặc sai định dạng làm thao tác discovery thất bại thay vì trả i
 </Callout>
 
 Claude và Codex có thể cùng chứa một tên server. `show <name>` và
-`verify <name>` không có harness selector và hiện chọn entry khớp đầu tiên,
-tức entry Claude. Dùng tên duy nhất khi cần thao tác một server không mơ hồ.
+`verify <name>` mặc định chọn entry Claude và in cảnh báo trên stderr kèm lệnh
+chính xác để chọn entry còn lại. Thêm `--harness codex` (hoặc
+`--harness claude`) để chọn rõ entry của harness đó.
 
 ## Chọn subcommand
 

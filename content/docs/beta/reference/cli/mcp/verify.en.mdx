@@ -15,18 +15,36 @@ a passive config check.
 ak mcp verify [name] [flags]
 ```
 
-With no name, servers are verified sequentially. With one name, the first
-matching discovered entry is selected.
+With no name, every enabled server is verified sequentially; disabled servers
+are skipped (see [Disabled servers](#disabled-servers)). With one name, that
+server is always verified, even when it is disabled. When Claude and Codex both
+define the name, the Claude entry is used and stderr prints a warning with the
+exact command to choose the other entry; `--harness` selects one explicitly.
 
 ## Options
 
 | Flag | Default | Description |
 | --- | --- | --- |
+| `--harness <claude\|codex>` | None | With a name, verify that harness's entry. Without a name, verify only that harness's enabled servers. |
 | `--timeout <duration>` | `3s` | Limit each server's initialize handshake. Values at or below zero are normalized back to `3s`. |
 | `--claude-home <dir>` | Environment or `~/.claude` | Change Claude discovery. |
 | `--cwd <dir>` | Current directory | Change project discovery. |
 
 Shared flags are described in [CLI conventions](../cli-conventions).
+
+An unknown `--harness` value exits `2` with
+`unknown --harness "x"; use one of: claude, codex`. A name that is not defined
+for the chosen harness but is defined for another exits `5`, and the error names
+the exact command to use instead.
+
+## Disabled servers
+
+Without a name, the command does not start a server whose harness turns it
+off: a Codex entry with `enabled = false`, or a Claude entry that Claude Code
+turns off through `disabledMcpjsonServers` or `disabledMcpServers`. The
+[enabled state](./index#enabled-state) section of the group page lists the
+files that decide it. Skipped servers are reported instead of verified, so they
+do not count as passed or failed.
 
 ## Execution boundary
 
@@ -62,17 +80,21 @@ launch loader expects Claude-style JSON. Selecting a Codex-only entry therefore
 fails while parsing its source and does not start that server. Use the server's
 Claude JSON source or its native client until this path supports TOML.
 
-If Claude and Codex contain the same name, single-name lookup chooses Claude
-first. Verifying without a name attempts both inventory entries.
-
 ## Output and automation
 
 The command renders its full report to stdout before returning a failing
-status. Human output includes totals, duration, result message, and required
-environment presence by key.
+status. Human output starts with a summary line such as
+`MCP verify: 2 passed, 0 failed, timeout=3s`. When servers were skipped, the
+next line reads
+`skipped disabled: <names> (name one to verify it: ak mcp verify <name>)`; the
+hint is left out when a skipped name also belongs to an entry that was verified.
+Each result then shows its duration, message, and required environment presence
+by key.
 
 JSON output is one envelope with `kind=mcp.verify`. Under `data`, consume
-`results`, `total`, `passed`, `failed`, and `timeout`. Each result includes the
+`results`, `total`, `passed`, `failed`, `timeout`, and `skippedDisabled`.
+`skippedDisabled` is always an array of skipped server names, empty when nothing
+was skipped or a name was given. Each result includes the
 redacted server, `status`, `ok`, `durationMs`, `message`, and optional
 `envPresence`/`envDocsUrl`.
 
@@ -85,10 +107,10 @@ Human mode, including `--json=false`, prints `Usage`.
 
 | Exit | Meaning |
 | --- | --- |
-| `0` | Every selected server completed initialization and required environment checks. An empty inventory also returns `0`. |
+| `0` | Every selected server completed initialization and required environment checks. An empty inventory, or one where every server was skipped as disabled, also returns `0`. |
 | `1` | Discovery failed, at least one server failed, timed out, could not start, or returned an invalid/rejected response. |
-| `2` | Arguments or flags were invalid. |
-| `5` | A requested server name was not discovered. |
+| `2` | Arguments or flags were invalid, including an unknown `--harness` value. |
+| `5` | A requested server name was not discovered for the selected harness. |
 
 ## Related commands
 

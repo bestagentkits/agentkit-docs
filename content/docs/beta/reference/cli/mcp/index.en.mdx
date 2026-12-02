@@ -29,16 +29,54 @@ Discovery reads existing files in this order:
 | Project MCP config | `./.mcp.json` | Replaces a same-named Claude user entry. |
 | Codex config | `~/.codex/config.toml` | Kept as a separate Codex inventory rather than merged into Claude. |
 
-`AGENTKIT_CLAUDE_HOME` and `CODEX_HOME` change the two user roots. The MCP
+`AGENTKIT_CLAUDE_HOME` (or, when it is unset, `CLAUDE_CONFIG_DIR`) and
+`CODEX_HOME` change the two user roots. The MCP
 flags below override only the Claude home and project directory:
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--claude-home <dir>` | `AGENTKIT_CLAUDE_HOME` or `~/.claude` | Select the Claude configuration root. |
+| `--claude-home <dir>` | `AGENTKIT_CLAUDE_HOME`, then `CLAUDE_CONFIG_DIR`, then `~/.claude` | Select the Claude configuration root. |
 | `--cwd <dir>` | Current working directory | Select the directory containing project `.mcp.json`. |
 
 Missing source files are ignored. An unreadable or malformed existing source
 fails the discovery operation instead of returning a partial inventory.
+
+### Enabled state
+
+A Codex entry reports `enabled: false` when its `config.toml` table sets
+`enabled = false`. A Claude entry reports `enabled: false` when Claude Code
+turns it off, and its JSON then carries `disabledBy`, naming the setting and
+file, for example
+`disabledMcpjsonServers in /p/.claude/settings.local.json`. The field is
+omitted for enabled servers and for Codex entries.
+
+Claude Code turns a server off in two ways:
+
+- `disabledMcpjsonServers` rejects a server from the project `.mcp.json`. It is
+  read from `settings.json` in the Claude home and from `.claude/settings.json`
+  and `.claude/settings.local.json` in the project directory, the enclosing Git
+  repository root, and, for a linked worktree, the main checkout. Lists from
+  every file are combined, and a rejection wins over `enabledMcpjsonServers` or
+  `enableAllProjectMcpServers`. A project server that has not been approved or
+  rejected yet stays `enabled: true`.
+- `disabledMcpServers`, which Claude Code's `/mcp` toggle writes, turns off a
+  server from any Claude source, including the user `.mcp.json` and settings
+  `mcpServers`.
+
+Both keys are also read from the `projects` entries of Claude Code's state file
+for those same directories; `disabledMcpjsonServers` there is a legacy
+location. The state file is `.claude.json` inside the Claude home if it exists,
+otherwise `.claude.json` beside it (`~/.claude.json` by default).
+
+Claude Code does not load a rejected project server, so it does not hide a
+same-named server from the user `.mcp.json` or settings. Discovery lists that
+lower-precedence entry instead, as Claude Code runs it.
+
+A project settings file or the state file that cannot be read or is not valid
+JSON does not fail discovery. It is skipped with a stderr `warning:` that names
+the file and the fix, and servers it would turn off are listed as enabled.
+`settings.json` in the Claude home is also an MCP source, so a broken one still
+fails discovery as described above.
 
 <Callout type="warning">
   Discovery removes environment values at parse time, but output still exposes
@@ -48,9 +86,9 @@ fails the discovery operation instead of returning a partial inventory.
 </Callout>
 
 Claude and Codex may both contain the same server name. `show <name>` and
-`verify <name>` do not provide a harness selector and currently choose the
-first matching entry, which is the Claude entry. Use unique names when you
-need unambiguous single-server operations.
+`verify <name>` choose the Claude entry by default and print a stderr warning
+with the exact command to choose the other one. Add `--harness codex` (or
+`--harness claude`) to select that harness's entry explicitly.
 
 ## Choose a subcommand
 
