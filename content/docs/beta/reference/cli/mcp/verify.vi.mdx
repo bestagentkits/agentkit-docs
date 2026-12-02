@@ -34,9 +34,10 @@ Với từng entry được chọn, dù từ Claude hay Codex, AgentKit:
 
 1. đọc lại command, argument và environment không redaction từ source: JSON
    `mcpServers` của nguồn Claude, hoặc bảng `[mcp_servers.<name>]` trong
-   `config.toml` của Codex (gồm bảng `env` và `cwd`);
-2. khởi động command với process environment hiện tại cộng environment của
-   server;
+   `config.toml` của Codex (gồm bảng `env`, `env_vars` và `cwd`);
+2. khởi động command với environment mà harness của nó cung cấp: entry Claude
+   nhận process environment hiện tại cộng các giá trị `env` đã cấu hình; entry
+   Codex nhận environment do Codex dựng (xem bên dưới);
 3. gửi MCP `initialize` bằng protocol version `2024-11-05` dưới dạng một JSON-RPC
    message trên một dòng (newline-delimited), đúng framing của MCP stdio
    transport;
@@ -55,7 +56,10 @@ process. Server stderr được drain rồi bỏ. Verification không gọi MCP 
 </Callout>
 
 Yêu cầu environment của server trong catalog được kiểm tra theo key name. Giá
-trị rỗng trong config che process environment. Thiếu key bắt buộc làm result
+trị rỗng trong config che process environment. Với entry Codex, một key chỉ được
+tính là có từ process environment khi Codex thật sự chuyển tiếp nó; key có trong
+shell nhưng không được chuyển tiếp được báo là `process-not-forwarded`, và thông
+báo hướng dẫn thêm key đó vào `env_vars`. Thiếu key bắt buộc làm result
 fail dù initialize handshake hoàn tất. Giá trị không xuất hiện trong output.
 
 ## Entry Claude và Codex
@@ -66,10 +70,25 @@ JSON. Nếu `config.toml` không phải TOML hợp lệ, kết quả thất bạ
 thất bại trước khi khởi động với thông báo nêu rõ `cwd`; `cwd` tương đối được
 tính từ thư mục bạn chạy `ak`.
 
-Verify truyền toàn bộ process environment hiện tại cho server, rộng hơn phần
-`env` và `env_vars` mà Codex chuyển tiếp. Vì vậy verify pass không chứng minh
-Codex cung cấp đủ mọi biến server cần. Lệnh không đọc `startup_timeout_sec` của
-Codex; hãy tăng `--timeout` cho server khởi động chậm.
+Entry Codex được khởi động với environment mà Codex cấp cho một local stdio
+server, không phải toàn bộ environment của shell:
+
+- một tập mặc định nhỏ lấy từ environment hiện tại: `HOME`, `LOGNAME`, `PATH`,
+  `SHELL`, `USER`, `__CF_USER_TEXT_ENCODING`, `LANG`, `LC_ALL`, `TERM`,
+  `TMPDIR` và `TZ` trên macOS và Linux; trên Windows là tập biến hệ thống cốt lõi
+  như `PATH`, `PATHEXT`, `SYSTEMROOT`, `USERPROFILE`, `APPDATA`, `TEMP` và `TMP`;
+- mọi tên trong `env_vars` đang được đặt trong environment hiện tại;
+- các biến CA bundle tùy chỉnh như `SSL_CERT_FILE` hoặc `NODE_EXTRA_CA_CERTS`,
+  được chuyển thành đường dẫn tuyệt đối;
+- bảng `env`, ghi đè tất cả các mục trên.
+
+Credential khởi chạy riêng của Codex (ví dụ `OPENAI_IDENTITY_TOKEN_FILE`) không
+bao giờ được truyền, kể cả khi có trong danh sách. Vì vậy server cần một biến chỉ
+được export trong shell, như `GITHUB_TOKEN`, sẽ verify thất bại cho đến khi bạn
+thêm biến đó vào `env_vars`, giống như khi chạy trong Codex. Entry `env_vars` có
+`source = "remote"` làm verify thất bại, vì Codex chỉ chấp nhận nó cho remote MCP
+stdio. Lệnh không đọc `startup_timeout_sec` của Codex; hãy tăng `--timeout` cho
+server khởi động chậm.
 
 Nếu Claude và Codex có cùng tên, lookup theo một tên chọn Claude trước. Verify
 không tên sẽ thử cả hai entry inventory.

@@ -34,9 +34,11 @@ For each selected entry, Claude or Codex, AgentKit:
 
 1. reloads the unredacted command, arguments, and environment from its source:
    the `mcpServers` JSON of a Claude source, or the `[mcp_servers.<name>]`
-   table of Codex `config.toml` (including its `env` table and `cwd`);
-2. starts that command with the current process environment plus configured
-   server environment values;
+   table of Codex `config.toml` (including its `env` table, `env_vars`, and
+   `cwd`);
+2. starts that command with the environment its harness gives it: for a Claude
+   entry, the current process environment plus the configured `env` values;
+   for a Codex entry, the environment Codex builds (see below);
 3. sends an MCP `initialize` request using protocol version `2024-11-05` as one
    newline-delimited JSON-RPC message, the MCP stdio transport framing;
 4. accepts a response line (or a legacy `Content-Length` frame) up to 1 MiB
@@ -55,7 +57,10 @@ call an MCP tool.
 </Callout>
 
 Known catalog environment requirements are checked by key name. A configured
-empty value shadows the process environment. Missing required keys make the
+empty value shadows the process environment. For a Codex entry, a key counts as
+present from the process environment only when Codex would forward it; a key set
+in your shell but not forwarded is reported as `process-not-forwarded`, and the
+message says to add it to `env_vars`. Missing required keys make the
 result fail even if the server completes the initialize handshake. Values are
 never returned in output.
 
@@ -67,10 +72,25 @@ verified from JSON. A `config.toml` that is not valid TOML fails with a
 does not exist fails before launch with a message naming `cwd`; a relative
 `cwd` resolves against the directory you run `ak` from.
 
-Verification passes the whole current process environment to the server, which
-is wider than the `env` and `env_vars` Codex forwards. A pass therefore does
-not prove that Codex gives the server every variable it needs. Codex
-`startup_timeout_sec` is not read; raise `--timeout` for slow-starting servers.
+A Codex entry starts with the environment Codex gives a local stdio server, not
+your whole shell environment:
+
+- a small default set from the current environment: `HOME`, `LOGNAME`, `PATH`,
+  `SHELL`, `USER`, `__CF_USER_TEXT_ENCODING`, `LANG`, `LC_ALL`, `TERM`,
+  `TMPDIR`, and `TZ` on macOS and Linux; on Windows, the core system set such as
+  `PATH`, `PATHEXT`, `SYSTEMROOT`, `USERPROFILE`, `APPDATA`, `TEMP`, and `TMP`;
+- every name listed in `env_vars` that is set in the current environment;
+- custom CA bundle variables such as `SSL_CERT_FILE` or `NODE_EXTRA_CA_CERTS`,
+  made absolute;
+- the `env` table, which overrides all of the above.
+
+Codex's own launch credentials (for example `OPENAI_IDENTITY_TOKEN_FILE`) are
+never passed, even when listed. A server that needs a variable exported only in
+your shell, such as `GITHUB_TOKEN`, therefore fails verification until you add
+it to `env_vars`, as it would fail inside Codex. An `env_vars` entry with
+`source = "remote"` fails verification, because Codex accepts it only for remote
+MCP stdio. Codex `startup_timeout_sec` is not read; raise `--timeout` for
+slow-starting servers.
 
 If Claude and Codex contain the same name, single-name lookup chooses Claude
 first. Verifying without a name attempts both inventory entries.
