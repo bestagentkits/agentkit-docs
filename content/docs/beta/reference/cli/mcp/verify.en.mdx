@@ -1,13 +1,13 @@
 ---
 title: ak mcp verify
-description: Start discovered MCP commands, test their stdio initialize handshake, and interpret per-server timeout and failure results.
+description: Start discovered stdio MCP commands or reach remote http/sse servers, test their initialize handshake, and interpret per-server timeout and failure results.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
 Use `ak mcp verify` when you intentionally want to execute configured MCP
-server commands and validate their stdio initialization handshake. This is not
-a passive config check.
+server commands, or contact configured remote MCP servers, and validate their
+initialization handshake. This is not a passive config check.
 
 ## Usage
 
@@ -30,7 +30,7 @@ Shared flags are described in [CLI conventions](../cli-conventions).
 
 ## Execution boundary
 
-For each selected entry, Claude or Codex, AgentKit:
+For each selected stdio entry, Claude or Codex, AgentKit:
 
 1. reloads the unredacted command, arguments, and environment from its source:
    the `mcpServers` JSON of a Claude source, or the `[mcp_servers.<name>]`
@@ -58,6 +58,44 @@ Known catalog environment requirements are checked by key name. A configured
 empty value shadows the process environment. Missing required keys make the
 result fail even if the server completes the initialize handshake. Values are
 never returned in output.
+
+## Remote http and sse servers
+
+A remote entry (Claude `type: http` or `type: sse`, or a Codex table with `url`
+and no `command`) is verified over the network instead of launched:
+
+- **http** (streamable HTTP): AgentKit POSTs the same `initialize` request to
+  the configured URL with `Accept: application/json, text/event-stream` and
+  accepts a JSON or an event-stream answer. When the server opens a session,
+  AgentKit ends it with a `DELETE` afterwards.
+- **sse** (the legacy HTTP+SSE transport): AgentKit opens the event stream,
+  waits for the server's `endpoint` event, POSTs `initialize` there, and reads
+  the answer from the stream. An endpoint on another origin is refused.
+
+Credentials come from the same place the runtime reads them:
+
+- Claude `headers`, with `${VAR}` and `${VAR:-default}` expanded in the URL and
+  header values. A referenced variable that is unset and has no default fails
+  the entry and names the variable.
+- Codex `http_headers`, `env_http_headers` (a variable that is unset or empty
+  sends no header, as in Codex) and `bearer_token_env_var`, sent as
+  `Authorization: Bearer`. An unset bearer variable fails the entry and names
+  it. OAuth logins stored by Codex or Claude Code and a Claude `headersHelper`
+  are not used. A header value with a control character (such as a trailing
+  newline in its variable) fails the entry and names the header.
+
+Catalog environment requirements apply to stdio servers only; a remote server
+authenticates with its headers.
+
+Redirects are not followed, so headers are never sent to a URL you did not
+configure; point `url` at the final MCP endpoint. Output names a remote server
+only by its sanitized display URL (path tail and query values masked) and by
+header and variable names; header values, tokens, and the full URL never appear.
+Failures are distinct: `cannot reach <url>: connection refused` (or `host not
+found`, `TLS handshake failed`, `connection failed`), `refused authorization
+(HTTP 401)`, `refused access (HTTP 403)`, `redirected (HTTP 307)`, `answered HTTP 404`, `did not answer as an
+MCP server (content type text/html)`, and `timeout after <duration>`. The
+`--timeout` limit covers the whole remote exchange.
 
 ## Claude and Codex entries
 
@@ -96,7 +134,7 @@ Human mode, including `--json=false`, prints `Usage`.
 | Exit | Meaning |
 | --- | --- |
 | `0` | Every selected server completed initialization and required environment checks. An empty inventory also returns `0`. |
-| `1` | Discovery failed, at least one server failed, timed out, could not start, or returned an invalid/rejected response. |
+| `1` | Discovery failed, at least one server failed, timed out, could not start or be reached, or returned an invalid/rejected response. |
 | `2` | Arguments or flags were invalid. |
 | `5` | A requested server name was not discovered. |
 
