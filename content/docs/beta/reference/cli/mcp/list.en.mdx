@@ -42,7 +42,9 @@ A server is reported with `enabled: false` when its harness will not start it:
 - a Codex `[mcp_servers.<name>]` table sets `enabled = false`;
 - a Claude server (user `settings.json`, user `.mcp.json` or project
   `.mcp.json`) is blocked by Claude Code's `deniedMcpServers` /
-  `allowedMcpServers` policy (see [Claude MCP policy](#claude-mcp-policy));
+  `allowedMcpServers` policy, by `managed-mcp.json` exclusive control, or by a
+  managed `strictPluginOnlyCustomization` (see
+  [Claude MCP policy](#claude-mcp-policy));
 - a Claude project `.mcp.json` server is named in `disabledMcpjsonServers` in
   `~/.claude/settings.json`, the project `.claude/settings.json` or
   `.claude/settings.local.json`, or in the project's entry of `~/.claude.json`. A rejection wins over `enabledMcpjsonServers` and
@@ -101,6 +103,40 @@ applies them to every Claude server it discovers, not only project servers:
   entries and the `allowManagedMcpServersOnly` lock are read from every managed
   source either way. Invalid JSON in any of these files, or a macOS profile
   `plutil` cannot convert, stops discovery with an error naming it.
+- When `managed-mcp.json` exists in the managed settings directory
+  (`/etc/claude-code`, `/Library/Application Support/ClaudeCode` or
+  `C:\Program Files\ClaudeCode`), Claude Code takes exclusive control and loads
+  only its servers. `ak mcp list` lists those servers with source description
+  `managed mcp.json`, replacing a user or project server of the same name, and
+  reports every other Claude server `enabled: false` with
+  `blockedByPolicy: true` and
+  `disabledBy: "managed-mcp.json exclusive control in <path>"`. The denylist
+  still applies to managed servers; the allowlist applies only to a managed
+  server that uses `${VAR}` in `command`, `args`, `url` or a header. An empty
+  file blocks every other server, and a malformed one stops discovery with an
+  error naming the file. A file this account has no permission to read is
+  treated as absent, as Claude Code does, and reported in `policyNotes`.
+- A managed `strictPluginOnlyCustomization` that is `true` or an array naming
+  `"mcp"` blocks every user and project server
+  (`disabledBy: "strictPluginOnlyCustomization (mcp) in <source>"`). It is read
+  only from managed sources; user, project and local settings cannot set it.
+  `managed-mcp.json` and `managedMcpServers` servers keep loading.
+  Plugin-provided servers, which it still allows, are not part of `ak mcp`
+  discovery.
+- Remote servers a managed source provides with `managedMcpServers` are listed
+  with source description `managed settings managedMcpServers`. They come only
+  from the managed source Claude Code selects, never from the Windows HKCU
+  value or from user, project and local settings. An entry Claude Code would
+  refuse (for example a non-`https://` URL, a `command` or `env`, a type other
+  than `http`, `sse` or `streamable-http`, or `${VAR}`) is dropped with a
+  `warning:` on stderr and a `policyNotes` item in `ak mcp list --json`. The
+  denylist still applies, and a `managed-mcp.json` server of the same name
+  wins. Header values are never read into the output.
+- Servers from `managed-mcp.json` and `managedMcpServers` carry
+  `managedByAdmin: true` in `--json` output. The Desktop App and the dashboard
+  refuse to edit, delete or disable them, so their `env` is never copied into
+  a disabled-server recipe; the error names the source and says to ask the
+  administrator who manages it.
 
 Known limits:
 
@@ -110,8 +146,8 @@ Known limits:
   prints this note for Claude servers.
 - `${VAR}` references in a rule or a server definition are compared literally,
   not expanded.
-- Servers Claude Code loads from `~/.claude.json`, plugins, claude.ai
-  connectors or `managed-mcp.json` are outside `ak mcp` discovery.
+- Servers Claude Code loads from `~/.claude.json`, plugins or claude.ai
+  connectors are outside `ak mcp` discovery.
 
 ## Output
 

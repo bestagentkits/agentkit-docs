@@ -41,7 +41,8 @@ Một server được báo `enabled: false` khi harness của nó sẽ không kh
 - bảng `[mcp_servers.<name>]` của Codex đặt `enabled = false`;
 - một server Claude (`settings.json` của user, `.mcp.json` của user hoặc
   `.mcp.json` của project) bị chính sách `deniedMcpServers` /
-  `allowedMcpServers` của Claude Code chặn (xem
+  `allowedMcpServers` của Claude Code, quyền kiểm soát độc quyền của
+  `managed-mcp.json` hoặc `strictPluginOnlyCustomization` managed chặn (xem
   [chính sách MCP của Claude](#chính-sách-mcp-của-claude));
 - một server trong `.mcp.json` của project Claude có tên trong
   `disabledMcpjsonServers` ở `~/.claude/settings.json`, `.claude/settings.json`
@@ -104,6 +105,38 @@ dụng cho mọi server Claude mà nó khám phá, không chỉ server project:
   mọi nguồn managed. JSON không hợp lệ trong bất kỳ tệp nào ở trên, hoặc profile
   macOS mà `plutil` không chuyển đổi được, làm discovery dừng với lỗi nêu tên
   nguồn đó.
+- Khi thư mục managed settings (`/etc/claude-code`,
+  `/Library/Application Support/ClaudeCode` hoặc `C:\Program Files\ClaudeCode`)
+  có `managed-mcp.json`, Claude Code nắm quyền kiểm soát độc quyền và chỉ nạp
+  server trong tệp đó. `ak mcp list` liệt kê các server này với mô tả nguồn
+  `managed mcp.json`, thay cho server user hoặc project cùng tên, và báo mọi
+  server Claude khác là `enabled: false` với `blockedByPolicy: true` và
+  `disabledBy: "managed-mcp.json exclusive control in <path>"`. Denylist vẫn
+  áp dụng cho server managed; allowlist chỉ áp dụng cho server managed dùng
+  `${VAR}` trong `command`, `args`, `url` hoặc header. Tệp rỗng chặn mọi server
+  khác, còn tệp sai định dạng làm discovery dừng với lỗi nêu tên tệp. Tệp mà
+  tài khoản hiện tại không có quyền đọc được coi như không có, giống Claude
+  Code, và được báo trong `policyNotes`.
+- `strictPluginOnlyCustomization` managed có giá trị `true` hoặc là mảng chứa
+  `"mcp"` chặn mọi server user và project
+  (`disabledBy: "strictPluginOnlyCustomization (mcp) in <source>"`). Key này
+  chỉ được đọc từ nguồn managed; settings user, project và local không đặt được
+  nó. Server từ `managed-mcp.json` và `managedMcpServers` vẫn được nạp. Server
+  do plugin cung cấp, vốn vẫn được cho phép, không thuộc discovery của `ak mcp`.
+- Server remote mà một nguồn managed cung cấp qua `managedMcpServers` được liệt
+  kê với mô tả nguồn `managed settings managedMcpServers`. Chúng chỉ đến từ
+  nguồn managed mà Claude Code chọn, không bao giờ từ giá trị HKCU trên Windows
+  hay từ settings user, project và local. Entry mà Claude Code sẽ từ chối (ví
+  dụ URL không phải `https://`, có `command` hoặc `env`, type khác `http`,
+  `sse` hay `streamable-http`, hoặc có `${VAR}`) bị bỏ, kèm một `warning:` trên
+  stderr và một mục `policyNotes` trong `ak mcp list --json`. Denylist vẫn áp
+  dụng, và server cùng tên trong `managed-mcp.json` thắng. Giá trị header không
+  bao giờ được đọc vào output.
+- Server từ `managed-mcp.json` và `managedMcpServers` mang
+  `managedByAdmin: true` trong output `--json`. Desktop App và dashboard từ
+  chối sửa, xóa hay tắt chúng, nên `env` của chúng không bao giờ bị chép vào
+  recipe của server đã tắt; lỗi nêu nguồn và bảo bạn hỏi quản trị viên quản lý
+  nguồn đó.
 
 Giới hạn đã biết:
 
@@ -113,8 +146,8 @@ Giới hạn đã biết:
   server Claude.
 - Tham chiếu `${VAR}` trong rule hoặc định nghĩa server được so nguyên văn,
   không được mở rộng.
-- Server mà Claude Code nạp từ `~/.claude.json`, plugin, connector claude.ai
-  hoặc `managed-mcp.json` nằm ngoài discovery của `ak mcp`.
+- Server mà Claude Code nạp từ `~/.claude.json`, plugin hoặc connector
+  claude.ai nằm ngoài discovery của `ak mcp`.
 
 ## Output
 
