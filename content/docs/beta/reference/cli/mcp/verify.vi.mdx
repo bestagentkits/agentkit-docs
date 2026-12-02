@@ -35,8 +35,9 @@ Với từng entry được chọn, dù từ Claude hay Codex, AgentKit:
 1. đọc lại command, argument và environment không redaction từ source: JSON
    `mcpServers` của nguồn Claude, hoặc bảng `[mcp_servers.<name>]` trong
    `config.toml` của Codex (gồm bảng `env` và `cwd`);
-2. khởi động command với process environment hiện tại cộng environment của
-   server;
+2. khởi động command với environment mà client của nó cấp: entry Claude dùng
+   process environment hiện tại cộng environment của server; entry Codex dùng
+   environment do Codex dựng (xem bên dưới);
 3. gửi MCP `initialize` bằng protocol version `2024-11-05` dưới dạng một JSON-RPC
    message trên một dòng (newline-delimited), đúng framing của MCP stdio
    transport;
@@ -66,9 +67,31 @@ JSON. Nếu `config.toml` không phải TOML hợp lệ, kết quả thất bạ
 thất bại trước khi khởi động với thông báo nêu rõ `cwd`; `cwd` tương đối được
 tính từ thư mục bạn chạy `ak`.
 
-Verify truyền toàn bộ process environment hiện tại cho server, rộng hơn phần
-`env` và `env_vars` mà Codex chuyển tiếp. Vì vậy verify pass không chứng minh
-Codex cung cấp đủ mọi biến server cần. Lệnh không đọc `startup_timeout_sec` của
+Entry Codex được khởi động với environment mà Codex cấp cho một stdio server
+local, không phải toàn bộ process environment của `ak`. Codex xoá environment
+rồi dựng lại từ:
+
+- các biến mặc định, được sao chép nếu đang đặt (`HOME`, `LOGNAME`, `PATH`,
+  `SHELL`, `USER`, `LANG`, `LC_ALL`, `TERM`, `TMPDIR`, `TZ` và
+  `__CF_USER_TEXT_ENCODING` trên macOS và Linux; các biến hệ thống, profile và
+  thư mục tạm cốt lõi như `PATH`, `PATHEXT`, `SYSTEMROOT`, `USERPROFILE`,
+  `APPDATA` và `TEMP` trên Windows);
+- các tên liệt kê trong `env_vars` của server;
+- các biến CA tuỳ chỉnh như `SSL_CERT_FILE` và `NODE_EXTRA_CA_CERTS`, được
+  chuyển thành đường dẫn tuyệt đối;
+- bảng `env` của server, được ưu tiên hơn các biến ở trên.
+
+Vì vậy một biến chỉ được export trong shell, ví dụ `GITHUB_TOKEN`, sẽ không đến
+được server Codex trừ khi `env_vars` liệt kê nó. Khi một key bắt buộc trong
+catalog có trong process `ak` nhưng Codex không chuyển tiếp, source trong
+`envPresence` là `process-not-forwarded`, kết quả thất bại và thông báo hướng
+dẫn thêm key vào `env_vars` hoặc đặt nó trong `env`. Tên `command` không kèm
+đường dẫn được tìm trên `PATH` của environment đó, giống Codex, nên `PATH` đặt
+trong `env` quyết định file thực thi nào được chạy.
+
+Entry `env_vars` có `source = "remote"`, hoặc server có `environment_id` khác
+`local`, chỉ chạy trong một environment Codex từ xa; verify báo điều đó và
+không khởi động server trên máy này. Lệnh không đọc `startup_timeout_sec` của
 Codex; hãy tăng `--timeout` cho server khởi động chậm.
 
 Nếu Claude và Codex có cùng tên, lookup theo một tên chọn Claude trước. Verify
