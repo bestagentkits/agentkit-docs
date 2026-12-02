@@ -15,8 +15,10 @@ a passive config check.
 ak mcp verify [name] [flags]
 ```
 
-With no name, servers are verified sequentially. With one name, the first
-matching discovered entry is selected.
+With no name, enabled servers are verified sequentially; servers a config
+disables (Codex `enabled = false`) are listed as skipped and not started. With
+one name, the first matching discovered entry is selected and verified even
+when it is disabled.
 
 ## Options
 
@@ -30,13 +32,17 @@ Shared flags are described in [CLI conventions](../cli-conventions).
 
 ## Execution boundary
 
-For each selected Claude-style entry, AgentKit:
+For each selected stdio entry, AgentKit:
 
-1. reloads the unredacted command, arguments, and environment from its source;
+1. reloads the unredacted command, arguments, and environment from its source:
+   Claude `.mcp.json`/`settings.json` as JSON, Codex `config.toml` as TOML
+   (including the server's `cwd` and `[mcp_servers.<name>.env]` table);
 2. starts that command with the current process environment plus configured
    server environment values;
-3. sends an MCP `initialize` request using protocol version `2024-11-05`;
-4. accepts a framed response up to 1 MiB with result ID `1`;
+3. sends one newline-delimited MCP `initialize` request using protocol version
+   `2024-11-05`, as the MCP stdio transport specifies;
+4. accepts a newline-delimited response (or a legacy `Content-Length` framed
+   one) up to 1 MiB with result ID `1`;
 5. kills the server after success, failure, cancellation, or timeout.
 
 On Unix, termination targets the subprocess group; on Windows, it targets the
@@ -55,12 +61,16 @@ empty value shadows the process environment. Missing required keys make the
 result fail even if the server completes the initialize handshake. Values are
 never returned in output.
 
-## Current Codex limitation
+## Codex and remote servers
 
-Codex entries are discovered from `config.toml`, but the current verification
-launch loader expects Claude-style JSON. Selecting a Codex-only entry therefore
-fails while parsing its source and does not start that server. Use the server's
-Claude JSON source or its native client until this path supports TOML.
+Codex entries are reloaded from `config.toml` with the TOML parser, so a Codex
+server is launched and checked like a Claude one. A TOML syntax error reports
+only its line and column. Releases before this change parsed every source as
+JSON and failed Codex entries with `parse source JSON: invalid character 'm'`
+before starting them.
+
+Remote entries (Claude `type: http`/`sse`, Codex `url`) are not started; each
+fails with `remote <transport> server: verify checks stdio servers only`.
 
 If Claude and Codex contain the same name, single-name lookup chooses Claude
 first. Verifying without a name attempts both inventory entries.
@@ -72,7 +82,8 @@ status. Human output includes totals, duration, result message, and required
 environment presence by key.
 
 JSON output is one envelope with `kind=mcp.verify`. Under `data`, consume
-`results`, `total`, `passed`, `failed`, and `timeout`. Each result includes the
+`results`, `total`, `passed`, `failed`, `timeout`, and `skippedDisabled` (names
+of disabled servers a run without a name left unstarted; always an array). Each result includes the
 redacted server, `status`, `ok`, `durationMs`, `message`, and optional
 `envPresence`/`envDocsUrl`.
 
