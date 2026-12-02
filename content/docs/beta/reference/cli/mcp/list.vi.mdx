@@ -46,7 +46,15 @@ Một server được báo `enabled: false` khi harness của nó sẽ không kh
   server. Việc từ chối thắng `enabledMcpjsonServers` và
   `enableAllProjectMcpServers`. Server project chưa được setting nào chấp nhận
   hay từ chối vẫn ở trạng thái enabled, vì Claude Code sẽ hỏi về nó ở lần khởi
-  động tiếp theo.
+  động tiếp theo;
+- một server Claude từ bất kỳ nguồn Claude nào (user `settings.json`, user
+  `.mcp.json` hoặc project `.mcp.json`) bị chặn bởi policy
+  `deniedMcpServers` hoặc `allowedMcpServers` của Claude Code (xem
+  [policy MCP của Claude Code](#policy-mcp-của-claude-code)).
+
+Entry Claude bị tắt có thêm `disabledByKey`, key chặn server:
+`deniedMcpServers`, `allowedMcpServers` hoặc `disabledMcpjsonServers`. Khi cả
+một policy key và `disabledMcpjsonServers` cùng khớp, policy key được báo.
 
 `disabledMcpjsonServers` chỉ áp dụng cho server trong `.mcp.json` của project.
 Tệp settings project hoặc user sai định dạng làm discovery thất bại và nêu tên
@@ -60,6 +68,34 @@ chối theo sau. Tắt một server mà setting đã từ chối không thay đ�
 báo tệp nào từ chối nó; để bật lại, hãy xoá tên server khỏi danh sách
 `disabledMcpjsonServers` trong tệp đó.
 
+### Policy MCP của Claude Code
+
+Discovery đọc các policy key
+[managed MCP](https://code.claude.com/docs/en/managed-mcp) của Claude Code từ:
+
+- nguồn managed: profile managed preferences `com.anthropic.claudecode` của
+  macOS trong `/Library/Managed Preferences`, hoặc giá trị `Settings` ở
+  `HKLM\SOFTWARE\Policies\ClaudeCode` trên Windows; `managed-settings.json`
+  cùng `managed-settings.d/*.json`; và giá trị `Settings` ở
+  `HKCU\SOFTWARE\Policies\ClaudeCode` khi không có nguồn managed nào cao hơn;
+- user `settings.json`, project `.claude/settings.json` và local
+  `.claude/settings.local.json`.
+
+Với server bị policy chặn, `disabledBy` nêu tệp settings hoặc policy store đó,
+ví dụ một đường dẫn `managed-settings.json`,
+`HKLM\SOFTWARE\Policies\ClaudeCode\Settings`, hoặc một đường dẫn
+`/Library/Managed Preferences/.../com.anthropic.claudecode.plist`.
+
+Khớp `deniedMcpServers` luôn thắng. `allowedMcpServers` chưa đặt cho phép mọi
+server, còn `[]` không cho phép server nào. Với
+`allowManagedMcpServersOnly: true` trong một nguồn managed, chỉ allowlist
+managed được tính.
+
+Settings do server quản lý (server-managed) gửi từ claude.ai không đọc được bên
+ngoài Claude Code, nên server chỉ bị chúng chặn vẫn có thể hiện là enabled. JSON
+không hợp lệ trong một tệp managed settings làm lệnh thất bại với lỗi nêu tên
+tệp (mã thoát `1`).
+
 ## Output
 
 Human output trên stdout liệt kê tên server và nguồn, thêm `(disabled)` cho
@@ -72,13 +108,15 @@ môi trường: path, command, argument và key name vẫn có thể nhạy cả
 
 ## Hiệu ứng và mã thoát
 
-Lệnh không prompt, đọc stdin, request network, chạy subprocess, ghi cache hay
-thay config.
+Lệnh không prompt, đọc stdin, request network, ghi cache hay thay config. Trên
+macOS, khi có profile managed preferences của Claude Code, discovery chạy
+`/usr/bin/plutil` của hệ thống để đọc profile đó (chỉ đọc); ngoài trường hợp
+này không chạy subprocess nào.
 
 | Mã | Ý nghĩa |
 | --- | --- |
 | `0` | Discovery hoàn tất, kể cả inventory rỗng. |
-| `1` | Không resolve được root hoặc không đọc/parse được tệp hiện có. |
+| `1` | Không resolve được root hoặc không đọc/parse được tệp hiện có hay nguồn policy của Claude Code. |
 | `2` | Argument hoặc cờ không hợp lệ. |
 
 ## Lệnh liên quan

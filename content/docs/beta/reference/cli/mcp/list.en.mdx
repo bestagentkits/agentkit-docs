@@ -46,7 +46,15 @@ A server is reported with `enabled: false` when its harness will not start it:
   Such entries also carry `disabledBy`, the path of the file that rejects the
   server. A rejection wins over `enabledMcpjsonServers` and
   `enableAllProjectMcpServers`. A project server that no setting approves or
-  rejects stays enabled, because Claude Code asks about it on its next start.
+  rejects stays enabled, because Claude Code asks about it on its next start;
+- a Claude server from any Claude source (user `settings.json`, user
+  `.mcp.json`, or project `.mcp.json`) is blocked by Claude Code's
+  `deniedMcpServers` or `allowedMcpServers` policy (see
+  [Claude Code MCP policy](#claude-code-mcp-policy)).
+
+Disabled Claude entries carry `disabledByKey`, the key that blocks the server:
+`deniedMcpServers`, `allowedMcpServers`, or `disabledMcpjsonServers`. When a
+policy key and `disabledMcpjsonServers` both match, the policy key is reported.
 
 `disabledMcpjsonServers` only applies to project `.mcp.json` servers. A
 malformed project or user settings file fails discovery and names the file; a
@@ -59,6 +67,33 @@ server is the one Claude Code runs, so it is listed first and the rejected
 project entry follows it. Disabling a server that a setting already rejects
 changes nothing and warns which file rejects it; to enable it, remove its name
 from that file's `disabledMcpjsonServers` list.
+
+### Claude Code MCP policy
+
+Discovery reads Claude Code's
+[managed MCP](https://code.claude.com/docs/en/managed-mcp) policy keys from:
+
+- managed sources: the macOS `com.anthropic.claudecode` managed preferences
+  profile under `/Library/Managed Preferences`, or the Windows
+  `HKLM\SOFTWARE\Policies\ClaudeCode` `Settings` value; `managed-settings.json`
+  plus `managed-settings.d/*.json`; and the `HKCU\SOFTWARE\Policies\ClaudeCode`
+  `Settings` value when no higher managed source exists;
+- user `settings.json`, project `.claude/settings.json`, and local
+  `.claude/settings.local.json`.
+
+For a policy block, `disabledBy` names that settings file or policy store, for
+example a `managed-settings.json` path,
+`HKLM\SOFTWARE\Policies\ClaudeCode\Settings`, or a
+`/Library/Managed Preferences/.../com.anthropic.claudecode.plist` path.
+
+A `deniedMcpServers` match always wins. An unset `allowedMcpServers` allows
+every server, and `[]` allows none. With `allowManagedMcpServersOnly: true` in
+a managed source, only the managed allowlist counts.
+
+Server-managed settings delivered from claude.ai are not readable outside
+Claude Code, so a server that only they block can still show as enabled.
+Invalid JSON in a managed settings file fails the command with an error naming
+the file (exit `1`).
 
 ## Output
 
@@ -78,13 +113,15 @@ commands, arguments, and key names can still be sensitive.
 
 ## Effects and exits
 
-There is no prompt, stdin read, network request, subprocess, cache write, or
-config mutation.
+There is no prompt, stdin read, network request, cache write, or config
+mutation. On macOS, when a Claude Code managed preferences profile exists,
+discovery runs the system `/usr/bin/plutil` to read it (read-only); otherwise no
+subprocess starts.
 
 | Exit | Meaning |
 | --- | --- |
 | `0` | Discovery completed, including an empty inventory. |
-| `1` | A source root, existing file, or config body could not be resolved, read, or parsed. |
+| `1` | A source root, existing file, config body, or Claude Code policy source could not be resolved, read, or parsed. |
 | `2` | Arguments or flags were invalid. |
 
 ## Related commands
