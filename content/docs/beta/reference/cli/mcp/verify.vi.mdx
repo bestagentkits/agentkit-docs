@@ -1,13 +1,13 @@
 ---
 title: ak mcp verify
-description: Khởi động MCP command đã khám phá, test stdio initialize handshake và đọc timeout hoặc failure theo server.
+description: Test MCP initialize handshake của server stdio và remote (http, sse) đã khám phá, rồi đọc timeout hoặc failure theo server.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
 Dùng `ak mcp verify` khi bạn có chủ đích muốn chạy MCP server command đã cấu
-hình và xác minh stdio initialization handshake. Đây không phải kiểm tra config
-thụ động.
+hình, hoặc kết nối tới remote MCP server đã cấu hình, và xác minh
+initialization handshake. Đây không phải kiểm tra config thụ động.
 
 ## Cách dùng
 
@@ -30,7 +30,7 @@ Cờ dùng chung nằm trong [quy ước CLI](../cli-conventions).
 
 ## Ranh giới thực thi
 
-Với từng entry được chọn, dù từ Claude hay Codex, AgentKit:
+Với từng entry stdio được chọn, dù từ Claude hay Codex, AgentKit:
 
 1. đọc lại command, argument và environment không redaction từ source: JSON
    `mcpServers` của nguồn Claude, hoặc bảng `[mcp_servers.<name>]` trong
@@ -57,6 +57,52 @@ process. Server stderr được drain rồi bỏ. Verification không gọi MCP 
 Yêu cầu environment của server trong catalog được kiểm tra theo key name. Giá
 trị rỗng trong config che process environment. Thiếu key bắt buộc làm result
 fail dù initialize handshake hoàn tất. Giá trị không xuất hiện trong output.
+
+## Remote server http và sse
+
+Entry Claude có `"type": "http"` hoặc `"type": "sse"` (hoặc có `url` mà không có
+`type`), và bảng Codex có `url` mà không có `command`, được verify qua network
+thay vì được khởi động:
+
+1. AgentKit đọc lại `url` và header không redaction từ source. Giá trị
+   `headers` và `url` của Claude được expand `${VAR}` và `${VAR:-default}` từ
+   environment hiện tại. Với Codex, `http_headers` được gửi nguyên văn,
+   `env_http_headers` đọc từng biến được nêu tên (biến chưa đặt bị bỏ qua, giống
+   Codex), còn `bearer_token_env_var` gửi `Authorization: Bearer` với giá trị
+   của biến đó.
+2. Với `http`, AgentKit POST một MCP `initialize` (protocol version
+   `2025-06-18`) và nhận câu trả lời JSON hoặc `text/event-stream`, đúng như
+   streamable HTTP cho phép. Nếu server mở session, AgentKit gửi `DELETE` để
+   đóng session đó.
+3. Với `sse`, AgentKit mở event stream, đọc event `endpoint`, POST
+   `initialize` tới đó rồi đọc câu trả lời từ stream.
+
+Redirect chỉ được theo trong cùng scheme và host đã cấu hình, và SSE endpoint
+thuộc origin khác bị từ chối, nên header đã cấu hình không bao giờ tới host
+khác. Tên hoặc giá trị header không hợp lệ theo HTTP (ví dụ có xuống dòng sau
+khi expand `${VAR}`) bị từ chối trước mọi request, thông báo chỉ nêu tên
+header. Kiểm tra environment bắt buộc theo catalog chỉ áp dụng cho server stdio.
+Output chỉ nêu URL đã làm an toàn để hiển thị; giá trị header, token và giá trị
+query không bao giờ xuất hiện.
+
+Mỗi kiểu thất bại có thông báo riêng:
+
+| Tình huống | Thông báo bắt đầu bằng hoặc chứa |
+| --- | --- |
+| Không phân giải được host, host từ chối hoặc reset kết nối, TLS certificate không được tin cậy hoặc đã hết hạn, hoặc HTTP proxy lỗi | `server unreachable:` |
+| HTTP 401 | `refused authorization (HTTP 401)` |
+| HTTP 403 | `denied access (HTTP 403)` |
+| HTTP 404 | `no MCP endpoint at` |
+| HTTP 405 với entry `http` (thường là server SSE kiểu cũ) | `does not accept a streamable HTTP POST` |
+| Câu trả lời không phải JSON-RPC hoặc không phải content type của MCP, ví dụ trang HTML | `is not MCP` |
+| Biến được tham chiếu chưa đặt (`${VAR}` không có default, `bearer_token_env_var`) | tên biến và `not set` |
+| Không có câu trả lời trong `--timeout` | `timeout after` |
+
+<Callout type="info">
+  Verify chỉ gửi header đã cấu hình. Remote server yêu cầu đăng nhập OAuth, thứ
+  Claude Code hoặc Codex hoàn tất tương tác, sẽ fail với HTTP 401 ở đây dù vẫn
+  hoạt động trong client.
+</Callout>
 
 ## Entry Claude và Codex
 
@@ -93,7 +139,7 @@ Chế độ human, kể cả `--json=false`, in `Usage`.
 | Mã | Ý nghĩa |
 | --- | --- |
 | `0` | Mọi server đã chọn initialize thành công và pass environment check. Inventory rỗng cũng trả `0`. |
-| `1` | Discovery thất bại hoặc có server fail, timeout, không start được hay trả response invalid/rejected. |
+| `1` | Discovery thất bại hoặc có server fail, timeout, không start hoặc không kết nối được, hay trả response invalid/rejected. |
 | `2` | Argument hoặc cờ không hợp lệ. |
 | `5` | Không khám phá được tên server đã yêu cầu. |
 

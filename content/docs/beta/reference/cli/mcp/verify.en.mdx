@@ -1,13 +1,13 @@
 ---
 title: ak mcp verify
-description: Start discovered MCP commands, test their stdio initialize handshake, and interpret per-server timeout and failure results.
+description: Test the MCP initialize handshake of discovered stdio and remote (http, sse) servers, and interpret per-server timeout and failure results.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
 Use `ak mcp verify` when you intentionally want to execute configured MCP
-server commands and validate their stdio initialization handshake. This is not
-a passive config check.
+server commands, or contact configured remote MCP servers, and validate their
+initialization handshake. This is not a passive config check.
 
 ## Usage
 
@@ -30,7 +30,7 @@ Shared flags are described in [CLI conventions](../cli-conventions).
 
 ## Execution boundary
 
-For each selected entry, Claude or Codex, AgentKit:
+For each selected stdio entry, Claude or Codex, AgentKit:
 
 1. reloads the unredacted command, arguments, and environment from its source:
    the `mcpServers` JSON of a Claude source, or the `[mcp_servers.<name>]`
@@ -58,6 +58,51 @@ Known catalog environment requirements are checked by key name. A configured
 empty value shadows the process environment. Missing required keys make the
 result fail even if the server completes the initialize handshake. Values are
 never returned in output.
+
+## Remote http and sse servers
+
+A Claude entry with `"type": "http"` or `"type": "sse"` (or a `url` and no
+`type`), and a Codex table with `url` and no `command`, are verified over the
+network instead of being started:
+
+1. AgentKit reloads the unredacted `url` and headers from the source. Claude
+   `headers` values and `url` expand `${VAR}` and `${VAR:-default}` from the
+   current environment. Codex `http_headers` are sent as written,
+   `env_http_headers` read each named variable (an unset one is skipped, as
+   Codex does), and `bearer_token_env_var` sends `Authorization: Bearer` with
+   that variable's value.
+2. For `http`, it POSTs one MCP `initialize` (protocol version `2025-06-18`)
+   and accepts a JSON or `text/event-stream` answer, as streamable HTTP allows.
+   If the server opened a session, AgentKit sends `DELETE` to end it.
+3. For `sse`, it opens the event stream, reads the `endpoint` event, POSTs
+   `initialize` there, and reads the answer from the stream.
+
+Redirects are followed only within the configured scheme and host, and an SSE
+endpoint on another origin is refused, so configured headers never reach a
+different host. A header name or value that is not valid HTTP (for example a
+line break after `${VAR}` expansion) fails before any request, naming only the
+header. Catalog required-environment checks apply to stdio servers only.
+Output names only the display-safe URL; header values, tokens and query values
+never appear.
+
+Each failure has its own message:
+
+| Situation | Message starts with or contains |
+| --- | --- |
+| Host cannot be resolved, refuses or resets the connection, has an untrusted or expired TLS certificate, or the HTTP proxy fails | `server unreachable:` |
+| HTTP 401 | `refused authorization (HTTP 401)` |
+| HTTP 403 | `denied access (HTTP 403)` |
+| HTTP 404 | `no MCP endpoint at` |
+| HTTP 405 on a `http` entry (often a legacy SSE server) | `does not accept a streamable HTTP POST` |
+| Answer that is not JSON-RPC or not an MCP content type, such as an HTML page | `is not MCP` |
+| Referenced variable is unset (`${VAR}` without default, `bearer_token_env_var`) | the variable name and `not set` |
+| No answer within `--timeout` | `timeout after` |
+
+<Callout type="info">
+  Verify sends only configured headers. A remote server that requires an OAuth
+  sign-in, which Claude Code or Codex completes interactively, fails with
+  HTTP 401 here even when it works in the client.
+</Callout>
 
 ## Claude and Codex entries
 
@@ -96,7 +141,7 @@ Human mode, including `--json=false`, prints `Usage`.
 | Exit | Meaning |
 | --- | --- |
 | `0` | Every selected server completed initialization and required environment checks. An empty inventory also returns `0`. |
-| `1` | Discovery failed, at least one server failed, timed out, could not start, or returned an invalid/rejected response. |
+| `1` | Discovery failed, at least one server failed, timed out, could not start or be reached, or returned an invalid/rejected response. |
 | `2` | Arguments or flags were invalid. |
 | `5` | A requested server name was not discovered. |
 
