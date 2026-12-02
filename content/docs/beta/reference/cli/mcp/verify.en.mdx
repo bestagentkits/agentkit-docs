@@ -30,13 +30,17 @@ Shared flags are described in [CLI conventions](../cli-conventions).
 
 ## Execution boundary
 
-For each selected Claude-style entry, AgentKit:
+For each selected entry, Claude or Codex, AgentKit:
 
-1. reloads the unredacted command, arguments, and environment from its source;
+1. reloads the unredacted command, arguments, and environment from its source:
+   the `mcpServers` JSON of a Claude source, or the `[mcp_servers.<name>]`
+   table of Codex `config.toml` (including its `env` table and `cwd`);
 2. starts that command with the current process environment plus configured
    server environment values;
-3. sends an MCP `initialize` request using protocol version `2024-11-05`;
-4. accepts a framed response up to 1 MiB with result ID `1`;
+3. sends an MCP `initialize` request using protocol version `2024-11-05` as one
+   newline-delimited JSON-RPC message, the MCP stdio transport framing;
+4. accepts a response line (or a legacy `Content-Length` frame) up to 1 MiB
+   with result ID `1`;
 5. kills the server after success, failure, cancellation, or timeout.
 
 On Unix, termination targets the subprocess group; on Windows, it targets the
@@ -55,12 +59,12 @@ empty value shadows the process environment. Missing required keys make the
 result fail even if the server completes the initialize handshake. Values are
 never returned in output.
 
-## Current Codex limitation
+## Claude and Codex entries
 
-Codex entries are discovered from `config.toml`, but the current verification
-launch loader expects Claude-style JSON. Selecting a Codex-only entry therefore
-fails while parsing its source and does not start that server. Use the server's
-Claude JSON source or its native client until this path supports TOML.
+Codex entries are verified from `config.toml` the same way Claude entries are
+verified from JSON. A `config.toml` that is not valid TOML fails with a
+`parse Codex config TOML` message naming the line and column. Codex
+`env_vars` names are forwarded from the current process environment.
 
 If Claude and Codex contain the same name, single-name lookup chooses Claude
 first. Verifying without a name attempts both inventory entries.
