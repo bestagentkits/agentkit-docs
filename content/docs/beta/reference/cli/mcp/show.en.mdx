@@ -9,7 +9,7 @@ environment key names for one MCP server. The operation is read-only.
 ## Usage
 
 ```bash
-ak mcp show <name>
+ak mcp show <name> [--harness claude|codex]
 ```
 
 Supply exactly one server name. The command inherits `--claude-home <dir>` and
@@ -19,12 +19,30 @@ are described in [CLI conventions](../cli-conventions).
 ## Selection behavior
 
 Claude configuration is merged with project precedence before lookup. Codex is
-kept as a separate harness inventory. If both harnesses expose the same name,
-the current lookup returns the Claude entry first; there is no `--source` or
-harness selector for `show`. Use distinct names if that ambiguity matters.
+kept as a separate harness inventory.
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--harness <claude\|codex>` | None | Show that harness's entry for the name. |
+
+Without `--harness`, when both harnesses define the name, the Claude entry is
+shown and stderr prints a warning with the command that selects the other
+entry, for example:
+
+```text
+warning: MCP server "dup" is defined for claude and codex; using the claude entry. To choose another: ak mcp show dup --harness codex
+```
+
+With `--harness`, only that harness's entry is considered. An unknown value
+exits `2` with `unknown --harness "x"; use one of: claude, codex`. If the name
+is not defined for the chosen harness but is defined for another, the command
+exits `5` and the error names the exact command to use instead, such as
+`ak mcp show ok --harness claude`.
 
 Missing source files are ignored. A malformed or unreadable existing source
-fails the command even when another source contains the requested name.
+fails the command even when another source contains the requested name. A
+broken project Claude settings file or state file, which only controls
+[enabled state](./index#enabled-state), is skipped with a stderr warning instead.
 
 ## Output and privacy
 
@@ -32,14 +50,25 @@ Human output on stdout includes:
 
 ```text
 [i] memory
+Harness: claude
+Enabled: true
 Command: npx
 Args: [-y @modelcontextprotocol/server-memory]
 Env keys: []
 Source: /project/.mcp.json (project mcp.json)
 ```
 
+For a server Claude Code turned off, two more lines name the setting and file,
+and how to turn it back on:
+
+```text
+Disabled by: disabledMcpjsonServers in /project/.claude/settings.local.json
+To turn it on: remove it from that list, or turn it on with /mcp in Claude Code.
+```
+
 JSON success is one envelope on stdout with `kind=mcp.show` and the server
-under `data.server`.
+under `data.server`. A server that Claude Code turned off also carries
+`disabledBy`.
 
 Environment values are never returned, including Codex bearer-token values.
 Server arguments, environment key names, and absolute source paths are not
@@ -55,8 +84,8 @@ There is no prompt, stdin read, network request, subprocess, or disk mutation.
 | --- | --- |
 | `0` | The server was found and displayed. |
 | `1` | Discovery or rendering failed. |
-| `2` | Arguments or flags were invalid. |
-| `5` | No discovered server had that name. |
+| `2` | Arguments or flags were invalid, including an unknown `--harness` value. |
+| `5` | No discovered server had that name for the selected harness. |
 
 ## Related commands
 

@@ -15,18 +15,36 @@ thụ động.
 ak mcp verify [name] [flags]
 ```
 
-Không có tên thì các server được verify tuần tự. Có một tên thì chọn entry khớp
-đầu tiên.
+Không có tên thì mọi server đang enabled được verify tuần tự; server bị tắt
+được bỏ qua (xem [Server bị tắt](#server-bị-tắt)). Có một tên thì server đó
+luôn được verify, kể cả khi đang bị tắt. Khi Claude và Codex cùng định nghĩa
+tên đó, lệnh dùng entry Claude và in cảnh báo trên stderr kèm lệnh chính xác để
+chọn entry còn lại; `--harness` chọn rõ một entry.
 
 ## Tuỳ chọn
 
 | Cờ | Mặc định | Mô tả |
 | --- | --- | --- |
+| `--harness <claude\|codex>` | Không có | Có tên thì verify entry của harness đó. Không có tên thì chỉ verify các server enabled của harness đó. |
 | `--timeout <duration>` | `3s` | Giới hạn initialize handshake cho từng server. Giá trị bằng hoặc dưới zero được normalize về `3s`. |
 | `--claude-home <dir>` | Biến môi trường hoặc `~/.claude` | Thay discovery Claude. |
 | `--cwd <dir>` | Thư mục hiện tại | Thay discovery project. |
 
 Cờ dùng chung nằm trong [quy ước CLI](../cli-conventions).
+
+Giá trị `--harness` không xác định thoát `2` với
+`unknown --harness "x"; use one of: claude, codex`. Tên không được định nghĩa
+cho harness đã chọn nhưng có ở harness khác thoát `5`, và lỗi nêu chính xác
+lệnh cần dùng.
+
+## Server bị tắt
+
+Khi không có tên, lệnh không khởi động server mà harness của nó đã tắt: entry
+Codex có `enabled = false`, hoặc entry Claude bị Claude Code tắt qua
+`disabledMcpjsonServers` hoặc `disabledMcpServers`. Mục
+[trạng thái enabled](./index#trạng-thái-enabled) của trang nhóm liệt kê các tệp
+quyết định điều này. Server bị bỏ qua được báo cáo thay vì verify, nên không
+tính là passed hay failed.
 
 ## Ranh giới thực thi
 
@@ -60,16 +78,21 @@ JSON kiểu Claude. Chọn entry chỉ có ở Codex vì vậy thất bại khi 
 không khởi động server. Hãy dùng nguồn Claude JSON hoặc native client cho tới
 khi path này hỗ trợ TOML.
 
-Nếu Claude và Codex có cùng tên, lookup theo một tên chọn Claude trước. Verify
-không tên sẽ thử cả hai entry inventory.
-
 ## Output và automation
 
 Lệnh render toàn bộ report ra stdout trước khi trả status thất bại. Human output
-có totals, duration, result message và trạng thái environment theo key.
+mở đầu bằng dòng tổng kết như `MCP verify: 2 passed, 0 failed, timeout=3s`.
+Khi có server bị bỏ qua, dòng tiếp theo là
+`skipped disabled: <names> (to verify one: <commands>)`, kèm lệnh chính xác cho
+từng entry bị bỏ qua, chẳng hạn `ak mcp verify off`, hoặc
+`ak mcp verify dup --harness codex` khi Claude và Codex cùng có tên đó.
+Sau đó mỗi result hiển thị duration, message và trạng thái environment theo
+key.
 
 JSON là một envelope `kind=mcp.verify`. Dưới `data`, dùng `results`, `total`,
-`passed`, `failed` và `timeout`. Mỗi result có server đã redaction, `status`,
+`passed`, `failed`, `timeout` và `skippedDisabled`. `skippedDisabled` luôn là
+một mảng tên server bị bỏ qua, rỗng khi không có server nào bị bỏ qua hoặc khi
+đã truyền tên. Mỗi result có server đã redaction, `status`,
 `ok`, `durationMs`, `message` và `envPresence`/`envDocsUrl` nếu có.
 
 Hãy capture stdout ngay cả khi process thoát `1`; chi tiết failure theo server
@@ -81,10 +104,10 @@ Chế độ human, kể cả `--json=false`, in `Usage`.
 
 | Mã | Ý nghĩa |
 | --- | --- |
-| `0` | Mọi server đã chọn initialize thành công và pass environment check. Inventory rỗng cũng trả `0`. |
+| `0` | Mọi server đã chọn initialize thành công và pass environment check. Inventory rỗng, hoặc mọi server đều bị bỏ qua vì đang tắt, cũng trả `0`. |
 | `1` | Discovery thất bại hoặc có server fail, timeout, không start được hay trả response invalid/rejected. |
-| `2` | Argument hoặc cờ không hợp lệ. |
-| `5` | Không khám phá được tên server đã yêu cầu. |
+| `2` | Argument hoặc cờ không hợp lệ, kể cả giá trị `--harness` không xác định. |
+| `5` | Không khám phá được tên server đã yêu cầu cho harness đã chọn. |
 
 ## Lệnh liên quan
 
