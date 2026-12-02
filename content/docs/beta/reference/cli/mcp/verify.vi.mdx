@@ -30,13 +30,16 @@ Cờ dùng chung nằm trong [quy ước CLI](../cli-conventions).
 
 ## Ranh giới thực thi
 
-Với từng entry kiểu Claude được chọn, AgentKit:
+Với từng entry được chọn, AgentKit:
 
-1. đọc lại command, argument và environment không redaction từ source;
+1. đọc lại command, argument và environment không redaction từ source: entry
+   `mcpServers` trong file JSON của Claude, hoặc bảng `[mcp_servers.<name>]`
+   trong `config.toml` của Codex (gồm bảng `env` và `cwd`);
 2. khởi động command với process environment hiện tại cộng environment của
    server;
-3. gửi MCP `initialize` bằng protocol version `2024-11-05`;
-4. nhận framed response tối đa 1 MiB với result ID `1`;
+3. gửi MCP `initialize` bằng protocol version `2024-11-05` dưới dạng một dòng
+   JSON-RPC kết thúc bằng newline, đúng định dạng MCP stdio transport;
+4. nhận response tối đa 1 MiB với result ID `1`;
 5. kill server sau success, failure, cancellation hoặc timeout.
 
 Trên Unix, termination nhắm cả subprocess group; trên Windows chỉ nhắm server
@@ -53,12 +56,15 @@ Yêu cầu environment của server trong catalog được kiểm tra theo key n
 trị rỗng trong config che process environment. Thiếu key bắt buộc làm result
 fail dù initialize handshake hoàn tất. Giá trị không xuất hiện trong output.
 
-## Giới hạn Codex hiện tại
+## Entry Codex
 
-Entry Codex được khám phá từ `config.toml`, nhưng launch loader hiện chỉ hiểu
-JSON kiểu Claude. Chọn entry chỉ có ở Codex vì vậy thất bại khi parse source và
-không khởi động server. Hãy dùng nguồn Claude JSON hoặc native client cho tới
-khi path này hỗ trợ TOML.
+Entry Codex được verify từ bảng của nó trong `config.toml`, nên command hỏng sẽ
+báo `start server failed: ...` thay vì lỗi parse. Entry remote (`url`) không có
+command để khởi động và thất bại với `server command is empty`. Các bản phát
+hành trước parse `config.toml` như JSON nên mọi entry Codex đều lỗi
+`parse source JSON: invalid character 'm' ...`, và request có header
+`Content-Length` khiến server đúng chuẩn thoát trước khi trả lời; hãy cập nhật
+`ak` nếu bạn gặp một trong hai thông báo đó.
 
 Nếu Claude và Codex có cùng tên, lookup theo một tên chọn Claude trước. Verify
 không tên sẽ thử cả hai entry inventory.
