@@ -1,0 +1,187 @@
+---
+title: Thiết lập nhiều tài khoản và runtime home dạng link
+description: Cách AgentKit cài và cập nhật khi ~/.claude, một thư mục bên trong nó hoặc settings.json là link, hoặc khi wrapper nhiều tài khoản như Orca cấp cho mỗi tài khoản Codex một home riêng, và cách xử lý từng trường hợp bị từ chối.
+---
+
+Một số thiết lập để file runtime bên ngoài runtime home rồi link vào: một repo
+dotfiles nằm sau `~/.claude`, một thư mục Skill dùng chung, hoặc một wrapper
+nhiều tài khoản cấp cho mỗi tài khoản Codex một `CODEX_HOME` riêng. Trang này
+giải thích `ak kit init`, `ak kit refresh` và `ak update` làm gì với các layout
+đó và cách xử lý từng trường hợp.
+
+Trong trang này, **link** là symbolic link POSIX hoặc directory junction trên
+Windows. Các reparse point khác trên Windows, ví dụ placeholder của dịch vụ lưu
+trữ đám mây, được xem là file và thư mục bình thường.
+
+## Vì sao AgentKit dừng lại ở link
+
+AgentKit ghi nhận những gì nó sở hữu, tạo snapshot trước khi ghi và dọn file cũ
+tại các path thật bên trong runtime home. Ghi xuyên qua link sẽ đặt các file đó
+ở nơi khác, thường là một cây dotfiles có quản lý phiên bản, nơi rollback và
+dọn dẹp không theo tới được.
+
+Vì vậy một lần cài, refresh hoặc update native sẽ kiểm tra mọi path nó sắp ghi,
+trước snapshot khôi phục và trước mọi thao tác ghi. Khi gặp link, nó dừng lại.
+Thông báo lỗi nói rõ chưa có gì được ghi, nêu tên link và target của link, rồi
+kết thúc bằng bước tiếp theo. Không có gì cần khôi phục.
+
+`ak update` hiển thị cùng lời từ chối đó ở dòng Kit bị lỗi. Nó không báo đây là
+ghi dở dang, và bước tiếp theo trong dòng đó chạy lại chính lần update
+(`ak update -y -g`, hoặc `ak update -y` từ thư mục dự án).
+
+## Claude Code
+
+Các kiểm tra này áp dụng cho bản cài Claude Code native. Những path Kit không
+ghi, ví dụ `~/.claude/projects`, được giữ nguyên.
+
+### Toàn bộ `~/.claude` là link
+
+Ví dụ: `~/.claude -> ~/dotfiles/claude`.
+
+Với bản cài global, lỗi yêu cầu bạn chạy lại vào target của link bằng
+`AGENTKIT_CLAUDE_HOME`:
+
+```bash
+AGENTKIT_CLAUDE_HOME=~/dotfiles/claude ak update -y -g
+```
+
+Trong PowerShell:
+
+```powershell
+$env:AGENTKIT_CLAUDE_HOME = 'C:\Users\you\dotfiles\claude'; ak update -y -g
+```
+
+Khi đó AgentKit cài vào thư mục thật, và Claude Code vẫn đọc nó qua
+`~/.claude`. Để bỏ bước này ở các lần chạy sau, đặt `AGENTKIT_CLAUDE_HOME`
+trong shell profile. Lỗi in ra đúng path target và lệnh bạn đã chạy; hãy sao
+chép từ đó.
+
+Bản cài dự án luôn ghi vào `<project>/.claude` và bỏ qua
+`AGENTKIT_CLAUDE_HOME`. Nếu `.claude` của dự án là link, hãy thay nó bằng một
+thư mục thật chứa bản sao của target, như ở mục tiếp theo.
+
+### Một thư mục bên trong thư mục được quản lý là link
+
+Ví dụ: `~/.claude/skills/ak-advise -> ~/dotfiles/ak-advise`, khi Kit ghi vào
+thư mục đó.
+
+Lỗi yêu cầu bạn chỉ thay link bằng một thư mục thật chứa bản sao của target,
+rồi chạy lại. Trên macOS và Linux, lệnh có dạng:
+
+```bash
+rm ~/.claude/skills/ak-advise && cp -pR ~/dotfiles/ak-advise ~/.claude/skills/ak-advise && ak update -y -g
+```
+
+`rm` không có `-r` chỉ xoá link; target vẫn giữ nguyên file của nó. Trên
+Windows, lỗi dùng `cmd /c rmdir`, lệnh không bao giờ đi theo junction, rồi
+`Copy-Item -Recurse`.
+
+### `settings.json` là link
+
+Ví dụ: `~/.claude/settings.json -> ~/dotfiles/settings.json`.
+
+Lỗi yêu cầu bạn thay link bằng một file thường chứa bản sao của target, rồi
+chạy lại:
+
+```bash
+rm ~/.claude/settings.json && cp -p ~/dotfiles/settings.json ~/.claude/settings.json && ak update -y -g
+```
+
+`cp -p` giữ nguyên quyền của file, điều này quan trọng khi `settings.json` chứa
+key. Trên Windows, lỗi dùng `Remove-Item` rồi `Copy-Item`. Sau bước này, chỉnh
+sửa trên bản dotfiles không còn tới được Claude Code; hãy tự chép sang hoặc
+quản lý file tại chỗ.
+
+### Target của link không tồn tại
+
+Khi link trỏ tới thư mục hoặc file không tồn tại, hoặc sai loại, lỗi báo target
+`is missing or is not a directory` (hoặc `file`). Target không tồn tại thường
+là ổ đĩa chưa mount hoặc repo đã bị di chuyển, nên bước đầu tiên là khôi phục
+hoặc mount nó, rồi chạy lại. Lỗi cũng nêu lệnh thay thế như một phương án khác,
+dành cho khi bạn muốn thôi dùng link.
+
+### Thư mục được quản lý là link, ví dụ `~/.claude/skills`
+
+Thư mục mà Kit cài trực tiếp vào ngay dưới home, như `skills`, `agents`,
+`commands` hoặc `hooks`, cũng không được là link. Lời từ chối này có thông báo
+và lệnh riêng; xem [Khắc phục sự cố cập nhật](../troubleshooting/updates).
+AgentKit không lấy target của link làm thư mục cài, nên một thư mục Skill dùng
+chung với runtime khác, ví dụ `~/.agents/skills`, không phải layout được hỗ
+trợ: refresh hoặc gỡ một runtime ở đó sẽ xoá file mà runtime kia đã cài. Khi
+bật skill store (`AGENTKIT_SKILL_STORE`), store kiểm tra path Skill thay vào đó
+và từ chối path dạng link bằng lỗi riêng `target.link_refused`.
+
+## Codex với mỗi tài khoản một home
+
+Các wrapper nhiều tài khoản như Orca đặt `CODEX_HOME` thành home riêng của từng
+tài khoản, trong đó `agents`, `hooks` và `AGENTS.md` link ngược về `~/.codex`
+canonical. AgentKit không bao giờ ghi xuyên qua các link đó, và xử lý layout
+này theo một trong hai cách.
+
+### Tự động chuyển sang `~/.codex`
+
+Một lần chạy global có ghi vào Codex home sẽ chuyển sang `~/.codex` khi thoả
+tất cả điều kiện sau:
+
+- `$CODEX_HOME/agents` link tới `~/.codex/agents`.
+- `$CODEX_HOME/hooks` và `$CODEX_HOME/AGENTS.md` mỗi cái hoặc không tồn tại,
+  hoặc link tới mục tương ứng trong `~/.codex`.
+- `~/.codex` là thư mục thật, không phải link.
+
+Các lệnh được chuyển là `ak kit init`, `ak kit install`, `ak kit refresh`,
+`ak kit uninstall` và `ak onboard` ở scope global, cùng `ak update -g` và
+wizard `ak update` tương tác. `ak update` chỉ cho dự án giữ nguyên `CODEX_HOME`
+như đã đặt, và một lần chạy có danh sách target không gồm `codex` thì không bị
+thay đổi.
+
+Lần chạy ghi vào `~/.codex` giống hệt khi chạy ngoài wrapper và không bao giờ
+ghi vào home của tài khoản. Nó in một notice trên stderr:
+
+```text
+[i] codex: CODEX_HOME is an Orca-managed account home linked to ~/.codex, so this run uses ~/.codex instead; Orca rebuilds the account home's config.toml and hooks.json from it, so start a new Codex session in Orca if the running one does not show the change (AGENTKIT_CODEX_NO_RETARGET=1 restores the old stop-before-write behaviour).
+```
+
+Với wrapper khác có cùng layout, notice nêu path home của tài khoản thay cho
+Orca. `--quiet` ẩn notice này. Với `--json`, mọi envelope đều mang nó trong
+`notices`:
+
+```json
+{
+  "code": "codex_home_retargeted",
+  "message": "codex: CODEX_HOME is an Orca-managed account home ...",
+  "details": {
+    "from": "<account home>",
+    "effective_home": "<path of ~/.codex>",
+    "reason": "linked_account_home",
+    "wrapper": "orca"
+  }
+}
+```
+
+`wrapper` chỉ có mặt khi home của tài khoản được nhận diện là do Orca quản lý.
+
+Nếu một phiên Codex đang chạy sẵn không thấy thay đổi, hãy mở phiên mới.
+
+### Khi không tự động chuyển
+
+Lần chạy dừng trước khi ghi, như trước khi có tính năng chuyển, khi:
+
+- đặt `AGENTKIT_CODEX_NO_RETARGET=1` (tắt việc tự động chuyển);
+- `hooks` hoặc `AGENTS.md` trong home của tài khoản là mục thật hoặc link ra
+  ngoài `~/.codex`, vì chỉ ghi `~/.codex` sẽ khiến mục đó bị cũ;
+- bản thân `~/.codex` là link.
+
+Lỗi nói rõ chưa có gì được ghi, nêu lý do, và đưa lệnh chạy lại vào home
+canonical. Với update, lệnh đó là:
+
+```bash
+CODEX_HOME=~/.codex ak update -y -g
+```
+
+Với `ak kit init` hoặc `ak kit refresh`, lỗi nêu đúng lệnh bạn đã chạy. Trên
+Windows, nó in một dòng PowerShell đặt `CODEX_HOME` cho lần chạy đó rồi khôi
+phục giá trị trước đó.
+
+Link `agents` tới bất kỳ thư mục nào khác `~/.codex/agents`, và link `hooks`
+tới bất kỳ đâu khác `~/.codex/hooks`, đều bị từ chối. Về quy tắc link của Hook,
+xem [Runtime adapter](../concepts/runtime-adapters).
