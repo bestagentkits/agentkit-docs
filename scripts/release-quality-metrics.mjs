@@ -43,7 +43,10 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Linux CI fresh build is 5_257_815_724 bytes, rounded up to the next 10 MB.
     // The v3.3.0 promotion adds 5 Stable routes per locale (603 -> 608); the
     // Linux CI fresh build is 5_293_960_372 bytes, rounded up to the next 10 MB.
-    outputBudgetBytes: 5_300_000_000,
+    // Six Beta skill security routes per locale (608 -> 614) and their nav
+    // entries on every Beta page make the fresh build 5_346_256_503 bytes,
+    // rounded up to the next 10 MB.
+    outputBudgetBytes: 5_350_000_000,
     fileCount: 23_584,
     // Grows with the same per-route file allowance as the 485 -> 517 step.
     // After the v3.2.0 promotion the Linux CI fresh build has 31_727 files; the
@@ -56,8 +59,8 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // snapshots require equal Kit route coverage across Stable and Beta. The
     // v3.3.0 promotion whole-copied the docs/v3.3.0-beta.30 Beta snapshot into
     // Stable, so both shards index the same pages until Beta authors pages
-    // ahead of the next promotion.
-    searchPagesPerLocaleChannel: { stable: 607, beta: 607 },
+    // ahead of the next promotion. Beta indexes the six skill security pages.
+    searchPagesPerLocaleChannel: { stable: 607, beta: 613 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.

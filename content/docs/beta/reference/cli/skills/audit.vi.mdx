@@ -1,0 +1,117 @@
+---
+title: ak skills audit
+description: Đánh giá rủi ro bảo mật của gói Skill mà không chạy nó, kèm phát hiện, coverage, content digest và hành động theo chế độ policy của bạn.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Dùng `ak skills audit` để đánh giá một hoặc nhiều thư mục Skill trước khi cài
+hoặc dùng. Lệnh đọc mọi file trong giới hạn và báo mức rủi ro, phát hiện tĩnh kèm
+file và dòng, coverage, content digest, trust tier và hành động của chế độ đã
+chọn. Không gì được thực thi, nạp làm chỉ dẫn hay tải về, và symbolic link được
+báo cáo, không bao giờ được đi theo.
+
+Về mô hình đứng sau kết quả, xem [Đánh giá bảo mật
+Skill](../../../guides/skill-security).
+
+## Cách dùng
+
+```bash
+ak skills audit [<skill-dir>...] [--all] [flags]
+```
+
+Nêu một hoặc nhiều thư mục Skill, hoặc truyền `--all`.
+
+## Tuỳ chọn
+
+| Cờ | Mặc định | Mô tả |
+| --- | --- | --- |
+| `--all` | `false` | Audit mọi Skill user đã cài (`<Claude home>/skills`) và Skill project (`.claude/skills` trong thư mục hiện tại). Skill cài qua plugin chưa được bao phủ và hiện thành ghi chú; hãy audit chúng theo đường dẫn. |
+| `--mode <mode>` | Chế độ đã lưu | Xem trước `advisory`, `guarded` hoặc `strict` cho lần chạy này. Không lưu gì; xem trước chế độ yếu hơn sẽ thêm ghi chú. |
+| `--no-semantic` | `false` | Bỏ qua đánh giá ngữ nghĩa kể cả khi đã cấu hình đồng ý. |
+| `--refresh` | `false` | Hỏi lại provider semantic decision thay vì dùng câu trả lời đã cache. |
+
+`--yes` không đổi kết quả. Các cờ dùng chung nằm trong [quy ước
+CLI](../../cli-conventions).
+
+## Đánh giá ngữ nghĩa
+
+Đánh giá ngữ nghĩa chỉ chạy khi semantic decision đã được bật với một provider
+và key, và consumer `skill-security` đã được đồng ý, cả hai ở user scope:
+
+```bash
+ak config prefs set semantic_decision.enabled true --scope user
+ak config prefs set semantic_decision.consumers.skill-security true --scope user
+```
+
+<Callout type="warning" title="Trích đoạn rời khỏi máy của bạn">
+  Khi đã đồng ý, audit gửi phần tóm tắt phát hiện tĩnh đã che và phần đầu của
+  mỗi file chỉ dẫn hoặc script (tối đa 2 KiB mỗi file, 10 KiB tổng cộng) tới
+  provider. `--no-semantic` giữ lần chạy cục bộ.
+</Callout>
+
+Khi chưa có câu trả lời ngữ nghĩa hoàn chỉnh bao phủ toàn bộ gói, một Skill
+không có phát hiện `HIGH` hoặc `CRITICAL` đã chứng minh sẽ báo `UNKNOWN`, không
+bao giờ `LOW`. Model có thể nâng mức rủi ro nhưng không bao giờ hạ một phát hiện
+tĩnh. Câu trả lời hoàn chỉnh được cache dưới
+`<AGENTKIT_HOME>/cache/skill-security/` trong 30 ngày, theo khoá content digest,
+revision scanner, profile và cấu hình provider. Cache chỉ chứa lời khuyên; chế
+độ, trust và phát hiện được đánh giá lại ở mỗi lần chạy.
+
+## Output
+
+Output cho người đọc in, với mỗi Skill, mức rủi ro kèm rủi ro tĩnh và trạng thái
+ngữ nghĩa, hành động theo chế độ, tier, digest, coverage, từng phát hiện, ghi chú,
+và một dòng `next:` khi hành động không phải allow:
+
+```text
+/home/me/my-skill
+  risk HIGH (static HIGH, semantic not_run: skipped_by_flag), action block under guarded mode
+  tier T3-unverified, digest sha256:06cea67b…
+  coverage 2/2 files
+  [MEDIUM] instruction-override SKILL.md:6: text tries to override the agent's instructions or hide actions from the user
+  [HIGH] curl-pipe-shell scripts/run.sh:2: downloaded scripts piped to a shell require review
+  note: semantic assessment not_run (skipped_by_flag); static analysis alone cannot establish LOW
+  note: 2 static findings, highest HIGH
+  next: do not install or use this skill until the findings are fixed; re-run: ak skills audit ./my-skill
+```
+
+`--json` ghi một envelope `skills.audit`. `data.mode` là chế độ được áp dụng, và
+mỗi mục trong `data.results` có:
+
+| Trường | Ý nghĩa |
+| --- | --- |
+| `root` | Thư mục được audit. |
+| `digest` | SHA-256 trên các file đã quét. Nó định danh các byte đã đánh giá, không phải một release SkillX. |
+| `scanner_revision` | Bộ quy tắc tĩnh, ví dụ `static-1`. |
+| `static_risk`, `risk` | Rủi ro tĩnh và rủi ro tổng: `LOW`, `MEDIUM`, `HIGH`, `CRITICAL` hoặc `UNKNOWN`. |
+| `coverage` | Số file, số file đã quét, số byte, `complete`, và các mục `unscanned` kèm lý do. |
+| `findings` | `source`, `code`, `severity`, `path`, `line`, `message` và `evidence` của từng phát hiện. |
+| `semantic` | `status`, `reason` và `profile` của đánh giá ngữ nghĩa. |
+| `tier` | `T2-user-trusted` hoặc `T3-unverified`. `T1` và `T4` chỉ đến từ guard khi cài, sync và exec. |
+| `action` | `allow`, `warn`, `confirm`, `hold` hoặc `block`. |
+| `remediation` | Bước tiếp theo khi hành động không phải allow. |
+| `reasons` | Vì sao mức rủi ro được đặt như vậy. |
+
+## Mã thoát
+
+| Mã | Ý nghĩa |
+| --- | --- |
+| `0` | Mọi Skill được allow hoặc chỉ bị cảnh báo theo chế độ đã chọn. |
+| `1` | Lệnh thất bại. |
+| `2` | Cờ không hợp lệ, chế độ không xác định, hoặc không có target. |
+| `5` | Một target không tồn tại hoặc không phải thư mục. |
+| `6` | Ít nhất một Skill cần xác nhận, bị hold hoặc bị block theo chế độ đã chọn. |
+
+## Ví dụ
+
+```bash
+ak skills audit ./my-skill
+ak skills audit --all --json
+ak skills audit ./my-skill --mode guarded --no-semantic
+```
+
+## Lệnh liên quan
+
+- [Xem hoặc đổi chế độ policy và trust](./security/index)
+- [Đánh giá bảo mật Skill](../../../guides/skill-security)
