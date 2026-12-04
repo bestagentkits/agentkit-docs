@@ -55,9 +55,9 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Counts follow each channel's reviewed route inventory. Equal Kit artifact
     // snapshots require equal Kit route coverage across Stable and Beta. The
     // v3.3.0 promotion whole-copied the docs/v3.3.0-beta.30 Beta snapshot into
-    // Stable, so both shards index the same pages until Beta authors pages
-    // ahead of the next promotion.
-    searchPagesPerLocaleChannel: { stable: 607, beta: 607 },
+    // Stable. Beta indexes guides/destructive-command-guard ahead of the next
+    // promotion.
+    searchPagesPerLocaleChannel: { stable: 607, beta: 608 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.
