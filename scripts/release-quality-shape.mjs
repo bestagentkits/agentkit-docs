@@ -17,9 +17,10 @@ export const RELEASE_SHAPE_BASELINE = Object.freeze({
   // catalog guard separately enforces each channel's exact inventory snapshot.
   // The v3.3.0 promotion whole-copied the docs/v3.3.0-beta.30 Beta snapshot
   // into Stable, so both channels carry the same route set until Beta authors
-  // routes ahead of the next promotion.
-  sourceRoutesPerLocaleChannel: { stable: 609, beta: 609 },
-  routesPerLocaleChannel: { stable: 608, beta: 608 },
+  // routes ahead of the next promotion. Beta now carries the six skill
+  // security routes (one guide, ak skills audit and ak skills security).
+  sourceRoutesPerLocaleChannel: { stable: 609, beta: 615 },
+  routesPerLocaleChannel: { stable: 608, beta: 614 },
   reviewedSourceOnlyRoutes: [
     {
       route: 'changelog',

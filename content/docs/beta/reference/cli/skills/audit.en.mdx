@@ -1,0 +1,114 @@
+---
+title: ak skills audit
+description: Assess the security risk of skill packages without running them, with findings, coverage, a content digest, and the action your policy mode takes.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Use `ak skills audit` to assess one or more skill directories before you install
+or use them. It reads every file with bounded limits and reports the risk,
+static findings with file and line, coverage, the content digest, the trust
+tier, and the action the selected mode takes. Nothing is executed, loaded as
+instructions, or fetched, and symbolic links are reported, never followed.
+
+For the model behind the results, see [Assessing skill
+security](../../../guides/skill-security).
+
+## Usage
+
+```bash
+ak skills audit [<skill-dir>...] [--all] [flags]
+```
+
+Name one or more skill directories, or pass `--all`.
+
+## Options
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--all` | `false` | Audit every installed user skill (`<Claude home>/skills`) and project skill (`.claude/skills` in the current directory). Plugin-installed skills are not covered yet and appear as a note; audit them by path. |
+| `--mode <mode>` | The stored mode | Preview `advisory`, `guarded`, or `strict` for this run. Nothing is saved; a weaker preview adds a note. |
+| `--no-semantic` | `false` | Skip the semantic assessment even when consent is configured. |
+| `--refresh` | `false` | Ask the semantic decisions provider again instead of reusing a cached answer. |
+
+`--yes` does not change the outcome. Shared flags are described in [CLI
+conventions](../../cli-conventions).
+
+## Semantic assessment
+
+The semantic assessment runs only after user-scope consent and an enabled
+provider with a key:
+
+```bash
+ak config prefs set semantic_decision.consumers.skill-security true --scope user
+```
+
+<Callout type="warning" title="Excerpts leave your machine">
+  With consent, the audit sends redacted static finding summaries and the head
+  of each instruction or script file (at most 2 KiB per file, 10 KiB in total)
+  to the provider. `--no-semantic` keeps the run local.
+</Callout>
+
+Without a complete semantic answer that covered the whole package, a skill
+without proven `HIGH` or `CRITICAL` findings reports `UNKNOWN`, never `LOW`.
+The model can raise the risk but never lower a static finding. A complete
+answer is cached under `<AGENTKIT_HOME>/cache/skill-security/` for 30 days,
+keyed by the content digest, scanner revision, profile, and provider
+configuration. The cache holds advice only; the mode, trust, and findings are
+evaluated again on every run.
+
+## Output
+
+Human output prints, per skill, the risk with the static risk and semantic
+status, the action under the mode, the tier, the digest, the coverage, each
+finding, notes, and a `next:` line when the action is not allow:
+
+```text
+./my-skill
+  risk HIGH (static HIGH, semantic not_run: skipped_by_flag), action block under guarded mode
+  tier T3-unverified, digest sha256:06cea67b…
+  coverage 2/2 files
+  [MEDIUM] instruction-override SKILL.md:6: text tries to override the agent's instructions or hide actions from the user
+  [HIGH] curl-pipe-shell scripts/run.sh:2: downloaded scripts piped to a shell require review
+  next: do not install or use this skill until the findings are fixed; re-run: ak skills audit ./my-skill
+```
+
+`--json` writes one `skills.audit` envelope. `data.mode` is the applied mode,
+and each entry of `data.results` carries:
+
+| Field | Meaning |
+| --- | --- |
+| `root` | The audited directory. |
+| `digest` | SHA-256 over the scanned files. It identifies the assessed bytes, not a SkillX release. |
+| `scanner_revision` | The static rule set, for example `static-1`. |
+| `static_risk`, `risk` | The static risk and the overall risk: `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`, or `UNKNOWN`. |
+| `coverage` | Files, scanned files, bytes, `complete`, and `unscanned` entries with a reason. |
+| `findings` | `source`, `code`, `severity`, `path`, `line`, `message`, and `evidence` for each finding. |
+| `semantic` | `status`, `reason`, and `profile` of the semantic assessment. |
+| `tier` | `T1-skillx-trusted`, `T2-user-trusted`, `T3-unverified`, or `T4-revoked`. |
+| `action` | `allow`, `warn`, `confirm`, `hold`, or `block`. |
+| `remediation` | The next step when the action is not allow. |
+| `reasons` | Why the risk was set. |
+
+## Exit status
+
+| Exit | Meaning |
+| --- | --- |
+| `0` | Every skill is allowed or only warned about under the selected mode. |
+| `1` | Command failure. |
+| `2` | Invalid flags, an unknown mode, or no target. |
+| `5` | A target is missing or not a directory. |
+| `6` | At least one skill needs confirmation, is held, or is blocked under the selected mode. |
+
+## Examples
+
+```bash
+ak skills audit ./my-skill
+ak skills audit --all --json
+ak skills audit ./my-skill --mode guarded --no-semantic
+```
+
+## Related commands
+
+- [Show or change the policy mode and trust](./security/index)
+- [Assessing skill security](../../../guides/skill-security)
