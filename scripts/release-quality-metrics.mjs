@@ -43,7 +43,9 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Linux CI fresh build is 5_257_815_724 bytes, rounded up to the next 10 MB.
     // The v3.3.0 promotion adds 5 Stable routes per locale (603 -> 608); the
     // Linux CI fresh build is 5_293_960_372 bytes, rounded up to the next 10 MB.
-    outputBudgetBytes: 5_300_000_000,
+    // Beta guides/destructive-command-guard (608 -> 609 Beta routes); the Linux
+    // CI fresh build is 5_302_378_495 bytes, rounded up to the next 10 MB.
+    outputBudgetBytes: 5_310_000_000,
     fileCount: 23_584,
     // Grows with the same per-route file allowance as the 485 -> 517 step.
     // After the v3.2.0 promotion the Linux CI fresh build has 31_727 files; the
