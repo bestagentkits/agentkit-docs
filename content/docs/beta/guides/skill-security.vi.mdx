@@ -76,9 +76,11 @@ injection, đánh cắp credential, rò rỉ dữ liệu, hành động phá hu�
 hoặc leo thang quyền. Nó coi gói là dữ liệu không tin cậy và hỏi về ý định, không
 phải capability vốn có.
 
-Đánh giá chỉ chạy sau khi bạn đồng ý ở user scope và bật một provider có key:
+Đánh giá chỉ chạy khi semantic decision đã được bật với một provider và key, và
+bạn đồng ý cho consumer `skill-security`, cả hai ở user scope:
 
 ```bash
+ak config prefs set semantic_decision.enabled true --scope user
 ak config prefs set semantic_decision.consumers.skill-security true --scope user
 ```
 
@@ -120,8 +122,10 @@ Chế độ quyết định mỗi mức rủi ro dẫn tới hành động gì:
 | `CRITICAL` | warn | block | block |
 | `UNKNOWN` | warn | hold | hold |
 
-Một phát hiện toàn vẹn cứng, như release SkillX đã bị thu hồi, chặn ở mọi chế
-độ, kể cả `advisory`.
+Một phát hiện toàn vẹn cứng, như release SkillX đã bị thu hồi, dẫn tới block ở
+mọi chế độ, kể cả `advisory`. Guard khi cài và khi chạy chỉ từ chối nó với
+`AGENTKIT_SKILL_SECURITY_GUARD=enforce`; ở chế độ guard mặc định `shadow` nó chỉ
+cảnh báo (xem [Guard khi cài và khi chạy](#guard-khi-cài-và-khi-chạy)).
 
 Chế độ mặc định là `advisory`. Xem hoặc đổi chế độ đã lưu bằng
 [`ak skills security policy`](../reference/cli/skills/security/policy):
@@ -135,8 +139,9 @@ không file project nào đổi được nó. Mọi thay đổi được ghi th�
 bên cạnh, kèm người thực hiện, thời điểm và giá trị trước đó.
 
 - Nâng chế độ có hiệu lực ngay.
-- Hạ chế độ cần bạn ở terminal tương tác. `--json`, `--yes`, pipe và Agent bị từ
-  chối với mã thoát `7` cùng lệnh để bạn tự chạy.
+- Hạ chế độ cần bạn ở terminal tương tác. `--yes` không bao giờ bỏ qua
+  bước xác nhận, còn `--json`, pipe và Agent bị từ chối với mã thoát `7` cùng
+  lệnh để bạn tự chạy.
 - Policy không đọc được hoặc không hợp lệ sẽ fail closed: `strict` được áp dụng
   và không mục trust nào được tính.
 
@@ -152,14 +157,16 @@ job CI. `--yes` không bao giờ đổi kết quả.
 
 ## Trust tier
 
-Mỗi kết quả báo một tier:
+Mỗi kết quả báo một tier. `ak skills audit`, các tool MCP và panel Desktop báo
+`T2` hoặc `T3`; `T1` và `T4` đến từ attestation của SkillX, mà chỉ guard khi cài,
+sync và exec mới áp dụng.
 
 | Tier | Ý nghĩa |
 | --- | --- |
-| `T1-skillx-trusted` | Release SkillX có security attestation hợp lệ, đã ký, gắn với đúng phiên bản và có trạng thái published. Tự động tin cậy mà không gọi model cục bộ. |
+| `T1-skillx-trusted` | Release SkillX có security attestation hợp lệ, đã ký, gắn với đúng phiên bản với verdict `trusted`, và có trạng thái published. Tự động tin cậy mà không gọi model cục bộ. |
 | `T2-user-trusted` | Nội dung mà digest chính xác của nó đã được bạn tin cậy bằng `ak skills security trust add`. |
-| `T3-unverified` | Mọi thứ khác: Skill bên thứ ba hoặc mã nguồn mở, Skill cá nhân hoặc đã sửa, và release SkillX chưa có attestation. |
-| `T4-revoked` | Release SkillX có attestation đã bị thu hồi. Nó thêm một phát hiện cứng `CRITICAL`, nên mọi chế độ đều chặn. |
+| `T3-unverified` | Mọi thứ khác: Skill bên thứ ba hoặc mã nguồn mở, Skill cá nhân hoặc đã sửa, và release SkillX chưa có attestation hoặc có attestation `untrusted` hay đang chờ. |
+| `T4-revoked` | Release SkillX có attestation đã bị thu hồi. Nó thêm một phát hiện cứng `CRITICAL`, nên mọi chế độ policy đều dẫn tới block; guard từ chối nó khi ở `enforce`. |
 
 Cả `T1` lẫn `T2` đều không hạ một mức rủi ro đã quyết định, một phát hiện tĩnh
 hay một phát hiện cứng. Mỗi tier chỉ thay thế cho đánh giá ngữ nghĩa bị thiếu
@@ -187,8 +194,9 @@ Sau khi tự xem một Skill, hãy tin cậy đúng digest hiện tại của n�
 ak skills security trust add ./my-skill --reason "reviewed the scripts" --expires 720h
 ```
 
-Lệnh đánh giá Skill, hiển thị digest và các phát hiện, rồi yêu cầu bạn xác nhận
-ở terminal tương tác; `--json`, `--yes`, pipe và Agent không thể thêm trust.
+Lệnh đánh giá Skill, hiển thị digest, rủi ro tĩnh và số phát hiện, rồi yêu cầu
+bạn xác nhận ở terminal tương tác. `--yes` không bao giờ bỏ qua bước xác nhận,
+còn `--json`, pipe và Agent không thể thêm trust.
 Skill có phát hiện cứng không thể được tin cậy. Trust của user chỉ thay thế cho
 đánh giá ngữ nghĩa khi rủi ro tĩnh là `LOW` hoặc `MEDIUM` với coverage đầy đủ.
 Bất kỳ thay đổi file nào cũng làm mất trust.
@@ -242,7 +250,7 @@ digest, lý do) ở output thường, `--json` và qua MCP, rồi thoát với m
 
 Truyền `--all-or-nothing` cho `ak skills install` hoặc `ak skills sync` để không
 áp dụng gì khi bất kỳ release nào bị từ chối. Các chuyển đổi remove, migrate và
-personal kit luôn từ chối cả lô.
+personal Kit luôn từ chối cả lô.
 
 Nếu guard không đọc được release đã xác minh hoặc bản ghi attestation của nó,
 `enforce` từ chối với mã thoát `7` còn `shadow` thì cảnh báo.

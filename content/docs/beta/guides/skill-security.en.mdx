@@ -76,9 +76,11 @@ categories: prompt injection, credential theft, data exfiltration, destructive
 action, and persistence or escalation. It treats the package as untrusted data
 and asks about intent, not inherent capability.
 
-It runs only after you consent at user scope and enable a provider with a key:
+It runs only when semantic decisions are enabled with a provider and a key,
+and you consent to the `skill-security` consumer, both at user scope:
 
 ```bash
+ak config prefs set semantic_decision.enabled true --scope user
 ak config prefs set semantic_decision.consumers.skill-security true --scope user
 ```
 
@@ -121,8 +123,10 @@ The mode decides what each risk level does:
 | `CRITICAL` | warn | block | block |
 | `UNKNOWN` | warn | hold | hold |
 
-A hard integrity finding, such as a revoked SkillX release, blocks in every
-mode, including `advisory`.
+A hard integrity finding, such as a revoked SkillX release, maps to block in
+every mode, including `advisory`. The install and exec guard refuses it only
+under `AGENTKIT_SKILL_SECURITY_GUARD=enforce`; in the default `shadow` guard
+mode it warns (see [The install and runtime guard](#the-install-and-runtime-guard)).
 
 The default mode is `advisory`. Show or change the stored mode with
 [`ak skills security policy`](../reference/cli/skills/security/policy):
@@ -137,8 +141,9 @@ Every change is appended to `audit.jsonl` beside it with the actor, the time,
 and the prior value.
 
 - Raising the mode applies at once.
-- Lowering it needs you at an interactive terminal. `--json`, `--yes`, pipes,
-  and agents are refused with exit `7` and the command to run yourself.
+- Lowering it needs you at an interactive terminal. `--yes` never skips the
+  confirmation, and `--json`, pipes, and agents are refused with exit `7` and
+  the command to run yourself.
 - An unreadable or invalid policy fails closed: `strict` applies and no trust
   entry is honored.
 
@@ -154,14 +159,16 @@ block under the selected mode, so you can gate a script or CI job on it.
 
 ## Trust tiers
 
-Every result reports a tier:
+Every result reports a tier. `ak skills audit`, the MCP tools, and the Desktop
+panel report `T2` or `T3`; `T1` and `T4` come from SkillX attestations, which
+only the install, sync, and exec guard applies.
 
 | Tier | Meaning |
 | --- | --- |
-| `T1-skillx-trusted` | A SkillX release with a valid, signed, version-specific security attestation and a published status. Auto-trusted without a local model call. |
+| `T1-skillx-trusted` | A SkillX release with a valid, signed, version-specific security attestation whose verdict is `trusted`, and a published status. Auto-trusted without a local model call. |
 | `T2-user-trusted` | Content whose exact digest you trusted with `ak skills security trust add`. |
-| `T3-unverified` | Everything else: third-party or open-source skills, personal or modified skills, and SkillX releases without an attestation. |
-| `T4-revoked` | A SkillX release whose attestation is revoked. It adds a hard `CRITICAL` finding, so every mode blocks it. |
+| `T3-unverified` | Everything else: third-party or open-source skills, personal or modified skills, and SkillX releases without an attestation or with an `untrusted` or pending one. |
+| `T4-revoked` | A SkillX release whose attestation is revoked. It adds a hard `CRITICAL` finding, so every policy mode maps it to block; the guard refuses it under `enforce`. |
 
 Neither `T1` nor `T2` lowers a risk already decided, a static finding, or a
 hard finding. Each stands in only for a missing or incomplete semantic
@@ -190,9 +197,9 @@ After you review a skill yourself, trust its exact current digest:
 ak skills security trust add ./my-skill --reason "reviewed the scripts" --expires 720h
 ```
 
-The command assesses the skill, shows the digest and findings, and asks you to
-confirm at an interactive terminal; `--json`, `--yes`, pipes, and agents
-cannot add trust. A skill with a hard finding cannot be trusted. User trust
+The command assesses the skill, shows the digest, static risk, and number of
+findings, and asks you to confirm at an interactive terminal. `--yes` never
+skips the confirmation, and `--json`, pipes, and agents cannot add trust. A skill with a hard finding cannot be trusted. User trust
 only stands in for the semantic assessment when the static risk is `LOW` or
 `MEDIUM` with complete coverage. Any file change drops it.
 
