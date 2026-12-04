@@ -43,7 +43,9 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Linux CI fresh build is 5_257_815_724 bytes, rounded up to the next 10 MB.
     // The v3.3.0 promotion adds 5 Stable routes per locale (603 -> 608); the
     // Linux CI fresh build is 5_293_960_372 bytes, rounded up to the next 10 MB.
-    outputBudgetBytes: 5_300_000_000,
+    // The ak usage doctor page adds 1 Beta route per locale (609); the local
+    // fresh build is 5_301_967_337 bytes, rounded up to the next 10 MB.
+    outputBudgetBytes: 5_310_000_000,
     fileCount: 23_584,
     // Grows with the same per-route file allowance as the 485 -> 517 step.
     // After the v3.2.0 promotion the Linux CI fresh build has 31_727 files; the
@@ -57,7 +59,7 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // v3.3.0 promotion whole-copied the docs/v3.3.0-beta.30 Beta snapshot into
     // Stable, so both shards index the same pages until Beta authors pages
     // ahead of the next promotion.
-    searchPagesPerLocaleChannel: { stable: 607, beta: 607 },
+    searchPagesPerLocaleChannel: { stable: 607, beta: 608 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.
