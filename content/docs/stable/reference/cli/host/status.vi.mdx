@@ -6,8 +6,12 @@ description: "Đo CPU, bộ nhớ, hoạt động ổ đĩa và dung lượng tr
 Dùng `ak host status` trước khi bắt đầu build, test hoặc agent chạy song song.
 Lệnh chỉ đọc và không bao giờ truy cập mạng. Khi [`ak host watch`](./watch) đang
 chạy và snapshot của nó chưa quá 15 giây, lệnh trả snapshot đó ngay
-(`source: watcher`); `--fresh` sẽ đo lại ngay. Xem [`ak host`](./index) để biết ý
-nghĩa của từng verdict.
+(`source: watcher`); `--fresh` sẽ đo lại ngay. `--min-free-gb` đặt ngưỡng dung
+lượng trống, có thể kèm ngưỡng riêng cho từng volume như `25,/tmp=5`; mặc định
+lấy từ `AK_HOST_MIN_FREE_GB`. `AK_HOST_MIN_FREE_GB` không hợp lệ khiến lệnh
+thoát với mã `2`; hãy sửa hoặc bỏ biến đó, hoặc truyền `--min-free-gb`. Xem
+[`ak host`](./index) để biết ý nghĩa của từng verdict và cách điều chỉnh các
+ngưỡng.
 
 Phần help nguyên bản dưới đây giữ nguyên thuật ngữ, cú pháp, tác động và điều kiện thực thi của CLI để đối chiếu chính xác.
 
@@ -17,7 +21,7 @@ Sample CPU, memory, disk activity and free space into one verdict
 
 ### Synopsis
 
-Samples the host --samples times, --interval apart, and reports the median CPU busy time, memory use, the busiest physical disk's active time, latency and throughput, and free space on each watched volume. The verdict is the most severe of: hold (disk active &gt;= 90% or latency &gt;= 100 ms, CPU &gt;= 95%, memory &gt;= 95%), clean (a watched volume has less than --min-free-gb free), unknown (no pressure metric could be sampled), throttle (disk &gt;= 70% or &gt;= 50 ms, CPU &gt;= 85%, memory &gt;= 88%) and go. A metric that cannot be sampled is null with a reason, never guessed. Watched volumes default to the working directory, home, the temp directory and, on Windows, every fixed drive; --path replaces that list. Inside WSL the disk scope is wsl-guest (the guest's virtual disk, not the Windows host). macOS reports disk throughput only, so its disk scope is unavailable.
+Samples the host --samples times, --interval apart, and reports the median CPU busy time, memory use, the busiest physical disk's active time, latency and throughput, and free space on each watched volume. The verdict is the most severe of: hold (disk active &gt;= 90% or latency &gt;= 100 ms, CPU &gt;= 95%, memory &gt;= 95%), clean (a watched volume has less than --min-free-gb free; default 25 GB or AK_HOST_MIN_FREE_GB, and `25,/tmp=5` sets a per-volume floor for the volume holding that path), unknown (no pressure metric could be sampled), throttle (disk &gt;= 70% or &gt;= 50 ms, CPU &gt;= 85%, memory &gt;= 88%) and go; AK_HOST_THRESHOLDS overrides these levels, e.g. cpu_hold=98,cpu_throttle=90.A metric that cannot be sampled is null with a reason, never guessed. Watched volumes default to the working directory, home, the temp directory and, on Windows, every fixed drive; --path replaces that list. Inside WSL the disk scope is wsl-guest (the guest's virtual disk, not the Windows host). macOS reports disk throughput only, so its disk scope is unavailable.
 
 When `ak host watch` is running and its snapshot (snapshot_path, &lt;AgentKit home&gt;/host/status.json) is under 15 s old, status returns it at once (source watcher) unless --fresh, --caches, --path or --min-free-gb asks for something it does not carry; otherwise it samples (source sampled). top_io lists the five processes moving the most I/O with their worktree and agent runtime; it is null with a reason where the OS does not expose per-process I/O (macOS without cgo). On Windows its rates count all I/O, network and pipe transfers included, and io_scope says so. inbox is the watcher's notice for the current worktree, shown without being consumed. --write-cache also writes the envelope to a file of your choice.
 
@@ -38,26 +42,26 @@ ak host status [flags]
 ```
   ak host status
   ak host status --json
-  ak host status --caches --samples 5 --interval 500ms --min-free-gb 50
+  ak host status --caches --samples 5 --interval 500ms --min-free-gb 25,/tmp=5
   ak host status --json --write-cache /tmp/agentkit-host-status.json
 ```
 
 ### Options
 
 ```
-      --caches               Also report the size of known build and package caches
-      --fresh                Sample now even when the watcher's snapshot is fresh
-  -h, --help                 help for status
-      --interval duration    Length of each sampling interval (100ms-1m) (default 1s)
-      --json                 Emit machine-readable JSON (implies --no-interactive)
-      --min-free-gb float    Free space in GB below which the verdict is clean (default 25)
-      --no-interactive       Disable interactive prompts (CI-safe)
-      --path stringArray     Volume to watch for free space (repeatable; replaces the defaults)
-  -q, --quiet                Suppress non-error output on stderr
-      --samples int          Number of sampling intervals (1-60) (default 3)
-  -V, --verbose              Extra diagnostic output on stderr (loses to --quiet)
-      --write-cache string   Also write the JSON envelope atomically to this file
-  -y, --yes                  Assume yes for all prompts
+      --caches                  Also report the size of known build and package caches
+      --fresh                   Sample now even when the watcher's snapshot is fresh
+  -h, --help                    help for status
+      --interval duration       Length of each sampling interval (100ms-1m) (default 1s)
+      --json                    Emit machine-readable JSON (implies --no-interactive)
+      --min-free-gb 25,/tmp=5   Free-space floor in GB below which the verdict is clean, optionally per volume: 25,/tmp=5 (default from AK_HOST_MIN_FREE_GB) (default "25")
+      --no-interactive          Disable interactive prompts (CI-safe)
+      --path stringArray        Volume to watch for free space (repeatable; replaces the defaults)
+  -q, --quiet                   Suppress non-error output on stderr
+      --samples int             Number of sampling intervals (1-60) (default 3)
+  -V, --verbose                 Extra diagnostic output on stderr (loses to --quiet)
+      --write-cache string      Also write the JSON envelope atomically to this file
+  -y, --yes                     Assume yes for all prompts
 ```
 
 ### SEE ALSO

@@ -1,25 +1,35 @@
 ---
 title: ak host gate
-description: "Wait out a saturated host, then run a heavy command at low priority"
+description: "Wait out a saturated host, then run a heavy command, at low priority while the host is busy"
 ---
 
 Use `ak host gate -- <cmd>` for builds, test suites, preflights, and installs.
 While the verdict is `hold` or `clean`, it waits with backoff; `throttle`, `go`,
 and `unknown` never block, and after `--max-wait` it runs anyway with a
-warning, so a gate never hangs a script. The command then runs at low CPU and
-I/O priority and its exit status is passed on. From AgentKit CLI
+warning, so a gate never hangs a script. The command runs at low CPU and I/O
+priority only when the host was under pressure before it started (the gate
+waited on `hold` or `clean`, or the verdict is `throttle`); at `go` or
+`unknown`, and with `--max-wait 0`, it runs at normal priority. `--low-priority`
+or `--low-priority=false` always decides, and otherwise
+`AK_HOST_LOW_PRIORITY=on` or `off` replaces that rule. On macOS, low priority
+confines the command to the efficiency cores on Apple Silicon and stays on any
+daemon it starts, such as a Gradle daemon. Its exit status is passed on. From AgentKit CLI
 `v3.3.0-beta.20`, `--pause-on-hold` also pauses the running command while the
-host stays on `hold`. See [`ak host`](./index) for the verdicts.
+host stays on `hold`. `--min-free-gb` sets the free-space floor, and the gate
+uses the watcher's snapshot only when the watcher runs with the same floor and
+volumes. An invalid `AK_HOST_MIN_FREE_GB` only prints a warning, and the gate
+uses the default floor; an invalid `--min-free-gb` exits `2`. See
+[`ak host`](./index) for the verdicts and the environment variables.
 
 ## Command contract
 
-Wait out a saturated host, then run a heavy command at low priority
+Wait out a saturated host, then run a heavy command, at low priority while the host is busy
 
 ### Synopsis
 
-Checks host status (the watcher's snapshot when fresh, else a 3-second sample). While the verdict is hold, or clean (a watched volume is low on space), it waits with backoff 15 s, 30 s, then 60 s, printing one stderr line per wait with the verdict, its reasons and the top I/O process (its write rate; on Windows the rate counts all I/O, network and pipes included, and says so). throttle, go and unknown never block. --max-wait 0 skips the check entirely. After --max-wait it runs anyway with a warning, so a gate never hangs a script. A watcher notice for the current worktree is printed once and deleted.
+Checks host status (the watcher's snapshot when fresh, else a 3-second sample). While the verdict is hold, or clean (a watched volume is low on space), it waits with backoff 15 s, 30 s, then 60 s, printing one stderr line per wait with the verdict, its reasons and the top I/O process (its write rate; on Windows the rate counts all I/O, network and pipes included, and says so). A volume is low when its free space is under its floor: --min-free-gb (default AK_HOST_MIN_FREE_GB or 25 GB), lowered to a quarter of the volume's size when that is smaller, so a small tmpfs /tmp does not block while it is mostly empty; a per-volume entry such as `25,/tmp=5` applies exactly. The snapshot is used only when the watcher was built with the same floor and volumes (AK_HOST_PATHS); otherwise the gate samples. throttle, go and unknown never block. --max-wait 0 skips the check entirely. After --max-wait it runs anyway with a warning, so a gate never hangs a script. A watcher notice for the current worktree is printed once and deleted.
 
-The command then runs with this terminal's stdin, stdout and stderr at low priority (disable with --low-priority=false): on Windows it starts suspended in the below-normal priority class, inherited by its children, gets low I/O priority, then resumes; on Linux nice 10 plus the idle I/O class, both inherited; on macOS under `taskpolicy -b`. It is started directly, never through a shell. ak forwards Ctrl-C, SIGTERM and SIGHUP to it (on Linux it also gets SIGTERM if ak dies), waits, and passes its exit status on.
+The command then runs with this terminal's stdin, stdout and stderr. By default it runs at low priority only when the host was under pressure before it started (the gate waited on hold or clean, or the verdict is throttle); at go or unknown, and with --max-wait 0, it runs at normal priority. --low-priority or --low-priority=false always decides; otherwise AK_HOST_LOW_PRIORITY=on or off replaces the rule (auto is the default). Low priority is, on Windows, a suspended start in the below-normal priority class, inherited by its children, with low I/O priority, then a resume; on Linux nice 10 plus the idle I/O class, both inherited; on macOS `taskpolicy -b`, which on Apple Silicon confines the command to the efficiency cores (several times slower for parallel CPU work) and stays on any daemon it starts, such as a Gradle or Kotlin daemon, after the gate exits. It is started directly, never through a shell. ak forwards Ctrl-C, SIGTERM and SIGHUP to it (on Linux it also gets SIGTERM if ak dies), waits, and passes its exit status on.
 
 --pause-on-hold also pauses the running command and its child processes when two checks 30 s apart both read hold (SIGSTOP on Linux and macOS, NtSuspendProcess on Windows), and resumes them when the hold ends, after --max-pause, or before ak forwards a signal or exits. After a pause that reached --max-pause it does not pause again for the same length of time. Suits builds and installs; a test with timeouts may count paused time.
 
@@ -39,24 +49,25 @@ ak host gate [flags] -- <cmd> [args...]
 
 ```
   ak host gate -- go test ./...
-  ak host gate --max-wait 10m -- pnpm build
-  ak host gate --max-wait 0 -- make lint
+  ak host gate --max-wait 10m --min-free-gb 10 -- pnpm build
+  ak host gate --low-priority -- ./gradlew build --no-daemon
   ak host gate --pause-on-hold -- pnpm install
 ```
 
 ### Options
 
 ```
-  -h, --help                 help for gate
-      --json                 Emit machine-readable JSON (implies --no-interactive)
-      --low-priority         Run the command at low CPU and I/O priority (default true)
-      --max-pause duration   Longest single pause with --pause-on-hold (default 10m0s)
-      --max-wait duration    Longest time to wait for the host before running anyway (0 runs at once) (default 30m0s)
-      --no-interactive       Disable interactive prompts (CI-safe)
-      --pause-on-hold        Pause the running command while the host stays on hold
-  -q, --quiet                Suppress non-error output on stderr
-  -V, --verbose              Extra diagnostic output on stderr (loses to --quiet)
-  -y, --yes                  Assume yes for all prompts
+  -h, --help                    help for gate
+      --json                    Emit machine-readable JSON (implies --no-interactive)
+      --low-priority            Run the command at low CPU and I/O priority (default: only when the host is busy; see AK_HOST_LOW_PRIORITY)
+      --max-pause duration      Longest single pause with --pause-on-hold (default 10m0s)
+      --max-wait duration       Longest time to wait for the host before running anyway (0 runs at once) (default 30m0s)
+      --min-free-gb 25,/tmp=5   Free-space floor in GB below which the verdict is clean, optionally per volume: 25,/tmp=5 (default from AK_HOST_MIN_FREE_GB) (default "25")
+      --no-interactive          Disable interactive prompts (CI-safe)
+      --pause-on-hold           Pause the running command while the host stays on hold
+  -q, --quiet                   Suppress non-error output on stderr
+  -V, --verbose                 Extra diagnostic output on stderr (loses to --quiet)
+  -y, --yes                     Assume yes for all prompts
 ```
 
 ### SEE ALSO
