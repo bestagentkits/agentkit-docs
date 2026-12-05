@@ -14,12 +14,35 @@ you fan out work.
 | `go` | No metric is above the throttle line | Start heavy work. |
 | `throttle` | Disk active time at least 70% or latency at least 50 ms, CPU at least 85%, or memory at least 88% | Add at most one more heavy job. |
 | `hold` | Disk active time at least 90% or latency at least 100 ms, CPU at least 95%, or memory at least 95% | Start no new heavy job; wait and check again. |
-| `clean` | A watched volume has less than the free-space floor (25 GB by default) | Free space before more heavy work. |
+| `clean` | A watched volume has less free space than its floor (25 GB by default, or a quarter of a smaller volume's size) | Free space before more heavy work. |
 | `unknown` | No pressure metric could be sampled | Run heavy jobs one at a time. |
 
 The verdict is the most severe signal. A metric that cannot be sampled is
 reported as `null` with a reason, never guessed. Every verdict exits `0`; read
 it from the output.
+
+Tune the levels for your machine with environment variables, which
+`ak host status`, `ak host watch`, and `ak host gate` all read:
+
+- `AK_HOST_MIN_FREE_GB` sets the free-space floor. Use one number for every
+  volume, or add per-volume floors for a small temp or scratch disk, for
+  example `25,/tmp=5`. A per-volume entry applies exactly to the whole volume
+  that holds that path. Without one, a volume's floor drops to a quarter of
+  its size when that is smaller, so a 16 GB tmpfs needs 4 GB free.
+- `AK_HOST_PATHS` replaces the default watched volumes with absolute paths
+  separated like `PATH`; a relative entry is ignored with a warning.
+- `AK_HOST_THRESHOLDS` overrides the `throttle` and `hold` levels with
+  comma-separated `key=value` entries, for example
+  `cpu_hold=98,cpu_throttle=90`. The keys are `cpu_hold`, `cpu_throttle`,
+  `memory_hold`, `memory_throttle`, `disk_hold_active`,
+  `disk_throttle_active`, `disk_hold_latency_ms`, and
+  `disk_throttle_latency_ms`. Keys you leave out keep their defaults, and each
+  throttle level must stay at or below its hold level.
+
+`--min-free-gb` and `--path` take the same values for one command. An invalid
+value in a variable is ignored with a warning, and the defaults apply. Set the
+variables where your agents start: a running watcher keeps the settings it
+started with, and the Engineer Kit Hook starts one without flags.
 
 A typical flow:
 
@@ -28,7 +51,7 @@ A typical flow:
 2. [`ak host watch --detach`](./watch) keeps one machine-wide watcher writing
    that snapshot so every runtime reads it at once.
 3. [`ak host gate -- <cmd>`](./gate) waits out `hold` or `clean`, then runs a
-   heavy command at low priority.
+   heavy command, at low priority while the host is busy.
 
 The Engineer Kit also ships a `host-pressure-reminder` Hook that reads the
 watcher snapshot and reminds the agent to pace heavy commands; see
@@ -40,7 +63,7 @@ Inspect host pressure before starting parallel work
 
 ### Synopsis
 
-Reports CPU, memory, physical disk activity, free space and the processes moving the most I/O on this machine, folded into one verdict (go, throttle, hold, clean, unknown). Check status before fanning out parallel builds, tests or agents, keep one watcher running so every runtime reads a fresh snapshot, and run heavy commands through gate so they wait out a saturated disk and run at low priority.
+Reports CPU, memory, physical disk activity, free space and the processes moving the most I/O on this machine, folded into one verdict (go, throttle, hold, clean, unknown). Check status before fanning out parallel builds, tests or agents, keep one watcher running so every runtime reads a fresh snapshot, and run heavy commands through gate so they wait out a saturated disk and run at low priority while the host is busy.
 
 ### Examples
 
@@ -63,6 +86,6 @@ Reports CPU, memory, physical disk activity, free space and the processes moving
 
 ### SEE ALSO
 
-* [ak host gate](./gate)	 - Wait out a saturated host, then run a heavy command at low priority
+* [ak host gate](./gate)	 - Wait out a saturated host, then run a heavy command, at low priority while the host is busy
 * [ak host status](./status)	 - Sample CPU, memory, disk activity and free space into one verdict
 * [ak host watch](./watch)	 - Keep one machine-wide watcher writing the host status snapshot

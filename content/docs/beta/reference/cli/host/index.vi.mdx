@@ -14,12 +14,34 @@ song song.
 | `go` | Không chỉ số nào vượt ngưỡng throttle | Bắt đầu việc nặng. |
 | `throttle` | Thời gian bận của ổ đĩa từ 70% hoặc độ trễ từ 50 ms, CPU từ 85%, hoặc bộ nhớ từ 88% | Chỉ thêm tối đa một việc nặng nữa. |
 | `hold` | Thời gian bận của ổ đĩa từ 90% hoặc độ trễ từ 100 ms, CPU từ 95%, hoặc bộ nhớ từ 95% | Không bắt đầu việc nặng mới; chờ rồi kiểm tra lại. |
-| `clean` | Một volume đang theo dõi còn ít hơn ngưỡng dung lượng trống (mặc định 25 GB) | Giải phóng dung lượng trước khi chạy thêm việc nặng. |
+| `clean` | Một volume đang theo dõi còn ít dung lượng trống hơn ngưỡng của nó (mặc định 25 GB, hoặc một phần tư dung lượng của volume nhỏ hơn) | Giải phóng dung lượng trước khi chạy thêm việc nặng. |
 | `unknown` | Không đo được chỉ số áp lực nào | Chạy lần lượt từng việc nặng. |
 
 Verdict là tín hiệu nghiêm trọng nhất. Chỉ số không đo được sẽ được báo là
 `null` kèm lý do, không bao giờ bị đoán. Mọi verdict đều exit `0`; hãy đọc
 verdict từ đầu ra.
+
+Điều chỉnh các ngưỡng cho máy của bạn bằng các biến môi trường mà
+`ak host status`, `ak host watch` và `ak host gate` đều đọc:
+
+- `AK_HOST_MIN_FREE_GB` đặt ngưỡng dung lượng trống. Dùng một số cho mọi
+  volume, hoặc thêm ngưỡng riêng cho một ổ temp hay ổ scratch nhỏ, ví dụ
+  `25,/tmp=5`. Một mục theo volume áp dụng chính xác cho cả volume chứa đường
+  dẫn đó. Nếu không có mục riêng, ngưỡng của volume giảm xuống một phần tư dung
+  lượng của nó khi giá trị đó nhỏ hơn, nên một tmpfs 16 GB cần 4 GB trống.
+- `AK_HOST_PATHS` thay danh sách volume theo dõi mặc định bằng các đường dẫn
+  tuyệt đối, phân tách như `PATH`; mục tương đối bị bỏ qua kèm cảnh báo.
+- `AK_HOST_THRESHOLDS` ghi đè các ngưỡng `throttle` và `hold` bằng các mục
+  `key=value` cách nhau bởi dấu phẩy, ví dụ `cpu_hold=98,cpu_throttle=90`.
+  Các key là `cpu_hold`, `cpu_throttle`, `memory_hold`, `memory_throttle`,
+  `disk_hold_active`, `disk_throttle_active`, `disk_hold_latency_ms` và
+  `disk_throttle_latency_ms`. Key không ghi vẫn giữ mặc định, và mỗi ngưỡng
+  throttle phải nhỏ hơn hoặc bằng ngưỡng hold tương ứng.
+
+`--min-free-gb` và `--path` nhận cùng giá trị cho một lệnh. Giá trị không hợp
+lệ trong một biến sẽ bị bỏ qua kèm cảnh báo, và mặc định được dùng. Hãy đặt các
+biến ở nơi agent khởi động: watcher đang chạy giữ thiết lập lúc nó khởi động, và
+Hook của Engineer Kit khởi động watcher mà không truyền cờ.
 
 Quy trình thường dùng:
 
@@ -28,7 +50,7 @@ Quy trình thường dùng:
 2. [`ak host watch --detach`](./watch) giữ một watcher cho toàn máy ghi snapshot
    đó để mọi runtime đọc được ngay.
 3. [`ak host gate -- <cmd>`](./gate) chờ qua `hold` hoặc `clean`, rồi chạy một
-   lệnh nặng ở độ ưu tiên thấp.
+   lệnh nặng, ở độ ưu tiên thấp khi máy đang bận.
 
 Engineer Kit cũng ship Hook `host-pressure-reminder`, đọc snapshot của watcher
 và nhắc agent điều tốc các lệnh nặng; xem [Hook của Engineer](../../../kits/engineer/hooks).
@@ -41,7 +63,7 @@ Inspect host pressure before starting parallel work
 
 ### Synopsis
 
-Reports CPU, memory, physical disk activity, free space and the processes moving the most I/O on this machine, folded into one verdict (go, throttle, hold, clean, unknown). Check status before fanning out parallel builds, tests or agents, keep one watcher running so every runtime reads a fresh snapshot, and run heavy commands through gate so they wait out a saturated disk and run at low priority.
+Reports CPU, memory, physical disk activity, free space and the processes moving the most I/O on this machine, folded into one verdict (go, throttle, hold, clean, unknown). Check status before fanning out parallel builds, tests or agents, keep one watcher running so every runtime reads a fresh snapshot, and run heavy commands through gate so they wait out a saturated disk and run at low priority while the host is busy.
 
 ### Examples
 
@@ -64,6 +86,6 @@ Reports CPU, memory, physical disk activity, free space and the processes moving
 
 ### SEE ALSO
 
-* [ak host gate](./gate)	 - Wait out a saturated host, then run a heavy command at low priority
+* [ak host gate](./gate)	 - Wait out a saturated host, then run a heavy command, at low priority while the host is busy
 * [ak host status](./status)	 - Sample CPU, memory, disk activity and free space into one verdict
 * [ak host watch](./watch)	 - Keep one machine-wide watcher writing the host status snapshot
