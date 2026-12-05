@@ -365,6 +365,42 @@ ak update --global --target claude-code --force --yes
 
 Afterwards, `ak doctor --json` should report `hook_registration` as ok.
 
+## A linked Claude Code skills directory stops an update
+
+AgentKit does not write through a linked Claude Code directory. If
+`~/.claude/skills` (or `agents`, `commands`, `hooks`, `rules`, `output-styles`,
+`scripts`, a kit skill directory inside one of them, or the same path under a
+project `.claude/`) is a symlink, or on Windows a directory junction, a native
+Claude Code `ak update`, `ak kit init` or `ak kit refresh` refuses it. A common
+cause is a dotfiles setup that links `~/.claude/skills` to a shared
+`~/.agents/skills`.
+
+Before the fix for
+[agentkit#3832](https://github.com/bestagentkits/agentkit/issues/3832), the
+update wrote the kit's skills through the link first, then stopped with
+`validate newly emitted native path ... linked path component` and a
+partial-write hint. A build that includes that fix stops while preparing,
+before the recovery snapshot and before writing anything, and says so. Do not
+restore a backup for this error.
+
+The error names two commands. The first removes only the link and replaces it
+with a real directory holding a copy of the link target's contents, so your own
+skills stay visible and the target is left untouched. On macOS and Linux it
+looks like this:
+
+```bash
+rm ~/.claude/skills && mkdir ~/.claude/skills && cp -R ~/.agents/skills/. ~/.claude/skills/
+```
+
+On Windows the error gives the PowerShell form, which acts only while the path
+is still a link. Then run the second command it names, for example:
+
+```bash
+ak update -y -g
+```
+
+For a project install, run `ak update -y` from the project directory instead.
+
 ## Check the result
 
 ```bash
