@@ -1,0 +1,191 @@
+---
+title: Multi-account setups and linked runtime homes
+description: How AgentKit installs and updates when ~/.claude, a folder inside it, or settings.json is a link, or when a multi-account wrapper such as Orca gives each Codex account its own home, and how to fix each refusal.
+---
+
+Some setups keep runtime files outside the runtime home and link them in: a
+dotfiles repository behind `~/.claude`, a shared Skill folder, or a
+multi-account wrapper that gives each Codex account its own `CODEX_HOME`. This
+page explains what `ak kit init`, `ak kit refresh`, and `ak update` do with
+those layouts and how to fix each case.
+
+In this page a **link** is a POSIX symbolic link or a Windows directory
+junction. Other Windows reparse points, such as cloud-storage placeholders,
+are treated as ordinary files and folders.
+
+## Why AgentKit stops at a link
+
+AgentKit records what it owns, snapshots before it writes, and cleans up stale
+files at real paths inside the runtime home. Writing through a link would put
+those files somewhere else, often a version-controlled dotfiles tree, where
+rollback and cleanup cannot follow them.
+
+So a native install, refresh, or update checks every path it will write before
+the recovery snapshot and before any write. When it finds a link, it stops.
+The error says that nothing was written, names the link and its target, and
+ends with the next step. There is nothing to restore.
+
+`ak update` shows the same refusal in the failed kit row. It does not report it
+as a partial write, and the next step in the row reruns the update itself
+(`ak update -y -g`, or `ak update -y` from the project directory).
+
+## Claude Code
+
+These checks apply to a native Claude Code install. Paths the kit does not
+write, such as `~/.claude/projects`, are left alone.
+
+### The whole `~/.claude` is a link
+
+Example: `~/.claude -> ~/dotfiles/claude`.
+
+For a global install, the error asks you to rerun against the link target with
+`AGENTKIT_CLAUDE_HOME`:
+
+```bash
+AGENTKIT_CLAUDE_HOME=~/dotfiles/claude ak update -y -g
+```
+
+In PowerShell:
+
+```powershell
+$env:AGENTKIT_CLAUDE_HOME = 'C:\Users\you\dotfiles\claude'; ak update -y -g
+```
+
+AgentKit then installs into the real folder, and Claude Code keeps reading it
+through `~/.claude`. To skip this step on later runs, set
+`AGENTKIT_CLAUDE_HOME` in your shell profile. The error prints the exact
+target path and the command you ran; copy it from there.
+
+A project install always writes `<project>/.claude` and ignores
+`AGENTKIT_CLAUDE_HOME`. If the project `.claude` is a link, replace it with a
+real folder holding a copy of its target, as in the next section.
+
+### A folder inside a managed folder is a link
+
+Example: `~/.claude/skills/ak-advise -> ~/dotfiles/ak-advise`, when the kit
+writes into that folder.
+
+The error asks you to replace only the link with a real folder holding a copy
+of its target, then rerun. On macOS and Linux the command has this shape:
+
+```bash
+rm ~/.claude/skills/ak-advise && cp -pR ~/dotfiles/ak-advise ~/.claude/skills/ak-advise && ak update -y -g
+```
+
+`rm` without `-r` removes only the link; the target keeps its files. On
+Windows the error uses `cmd /c rmdir`, which never follows a junction, then
+`Copy-Item -Recurse`.
+
+### `settings.json` is a link
+
+Example: `~/.claude/settings.json -> ~/dotfiles/settings.json`.
+
+The error asks you to replace the link with a regular file holding a copy of
+its target, then rerun:
+
+```bash
+rm ~/.claude/settings.json && cp -p ~/dotfiles/settings.json ~/.claude/settings.json && ak update -y -g
+```
+
+`cp -p` keeps the file mode, which matters when `settings.json` holds keys. On
+Windows the error uses `Remove-Item` then `Copy-Item`. After this, edits to the
+dotfiles copy no longer reach Claude Code; copy them across yourself or manage
+the file in place.
+
+### The link target is missing
+
+When a link points to a folder or file that does not exist, or to the wrong
+kind of entry, the error says the target `is missing or is not a directory`
+(or `file`). A missing target is often an unmounted volume or a moved
+repository, so the first step is to restore or mount it, then rerun. The error
+also names the replacement command as an alternative, for when you want to
+stop using the link.
+
+### A linked managed folder such as `~/.claude/skills`
+
+A folder the kit installs into directly under the home, such as `skills`,
+`agents`, `commands`, or `hooks`, must not be a link either. That refusal has
+its own message and command; see
+[Updates troubleshooting](../troubleshooting/updates). AgentKit does not adopt
+the link target as its install root, so a Skills folder shared with another
+runtime, such as `~/.agents/skills`, is not a supported layout: refreshing or
+removing one runtime there would remove files the other runtime installed.
+With the skill store on (`AGENTKIT_SKILL_STORE`), the store checks Skill paths
+instead and refuses a linked path with its own `target.link_refused` error.
+
+## Codex with one home per account
+
+Multi-account wrappers such as Orca set
+`CODEX_HOME` to a per-account home whose `agents`, `hooks`, and `AGENTS.md`
+link back into the canonical `~/.codex`. AgentKit never writes through those
+links, and handles this layout in one of two ways.
+
+### Automatic switch to `~/.codex`
+
+A global run that writes the Codex home switches to `~/.codex` when all of
+these are true:
+
+- `$CODEX_HOME/agents` links to `~/.codex/agents`.
+- `$CODEX_HOME/hooks` and `$CODEX_HOME/AGENTS.md` are each absent or link to
+  their `~/.codex` counterpart.
+- `~/.codex` is a real folder, not a link.
+
+The commands that switch are global `ak kit init`, `ak kit install`,
+`ak kit refresh`, `ak kit uninstall`, and `ak onboard`, plus `ak update -g` and
+the interactive `ak update` wizard. A project-only `ak update` keeps
+`CODEX_HOME` as set, and a run whose target list leaves out `codex` is not
+changed.
+
+The run writes `~/.codex` exactly as it would outside the wrapper and never
+writes the account home. It prints one notice on stderr:
+
+```text
+[i] codex: CODEX_HOME is an Orca-managed account home linked to ~/.codex, so this run uses ~/.codex instead; Orca rebuilds the account home's config.toml and hooks.json from it, so start a new Codex session in Orca if the running one does not show the change (AGENTKIT_CODEX_NO_RETARGET=1 restores the old stop-before-write behaviour).
+```
+
+For another wrapper with the same layout, the notice names the account home
+instead of Orca. `--quiet` hides the notice. With `--json`, every envelope
+carries it in `notices`:
+
+```json
+{
+  "code": "codex_home_retargeted",
+  "message": "codex: CODEX_HOME is an Orca-managed account home ...",
+  "details": {
+    "from": "<account home>",
+    "effective_home": "<path of ~/.codex>",
+    "reason": "linked_account_home",
+    "wrapper": "orca"
+  }
+}
+```
+
+`wrapper` is present only when the account home is recognized as
+Orca-managed.
+
+If a Codex session that was already running does not show the change, start a
+new session.
+
+### When the switch does not apply
+
+The run stops before writing, as before the switch existed, when:
+
+- `AGENTKIT_CODEX_NO_RETARGET=1` is set (this turns the switch off);
+- `hooks` or `AGENTS.md` in the account home is a real entry or links outside
+  `~/.codex`, because writing only `~/.codex` would leave it stale;
+- `~/.codex` is itself a link.
+
+The error says nothing was written, names the reason, and gives the rerun
+against the canonical home. For an update that is:
+
+```bash
+CODEX_HOME=~/.codex ak update -y -g
+```
+
+For `ak kit init` or `ak kit refresh`, the error names your exact command
+instead. On Windows it prints a PowerShell line that sets `CODEX_HOME` for the
+run and restores the previous value afterwards.
+
+An `agents` link to any folder other than `~/.codex/agents`, and a `hooks`
+link to anything other than `~/.codex/hooks`, are refused outright. For the
+Hook link rules, see [Runtime adapters](../concepts/runtime-adapters).
