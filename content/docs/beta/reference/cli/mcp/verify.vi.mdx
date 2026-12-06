@@ -1,13 +1,13 @@
 ---
 title: ak mcp verify
-description: Khởi động MCP command đã khám phá, test stdio initialize handshake và đọc timeout hoặc failure theo server.
+description: Khởi động MCP command stdio hoặc kết nối server remote http/sse đã khám phá, test initialize handshake và đọc timeout hoặc failure theo server.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
 Dùng `ak mcp verify` khi bạn có chủ đích muốn chạy MCP server command đã cấu
-hình và xác minh stdio initialization handshake. Đây không phải kiểm tra config
-thụ động.
+hình, hoặc kết nối tới MCP server remote đã cấu hình, và xác minh
+initialization handshake. Đây không phải kiểm tra config thụ động.
 
 ## Cách dùng
 
@@ -30,13 +30,18 @@ Cờ dùng chung nằm trong [quy ước CLI](../cli-conventions).
 
 ## Ranh giới thực thi
 
-Với từng entry kiểu Claude được chọn, AgentKit:
+Với từng entry stdio được chọn, dù từ Claude hay Codex, AgentKit:
 
-1. đọc lại command, argument và environment không redaction từ source;
+1. đọc lại command, argument và environment không redaction từ source: JSON
+   `mcpServers` của nguồn Claude, hoặc bảng `[mcp_servers.<name>]` trong
+   `config.toml` của Codex (gồm bảng `env` và `cwd`);
 2. khởi động command với process environment hiện tại cộng environment của
    server;
-3. gửi MCP `initialize` bằng protocol version `2024-11-05`;
-4. nhận framed response tối đa 1 MiB với result ID `1`;
+3. gửi MCP `initialize` bằng protocol version `2024-11-05` dưới dạng một JSON-RPC
+   message trên một dòng (newline-delimited), đúng framing của MCP stdio
+   transport;
+4. nhận một dòng response (hoặc frame `Content-Length` kiểu cũ) tối đa 1 MiB với
+   result ID `1`;
 5. kill server sau success, failure, cancellation hoặc timeout.
 
 Trên Unix, termination nhắm cả subprocess group; trên Windows chỉ nhắm server
@@ -53,12 +58,56 @@ Yêu cầu environment của server trong catalog được kiểm tra theo key n
 trị rỗng trong config che process environment. Thiếu key bắt buộc làm result
 fail dù initialize handshake hoàn tất. Giá trị không xuất hiện trong output.
 
-## Giới hạn Codex hiện tại
+## Server remote http và sse
 
-Entry Codex được khám phá từ `config.toml`, nhưng launch loader hiện chỉ hiểu
-JSON kiểu Claude. Chọn entry chỉ có ở Codex vì vậy thất bại khi parse source và
-không khởi động server. Hãy dùng nguồn Claude JSON hoặc native client cho tới
-khi path này hỗ trợ TOML.
+Entry remote (Claude `type: http` hoặc `type: sse`, hoặc bảng Codex có `url` và
+không có `command`) được verify qua network thay vì khởi động process:
+
+- **http** (streamable HTTP): AgentKit POST cùng request `initialize` tới URL đã
+  cấu hình với `Accept: application/json, text/event-stream` và chấp nhận
+  response JSON hoặc event-stream. Nếu server mở session, AgentKit kết thúc nó
+  bằng `DELETE` sau đó.
+- **sse** (transport HTTP+SSE kiểu cũ): AgentKit mở event stream, chờ event
+  `endpoint` của server, POST `initialize` tới đó và đọc response từ stream.
+  Endpoint ở origin khác bị từ chối.
+
+Credential lấy từ đúng nơi runtime đọc:
+
+- `headers` của Claude, với `${VAR}` và `${VAR:-default}` được expand trong URL
+  và giá trị header. Biến được tham chiếu mà chưa đặt và không có default làm
+  entry fail và nêu tên biến.
+- `http_headers`, `env_http_headers` (biến chưa đặt hoặc rỗng thì không gửi
+  header, giống Codex) và `bearer_token_env_var` của Codex, gửi dưới dạng
+  `Authorization: Bearer`. Biến bearer chưa đặt làm entry fail và nêu tên biến.
+  Đăng nhập OAuth do Codex hoặc Claude Code lưu và `headersHelper` của Claude
+  không được dùng. Giá trị header chứa ký tự điều khiển (ví dụ dấu xuống dòng ở
+  cuối biến) làm entry fail và nêu tên header.
+
+Yêu cầu environment trong catalog chỉ áp dụng cho server stdio; server remote
+xác thực bằng header của nó.
+
+Redirect không được follow, nên header không bao giờ bị gửi tới URL bạn không
+cấu hình; hãy trỏ `url` tới MCP endpoint cuối cùng. Output chỉ nêu server remote
+bằng display URL đã sanitize (phần cuối path và giá trị query bị che) cùng tên
+header và tên biến; giá trị header, token và URL đầy đủ không bao giờ xuất hiện.
+Các lỗi được phân biệt: `cannot reach <url>: connection refused` (hoặc `host not
+found`, `TLS handshake failed`, `connection failed`), `refused authorization
+(HTTP 401)`, `refused access (HTTP 403)`, `redirected (HTTP 307)`, `answered HTTP 404`, `did not answer as an
+MCP server (content type text/html)` và `timeout after <duration>`. Giới hạn
+`--timeout` áp dụng cho toàn bộ trao đổi remote.
+
+## Entry Claude và Codex
+
+Entry Codex được verify từ `config.toml` giống như entry Claude được verify từ
+JSON. Nếu `config.toml` không phải TOML hợp lệ, kết quả thất bại với thông báo
+`parse Codex config TOML` kèm dòng và cột. Nếu `cwd` không tồn tại, kết quả
+thất bại trước khi khởi động với thông báo nêu rõ `cwd`; `cwd` tương đối được
+tính từ thư mục bạn chạy `ak`.
+
+Verify truyền toàn bộ process environment hiện tại cho server, rộng hơn phần
+`env` và `env_vars` mà Codex chuyển tiếp. Vì vậy verify pass không chứng minh
+Codex cung cấp đủ mọi biến server cần. Lệnh không đọc `startup_timeout_sec` của
+Codex; hãy tăng `--timeout` cho server khởi động chậm.
 
 Nếu Claude và Codex có cùng tên, lookup theo một tên chọn Claude trước. Verify
 không tên sẽ thử cả hai entry inventory.
@@ -82,7 +131,7 @@ Chế độ human, kể cả `--json=false`, in `Usage`.
 | Mã | Ý nghĩa |
 | --- | --- |
 | `0` | Mọi server đã chọn initialize thành công và pass environment check. Inventory rỗng cũng trả `0`. |
-| `1` | Discovery thất bại hoặc có server fail, timeout, không start được hay trả response invalid/rejected. |
+| `1` | Discovery thất bại hoặc có server fail, timeout, không start hay không kết nối được, hoặc trả response invalid/rejected. |
 | `2` | Argument hoặc cờ không hợp lệ. |
 | `5` | Không khám phá được tên server đã yêu cầu. |
 

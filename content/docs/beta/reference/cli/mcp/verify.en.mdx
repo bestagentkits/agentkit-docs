@@ -1,13 +1,13 @@
 ---
 title: ak mcp verify
-description: Start discovered MCP commands, test their stdio initialize handshake, and interpret per-server timeout and failure results.
+description: Start discovered stdio MCP commands or reach remote http/sse servers, test their initialize handshake, and interpret per-server timeout and failure results.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
 Use `ak mcp verify` when you intentionally want to execute configured MCP
-server commands and validate their stdio initialization handshake. This is not
-a passive config check.
+server commands, or contact configured remote MCP servers, and validate their
+initialization handshake. This is not a passive config check.
 
 ## Usage
 
@@ -30,13 +30,17 @@ Shared flags are described in [CLI conventions](../cli-conventions).
 
 ## Execution boundary
 
-For each selected Claude-style entry, AgentKit:
+For each selected stdio entry, Claude or Codex, AgentKit:
 
-1. reloads the unredacted command, arguments, and environment from its source;
+1. reloads the unredacted command, arguments, and environment from its source:
+   the `mcpServers` JSON of a Claude source, or the `[mcp_servers.<name>]`
+   table of Codex `config.toml` (including its `env` table and `cwd`);
 2. starts that command with the current process environment plus configured
    server environment values;
-3. sends an MCP `initialize` request using protocol version `2024-11-05`;
-4. accepts a framed response up to 1 MiB with result ID `1`;
+3. sends an MCP `initialize` request using protocol version `2024-11-05` as one
+   newline-delimited JSON-RPC message, the MCP stdio transport framing;
+4. accepts a response line (or a legacy `Content-Length` frame) up to 1 MiB
+   with result ID `1`;
 5. kills the server after success, failure, cancellation, or timeout.
 
 On Unix, termination targets the subprocess group; on Windows, it targets the
@@ -55,12 +59,56 @@ empty value shadows the process environment. Missing required keys make the
 result fail even if the server completes the initialize handshake. Values are
 never returned in output.
 
-## Current Codex limitation
+## Remote http and sse servers
 
-Codex entries are discovered from `config.toml`, but the current verification
-launch loader expects Claude-style JSON. Selecting a Codex-only entry therefore
-fails while parsing its source and does not start that server. Use the server's
-Claude JSON source or its native client until this path supports TOML.
+A remote entry (Claude `type: http` or `type: sse`, or a Codex table with `url`
+and no `command`) is verified over the network instead of launched:
+
+- **http** (streamable HTTP): AgentKit POSTs the same `initialize` request to
+  the configured URL with `Accept: application/json, text/event-stream` and
+  accepts a JSON or an event-stream answer. When the server opens a session,
+  AgentKit ends it with a `DELETE` afterwards.
+- **sse** (the legacy HTTP+SSE transport): AgentKit opens the event stream,
+  waits for the server's `endpoint` event, POSTs `initialize` there, and reads
+  the answer from the stream. An endpoint on another origin is refused.
+
+Credentials come from the same place the runtime reads them:
+
+- Claude `headers`, with `${VAR}` and `${VAR:-default}` expanded in the URL and
+  header values. A referenced variable that is unset and has no default fails
+  the entry and names the variable.
+- Codex `http_headers`, `env_http_headers` (a variable that is unset or empty
+  sends no header, as in Codex) and `bearer_token_env_var`, sent as
+  `Authorization: Bearer`. An unset bearer variable fails the entry and names
+  it. OAuth logins stored by Codex or Claude Code and a Claude `headersHelper`
+  are not used. A header value with a control character (such as a trailing
+  newline in its variable) fails the entry and names the header.
+
+Catalog environment requirements apply to stdio servers only; a remote server
+authenticates with its headers.
+
+Redirects are not followed, so headers are never sent to a URL you did not
+configure; point `url` at the final MCP endpoint. Output names a remote server
+only by its sanitized display URL (path tail and query values masked) and by
+header and variable names; header values, tokens, and the full URL never appear.
+Failures are distinct: `cannot reach <url>: connection refused` (or `host not
+found`, `TLS handshake failed`, `connection failed`), `refused authorization
+(HTTP 401)`, `refused access (HTTP 403)`, `redirected (HTTP 307)`, `answered HTTP 404`, `did not answer as an
+MCP server (content type text/html)`, and `timeout after <duration>`. The
+`--timeout` limit covers the whole remote exchange.
+
+## Claude and Codex entries
+
+Codex entries are verified from `config.toml` the same way Claude entries are
+verified from JSON. A `config.toml` that is not valid TOML fails with a
+`parse Codex config TOML` message naming the line and column. A `cwd` that
+does not exist fails before launch with a message naming `cwd`; a relative
+`cwd` resolves against the directory you run `ak` from.
+
+Verification passes the whole current process environment to the server, which
+is wider than the `env` and `env_vars` Codex forwards. A pass therefore does
+not prove that Codex gives the server every variable it needs. Codex
+`startup_timeout_sec` is not read; raise `--timeout` for slow-starting servers.
 
 If Claude and Codex contain the same name, single-name lookup chooses Claude
 first. Verifying without a name attempts both inventory entries.
@@ -86,7 +134,7 @@ Human mode, including `--json=false`, prints `Usage`.
 | Exit | Meaning |
 | --- | --- |
 | `0` | Every selected server completed initialization and required environment checks. An empty inventory also returns `0`. |
-| `1` | Discovery failed, at least one server failed, timed out, could not start, or returned an invalid/rejected response. |
+| `1` | Discovery failed, at least one server failed, timed out, could not start or be reached, or returned an invalid/rejected response. |
 | `2` | Arguments or flags were invalid. |
 | `5` | A requested server name was not discovered. |
 
