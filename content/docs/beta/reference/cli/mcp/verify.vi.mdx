@@ -15,8 +15,9 @@ thụ động.
 ak mcp verify [name] [flags]
 ```
 
-Không có tên thì các server được verify tuần tự. Có một tên thì chọn entry khớp
-đầu tiên.
+Không có tên thì các server đang bật được verify tuần tự; server mà config tắt
+(Codex `enabled = false`) được liệt kê là bỏ qua và không khởi động. Có một tên
+thì chọn entry khớp đầu tiên và verify nó kể cả khi đang tắt.
 
 ## Tuỳ chọn
 
@@ -30,13 +31,17 @@ Cờ dùng chung nằm trong [quy ước CLI](../cli-conventions).
 
 ## Ranh giới thực thi
 
-Với từng entry kiểu Claude được chọn, AgentKit:
+Với từng entry stdio được chọn, AgentKit:
 
-1. đọc lại command, argument và environment không redaction từ source;
+1. đọc lại command, argument và environment không redaction từ source:
+   `.mcp.json`/`settings.json` của Claude dạng JSON, `config.toml` của Codex
+   dạng TOML (gồm `cwd` và bảng `[mcp_servers.<name>.env]` của server);
 2. khởi động command với process environment hiện tại cộng environment của
    server;
-3. gửi MCP `initialize` bằng protocol version `2024-11-05`;
-4. nhận framed response tối đa 1 MiB với result ID `1`;
+3. gửi một request MCP `initialize` phân tách bằng newline với protocol
+   version `2024-11-05`, đúng như MCP stdio transport quy định;
+4. nhận response phân tách bằng newline (hoặc dạng `Content-Length` framed cũ)
+   tối đa 1 MiB với result ID `1`;
 5. kill server sau success, failure, cancellation hoặc timeout.
 
 Trên Unix, termination nhắm cả subprocess group; trên Windows chỉ nhắm server
@@ -53,12 +58,16 @@ Yêu cầu environment của server trong catalog được kiểm tra theo key n
 trị rỗng trong config che process environment. Thiếu key bắt buộc làm result
 fail dù initialize handshake hoàn tất. Giá trị không xuất hiện trong output.
 
-## Giới hạn Codex hiện tại
+## Codex và server remote
 
-Entry Codex được khám phá từ `config.toml`, nhưng launch loader hiện chỉ hiểu
-JSON kiểu Claude. Chọn entry chỉ có ở Codex vì vậy thất bại khi parse source và
-không khởi động server. Hãy dùng nguồn Claude JSON hoặc native client cho tới
-khi path này hỗ trợ TOML.
+Entry Codex được đọc lại từ `config.toml` bằng TOML parser, nên server Codex
+được khởi động và kiểm tra giống server Claude. Lỗi cú pháp TOML chỉ báo dòng và
+cột. Các bản phát hành trước thay đổi này parse mọi source như JSON và làm entry
+Codex thất bại với `parse source JSON: invalid character 'm'` trước khi khởi
+động.
+
+Entry remote (Claude `type: http`/`sse`, Codex `url`) không được khởi động; mỗi
+entry thất bại với `remote <transport> server: verify checks stdio servers only`.
 
 Nếu Claude và Codex có cùng tên, lookup theo một tên chọn Claude trước. Verify
 không tên sẽ thử cả hai entry inventory.
@@ -69,7 +78,8 @@ Lệnh render toàn bộ report ra stdout trước khi trả status thất bại
 có totals, duration, result message và trạng thái environment theo key.
 
 JSON là một envelope `kind=mcp.verify`. Dưới `data`, dùng `results`, `total`,
-`passed`, `failed` và `timeout`. Mỗi result có server đã redaction, `status`,
+`passed`, `failed`, `timeout` và `skippedDisabled` (tên các server đang tắt mà
+lần chạy không tên đã bỏ qua; luôn là mảng). Mỗi result có server đã redaction, `status`,
 `ok`, `durationMs`, `message` và `envPresence`/`envDocsUrl` nếu có.
 
 Hãy capture stdout ngay cả khi process thoát `1`; chi tiết failure theo server
