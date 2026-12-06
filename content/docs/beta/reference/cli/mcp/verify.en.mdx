@@ -1,13 +1,13 @@
 ---
 title: ak mcp verify
-description: Start discovered MCP commands, test their stdio initialize handshake, and interpret per-server timeout and failure results.
+description: Test the MCP initialize handshake of discovered stdio and remote (http, sse) servers, and interpret per-server timeout and failure results.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
 Use `ak mcp verify` when you intentionally want to execute configured MCP
-server commands and validate their stdio initialization handshake. This is not
-a passive config check.
+server commands, or contact configured remote MCP servers, and validate their
+initialization handshake. This is not a passive config check.
 
 ## Usage
 
@@ -30,13 +30,17 @@ Shared flags are described in [CLI conventions](../cli-conventions).
 
 ## Execution boundary
 
-For each selected Claude-style entry, AgentKit:
+For each selected stdio entry, Claude or Codex, AgentKit:
 
-1. reloads the unredacted command, arguments, and environment from its source;
+1. reloads the unredacted command, arguments, and environment from its source:
+   the `mcpServers` JSON of a Claude source, or the `[mcp_servers.<name>]`
+   table of Codex `config.toml` (including its `env` table and `cwd`);
 2. starts that command with the current process environment plus configured
    server environment values;
-3. sends an MCP `initialize` request using protocol version `2024-11-05`;
-4. accepts a framed response up to 1 MiB with result ID `1`;
+3. sends an MCP `initialize` request using protocol version `2024-11-05` as one
+   newline-delimited JSON-RPC message, the MCP stdio transport framing;
+4. accepts a response line (or a legacy `Content-Length` frame) up to 1 MiB
+   with result ID `1`;
 5. kills the server after success, failure, cancellation, or timeout.
 
 On Unix, termination targets the subprocess group; on Windows, it targets the
@@ -55,12 +59,67 @@ empty value shadows the process environment. Missing required keys make the
 result fail even if the server completes the initialize handshake. Values are
 never returned in output.
 
-## Current Codex limitation
+## Remote http and sse servers
 
-Codex entries are discovered from `config.toml`, but the current verification
-launch loader expects Claude-style JSON. Selecting a Codex-only entry therefore
-fails while parsing its source and does not start that server. Use the server's
-Claude JSON source or its native client until this path supports TOML.
+A Claude entry with `"type": "http"` or `"type": "sse"` (or a `url` and no
+`type`), and a Codex table with `url` and no `command`, are verified over the
+network instead of being started:
+
+1. AgentKit reloads the unredacted `url` and headers from the source. Claude
+   `headers` values and `url` expand `${VAR}` and `${VAR:-default}` from the
+   current environment. Codex `http_headers` are sent as written,
+   `env_http_headers` read each named variable (an unset one is skipped, as
+   Codex does), and `bearer_token_env_var` sends `Authorization: Bearer` with
+   that variable's value.
+2. For `http`, it POSTs one MCP `initialize` (protocol version `2025-06-18`)
+   and accepts a JSON or `text/event-stream` answer, as streamable HTTP allows.
+   If the server opened a session, AgentKit sends `DELETE` to end it.
+3. For `sse`, it opens the event stream, reads the `endpoint` event, POSTs
+   `initialize` there, and reads the answer from the stream.
+
+Redirects are followed only within the configured scheme and host, and an SSE
+endpoint on another origin is refused, so configured headers never reach a
+different host. A header name or value that is not valid HTTP (for example a
+line break after `${VAR}` expansion) fails before any request, naming only the
+header. Catalog required-environment checks apply to stdio servers only.
+Output names only the display-safe URL; header values, tokens and query values
+never appear.
+
+Each failure has its own message:
+
+| Situation | Message starts with or contains |
+| --- | --- |
+| Host cannot be resolved, refuses or resets the connection, has an untrusted or expired TLS certificate, or the HTTP proxy fails | `server unreachable:` |
+| HTTP 401 | `refused authorization (HTTP 401)` |
+| HTTP 403 | `denied access (HTTP 403)` |
+| HTTP 404 | `no MCP endpoint at` |
+| HTTP 405 on a `http` entry (often a legacy SSE server) | `does not accept a streamable HTTP POST` |
+| HTTP 400 (often a `url` that is not the MCP endpoint itself) | `rejected initialize (HTTP 400)` |
+| HTTP 407 from a plain HTTP proxy | `requires authentication (HTTP 407)` |
+| Server answers `initialize` with a JSON-RPC error | `answered initialize with an error` (only the JSON-RPC code is shown) |
+| Server answers `initialize` with neither a result nor an error | `answered initialize without a result` |
+| Answer that is not JSON-RPC or not an MCP content type, such as an HTML page | `is not MCP` |
+| Referenced variable is unset (`${VAR}` without default, `bearer_token_env_var`) | the variable name and `not set` |
+| No answer within `--timeout` | `timeout after` |
+
+<Callout type="info">
+  Verify sends only configured headers. A remote server that requires an OAuth
+  sign-in, which Claude Code or Codex completes interactively, fails with
+  HTTP 401 here even when it works in the client.
+</Callout>
+
+## Claude and Codex entries
+
+Codex entries are verified from `config.toml` the same way Claude entries are
+verified from JSON. A `config.toml` that is not valid TOML fails with a
+`parse Codex config TOML` message naming the line and column. A `cwd` that
+does not exist fails before launch with a message naming `cwd`; a relative
+`cwd` resolves against the directory you run `ak` from.
+
+Verification passes the whole current process environment to the server, which
+is wider than the `env` and `env_vars` Codex forwards. A pass therefore does
+not prove that Codex gives the server every variable it needs. Codex
+`startup_timeout_sec` is not read; raise `--timeout` for slow-starting servers.
 
 If Claude and Codex contain the same name, single-name lookup chooses Claude
 first. Verifying without a name attempts both inventory entries.
@@ -86,7 +145,7 @@ Human mode, including `--json=false`, prints `Usage`.
 | Exit | Meaning |
 | --- | --- |
 | `0` | Every selected server completed initialization and required environment checks. An empty inventory also returns `0`. |
-| `1` | Discovery failed, at least one server failed, timed out, could not start, or returned an invalid/rejected response. |
+| `1` | Discovery failed, at least one server failed, timed out, could not start or be reached, or returned an invalid/rejected response. |
 | `2` | Arguments or flags were invalid. |
 | `5` | A requested server name was not discovered. |
 
