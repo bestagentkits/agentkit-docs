@@ -8,8 +8,9 @@ import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 
 Use `ak-ship` when implementation on a feature branch is complete and you want
 one workflow to prepare it for review. The Skill synchronizes the target branch,
-runs test and review gates, updates applicable release artifacts, commits and
-pushes the branch, then creates or updates an evidence-rich GitHub pull request.
+runs test and review gates, outlines the change and rates its merge risk,
+updates applicable release artifacts, commits and pushes the branch, then
+creates or updates an evidence-rich GitHub pull request.
 With `--merge`, it hands that PR to `ak-review-pr` for review, fixes, replies,
 merge, and CI convergence. Without `--merge`, it does not merge the PR. It never
 deploys the application.
@@ -69,13 +70,14 @@ Before you start:
 | `--advice` | Runs the ship-to-PR path under advisory-only `kongming` supervision | Counsel does not replace tests, review, or security gates |
 | `--merge` | After PR creation, runs `ak-review-pr <PR> --fix --reply --merge` | Requires an approved review, merge, and green post-merge CI before completion; in a batch-landing repository the merge is delegated to the landing owner |
 | `--skip-tests` | Omits the test gate | Use only when equivalent evidence already exists and record that evidence in the PR |
-| `--skip-review` | Omits pre-landing review | Leaves review risk explicit; it does not imply approval |
+| `--skip-review` | Omits pre-landing review | Leaves review risk explicit; it does not imply approval. Merge risk still runs |
+| `--skip-risk` | Omits the merge-risk scorer and its mitigation | The Change outline is still drawn; the PR body records `Not assessed: --skip-risk` |
 | `--skip-journal` | Omits the background technical journal and the entire social step | No social draft, dry-run rendering, or publication occurs; code and PR evidence gates are unchanged |
 | `--skip-docs` | Omits the docs-update task | Confirm the change has no required documentation impact |
 | `--social` | After the PR reaches its required green gate, composes a build-in-public journal draft for configured social channels | Opt-in only; without `--yes-post`, it renders posts without making an API call |
 | `--yes-post` | Allows `--social` to publish instead of rendering only | Has no publishing effect without `--social` |
 | `--yes-post-private` | Adds the second explicit opt-in required to publish about a private repository | Requires both `--social` and `--yes-post`; CI must still be green |
-| `--dry-run` | Reads pre-flight state, prints the proposed pipeline, then stops | Does not delegate to `kongming` or `ak-review-pr`, mutate state, publish social content, or simulate the stable stage of `--both` |
+| `--dry-run` | Reads pre-flight state, prints the proposed pipeline, then stops | Does not delegate to `kongming`, the merge-risk scorer, or `ak-review-pr`, mutate state, publish social content, or simulate the stable stage of `--both` |
 
 Automatic technical-journal behavior resolves in this order: `--skip-journal`,
 project `journal.auto`, user `journal.auto`, then the default `true`. A
@@ -127,31 +129,135 @@ and whether creating a new issue is acceptable.
 4. **Tests and review run.** The detected test runner executes unless skipped,
    followed by a two-pass critical and informational review unless skipped.
    Test failures block shipping. Critical findings require a fix, explicit risk
-   acceptance, or false-positive decision. With `--advice`, a second `kongming`
-   checkpoint evaluates this evidence before any release or GitHub writes.
-5. **Release artifacts are updated.** A detected version source receives a
+   acceptance, or false-positive decision.
+5. **The change is outlined and its merge risk is rated.** Before any version
+   bump, commit, or push, the Skill draws a Change outline of the diff that will
+   ship. A fresh, read-only `code-reviewer` subagent that has not seen the
+   conversation then rates the merge risk `low`, `medium`, or `high`. The Skill
+   lowers the risks it can inside the PR's scope and rescores at most once. A
+   `high` rating is reported, never blocking. With `--advice`, a second
+   `kongming` checkpoint evaluates the test, review, and risk evidence before any
+   release or GitHub writes.
+6. **Release artifacts are updated.** A detected version source receives a
    patch bump by default; significant changes require a minor-or-patch decision.
    Existing changelogs receive a generated entry.
-6. **Journal, docs, and plan state are handled.** Journal and official docs
+7. **Journal, docs, and plan state are handled.** Journal and official docs
    tasks run in the background unless skipped. A resolved plan is checked and
    marked completed only when evidence supports it; its index stays active until
    merge.
-7. **Everything intended is committed and pushed.** `git add -A` stages all
+8. **Everything intended is committed and pushed.** `git add -A` stages all
    current changes, scans the staged diff for secrets, creates a conventional
    commit, and performs a regular push without force.
-8. **The PR is created or updated.** The body records end-to-end work,
-   delegation, decisions, plan deviations, evidence, checklist, human actions,
-   linked issues, and ship mode in the configured writing language. The title
+9. **The PR is created or updated.** The body records end-to-end work, the
+   change outline, delegation, decisions, plan deviations, evidence, merge risk,
+   checklist, human actions, linked issues, and ship mode in the configured
+   writing language. The title
    remains an English conventional commit.
-9. **Plan linkage is recorded.** When a plan was finalized, its index records
-   the PR number so the later merge workflow can close it safely.
-10. **Optional review and merge converges.** With `--merge`, `ak-review-pr` owns
+10. **Plan linkage is recorded.** When a plan was finalized, its index records
+    the PR number so the later merge workflow can close it safely.
+11. **Optional review and merge converges.** With `--merge`, `ak-review-pr` owns
     PR review, fixes, replies, merge readiness, merge, and post-merge CI. The
     ship stops unless it reports approval, a completed merge, and green CI.
-11. **Dual-target shipping advances carefully.** With `--both`, the beta stage
+12. **Dual-target shipping advances carefully.** With `--both`, the beta stage
     runs first. The stable stage starts only after a beta PR exists and, with
     `--merge`, its merge CI is green. A promotion-based repository can instead
     report the stable stage as pending the beta merge.
+
+## Read the change outline and merge risk
+
+Before anything is committed, `ak-ship` gives whoever merges the PR two things:
+a picture of the change's shape, and a merge-risk rating judged on five
+criteria. Both land in the PR body under `## Change outline` and
+`## Merge risk`.
+
+### Change outline
+
+The outline is the smallest picture that carries the main point of the change,
+so a reviewer can follow it without opening every changed file. It uses real
+names from the diff, marks what is new (`+`), changed (`~`), or removed (`-`),
+and stays under about 25 lines. Usually one picture is enough, two at most:
+
+- **UI change:** the component tree, with the state or hooks each component owns.
+- **Backend change:** the call tree from the entry point (request handler, CLI
+  command, job, or hook) down to each side effect.
+- **Refactor or move:** a shallow file tree showing what moved, split, or merged.
+- **Edit to an existing shape:** that shape as a `diff` block.
+- **Mermaid:** only when a tree cannot carry it, such as a sequence across
+  several actors or a state machine.
+- **Trivial change** (one file, no behavior change): `None: <reason>`.
+
+The scorer checks the outline against the diff, and the Skill corrects the
+outline when they disagree.
+
+### Merge-risk criteria and rating
+
+The scorer judges each criterion from the diff and its evidence, not from the
+PR description. Each criterion gets one verdict: `clear` (nothing for a reviewer
+to chase), `watch` (worth a look, not a known defect), or `risk` (a concrete way
+the PR can hurt after merge). Every `watch` or `risk` names at least one
+`path:line`.
+
+| Criterion | Question | What raises it |
+| --- | --- | --- |
+| Alignment | Does the code do what the PR says, and only that? | An unstated assumption is `watch`; a drive-by edit or behavior that contradicts the issue or plan is `risk`. |
+| Impact | What breaks, and for whom, if this is wrong? | Sized by what the code touches, not by line count. Sensitive paths stay at `watch` or above however small the diff, and reach `risk` when their behavior changes. |
+| Verification | What proves it works? | Indirect coverage or a missing UI screenshot is `watch`; changed behavior with no test or recorded manual evidence, or skipped tests, is `risk`. |
+| Rollback cost | Can it be undone, and how? | A revert that needs an extra step is `watch`; a one-way door, such as rewritten data or a published artifact, with no recovery path in the diff is `risk`. Incident steps are always written. |
+| Error detection | If it fails in use, who notices, and when? | Failure visible only in logs is `watch`; a path that can fail silently is `risk`. |
+
+Sensitive paths for Impact include authentication and permissions; payments
+and entitlements; personal data, secrets, and cryptography; schema or data
+migrations; dependency or lockfile bumps; infrastructure, CI, deploy, and
+release configuration; install or update paths that write user-owned files; and
+public API, CLI, or file-format contracts.
+
+The rating follows from the verdicts:
+
+- `high`: Impact is `risk` and either Verification or Rollback cost is not
+  `clear`, or any two criteria are `risk`.
+- `low`: Impact and Verification are both `clear`, and no criterion is `risk`.
+- `medium`: everything else.
+
+The card and the PR body never print numbers, weights, or scores; the verdicts
+and their evidence are the explanation. Each gap links to the pushed commit. In
+a PR body written in another language, the headings are localized, but
+`Rating:`, `low`, `medium`, `high`, the five criterion names, `clear`, `watch`,
+`risk`, `gaps:`, `incident:`, and `Not assessed:` stay in English.
+
+### What mitigation may change
+
+Before the rating is final, the Skill may lower risk, but only in hunks this
+task wrote:
+
+- It moves a drive-by edit to its own local branch,
+  `<branch>-driveby-<topic>`, instead of deleting it, and names that branch
+  under human actions. It pushes the branch only when you ask.
+- It adds tests for an uncovered changed path, then reruns the affected tests.
+- It surfaces a silent failure with the smallest signal the code already uses,
+  such as an error return, a warning, a log line, or a metric.
+- It proposes a split when the PR is too large to review, and splits it only
+  when the request or plan already allowed that.
+
+To improve a rating, it never changes the PR's main function, removes a
+feature, weakens or skips a test, touches files outside the task, or rewrites
+published history. A gap that needs any of these stays in the PR body.
+
+### When the step runs
+
+| Condition | Behavior |
+| --- | --- |
+| Default | Draws the outline, scores, mitigates, and rescores at most once. The rescore also gets a critical review of the mitigation code. |
+| `--skip-risk` | Draws the outline only; Merge risk reads `Not assessed: --skip-risk`. |
+| `--skip-review` | Still runs; that flag skips only the pre-landing review. |
+| `--skip-tests` | Still runs; a mitigation that edits code reruns the tests it affects. |
+| `--dry-run` | Reports that the step would run, without spawning the scorer or editing anything. |
+| `--both`, stable stage | Scores against the stable target with no mitigation, and reuses the beta card when the diff is unchanged. |
+| The scorer cannot be spawned | Warns once and records `Not assessed: <reason>`; the main session never scores in its place. |
+
+A `high` rating or a proposed split also appears under human actions. The
+rating informs the merge decision; it does not make it. With `--merge`,
+`ak-review-pr` reads the Merge risk section from the PR body and still applies
+its own merge-readiness gates.
 
 ## Land through a batch-landing owner
 
@@ -185,6 +291,8 @@ The pipeline can create or modify all of the following:
 - Local merge state, conflict resolutions, source fixes, version files,
   changelog, journal, docs, and plan files.
 - One or more local commits, including review fixes and the final ship commit.
+- A local side branch for each drive-by edit that merge-risk mitigation moves
+  out of the PR; it is pushed only when you ask.
 - The remote feature branch through a normal push.
 - A GitHub issue when no related issue is found.
 - One or, with `--both`, two pull requests, or the title and body of existing
@@ -216,6 +324,8 @@ A complete result should include:
 - Linked or created issue numbers.
 - Target-merge result, test command and counts, and review findings or explicit
   skip evidence.
+- The merge-risk rating and whether it was rescored, or `skipped (--skip-risk)`
+  or `not assessed` with a reason.
 - Version change, changelog, journal, docs, and plan results when applicable.
 - Final commit SHA, pushed remote branch, and each validated PR URL.
 - Advice checkpoint status when `--advice` was requested, plus review verdict,
@@ -239,6 +349,7 @@ task, commit, push, issue, and PR pipeline against a live repository.
 | No test runner is detected | Provide the project command or explicitly skip with prior evidence; do not claim tests passed. |
 | Target merge conflicts | Resolve the shown conflicts with repository context, rerun the relevant checks, then continue. |
 | A critical review finding appears | Fix it and rerun tests, explicitly accept the concrete risk, or document why it is a false positive. |
+| Merge risk is `high` | Read the gaps and incident steps in the PR body and the human actions listed with them. The rating informs the merge; it does not block it. |
 | A secret is detected in the staged diff | Remove it, rotate if exposed, update ignore rules, and rescan before committing. |
 | Push is rejected | Inspect remote history, use a non-destructive rebase when appropriate, and retry once without force. |
 | `gh` is missing or unauthenticated | The branch may already be pushed; install or authenticate `gh`, then create or update the PR with the required body contract. |
