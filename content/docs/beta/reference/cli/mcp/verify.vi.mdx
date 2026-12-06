@@ -30,13 +30,19 @@ Cờ dùng chung nằm trong [quy ước CLI](../cli-conventions).
 
 ## Ranh giới thực thi
 
-Với từng entry kiểu Claude được chọn, AgentKit:
+Với từng entry được chọn, dù từ Claude hay Codex, AgentKit:
 
-1. đọc lại command, argument và environment không redaction từ source;
-2. khởi động command với process environment hiện tại cộng environment của
-   server;
-3. gửi MCP `initialize` bằng protocol version `2024-11-05`;
-4. nhận framed response tối đa 1 MiB với result ID `1`;
+1. đọc lại command, argument và environment không redaction từ source: JSON
+   `mcpServers` của nguồn Claude, hoặc bảng `[mcp_servers.<name>]` trong
+   `config.toml` của Codex (gồm bảng `env`, `env_vars` và `cwd`);
+2. khởi động command với environment mà harness của nó cung cấp: entry Claude
+   nhận process environment hiện tại cộng các giá trị `env` đã cấu hình; entry
+   Codex nhận environment do Codex dựng (xem bên dưới);
+3. gửi MCP `initialize` bằng protocol version `2024-11-05` dưới dạng một JSON-RPC
+   message trên một dòng (newline-delimited), đúng framing của MCP stdio
+   transport;
+4. nhận một dòng response (hoặc frame `Content-Length` kiểu cũ) tối đa 1 MiB với
+   result ID `1`;
 5. kill server sau success, failure, cancellation hoặc timeout.
 
 Trên Unix, termination nhắm cả subprocess group; trên Windows chỉ nhắm server
@@ -50,15 +56,42 @@ process. Server stderr được drain rồi bỏ. Verification không gọi MCP 
 </Callout>
 
 Yêu cầu environment của server trong catalog được kiểm tra theo key name. Giá
-trị rỗng trong config che process environment. Thiếu key bắt buộc làm result
+trị rỗng trong config che process environment. Với entry Codex, một key chỉ được
+tính là có từ process environment khi Codex thật sự chuyển tiếp nó; key có trong
+shell nhưng không được chuyển tiếp được báo là `process-not-forwarded`, và thông
+báo hướng dẫn thêm key đó vào `env_vars`. Thiếu key bắt buộc làm result
 fail dù initialize handshake hoàn tất. Giá trị không xuất hiện trong output.
 
-## Giới hạn Codex hiện tại
+## Entry Claude và Codex
 
-Entry Codex được khám phá từ `config.toml`, nhưng launch loader hiện chỉ hiểu
-JSON kiểu Claude. Chọn entry chỉ có ở Codex vì vậy thất bại khi parse source và
-không khởi động server. Hãy dùng nguồn Claude JSON hoặc native client cho tới
-khi path này hỗ trợ TOML.
+Entry Codex được verify từ `config.toml` giống như entry Claude được verify từ
+JSON. Nếu `config.toml` không phải TOML hợp lệ, kết quả thất bại với thông báo
+`parse Codex config TOML` kèm dòng và cột. Nếu `cwd` không tồn tại, kết quả
+thất bại trước khi khởi động với thông báo nêu rõ `cwd`; `cwd` tương đối được
+tính từ thư mục bạn chạy `ak`.
+
+Entry Codex được khởi động với environment mà Codex cấp cho một local stdio
+server, không phải toàn bộ environment của shell:
+
+- một tập mặc định nhỏ lấy từ environment hiện tại: `HOME`, `LOGNAME`, `PATH`,
+  `SHELL`, `USER`, `__CF_USER_TEXT_ENCODING`, `LANG`, `LC_ALL`, `TERM`,
+  `TMPDIR` và `TZ` trên macOS và Linux; trên Windows là tập biến hệ thống cốt lõi
+  như `PATH`, `PATHEXT`, `SYSTEMROOT`, `USERPROFILE`, `APPDATA`, `TEMP` và `TMP`;
+- mọi tên trong `env_vars` đang được đặt trong environment hiện tại;
+- các biến CA bundle tùy chỉnh như `SSL_CERT_FILE` hoặc `NODE_EXTRA_CA_CERTS`,
+  được chuyển thành đường dẫn tuyệt đối;
+- bảng `env`, ghi đè tất cả các mục trên.
+
+Credential khởi chạy riêng của Codex (ví dụ `OPENAI_IDENTITY_TOKEN_FILE`) không
+bao giờ được truyền, kể cả khi có trong danh sách. Vì vậy server cần một biến chỉ
+được export trong shell, như `GITHUB_TOKEN`, sẽ verify thất bại cho đến khi bạn
+thêm biến đó vào `env_vars`, giống như khi chạy trong Codex. Entry `env_vars` có
+`source = "remote"` làm verify thất bại, vì Codex chỉ chấp nhận nó cho remote MCP
+stdio; `source` khác `local` hoặc `remote` cũng thất bại, vì Codex từ chối nạp
+server đó. Khi `env` đặt `PATH`, `command` không có đường dẫn chỉ được tìm trên
+`PATH` đó, giống Codex, và trên macOS và Linux thất bại nếu không có ở đó; trên
+Windows, cách tìm thông thường của hệ thống vẫn áp dụng sau `PATH` đó. Lệnh không đọc `startup_timeout_sec` của Codex; hãy tăng `--timeout` cho
+server khởi động chậm.
 
 Nếu Claude và Codex có cùng tên, lookup theo một tên chọn Claude trước. Verify
 không tên sẽ thử cả hai entry inventory.
