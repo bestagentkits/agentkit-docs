@@ -16,10 +16,10 @@ export const RELEASE_SHAPE_BASELINE = Object.freeze({
   // shape guard still requires Beta to contain every Stable route; the Kit
   // catalog guard separately enforces each channel's exact inventory snapshot.
   // The v3.3.0 promotion whole-copied the docs/v3.3.0-beta.30 Beta snapshot
-  // into Stable, so both channels carry the same route set until Beta authors
-  // routes ahead of the next promotion.
-  sourceRoutesPerLocaleChannel: { stable: 609, beta: 609 },
-  routesPerLocaleChannel: { stable: 608, beta: 608 },
+  // into Stable. Beta adds guides/destructive-command-guard ahead of the next
+  // promotion.
+  sourceRoutesPerLocaleChannel: { stable: 609, beta: 610 },
+  routesPerLocaleChannel: { stable: 608, beta: 609 },
   reviewedSourceOnlyRoutes: [
     {
       route: 'changelog',
