@@ -1,0 +1,297 @@
+---
+title: Assessing skill security
+description: Audit third-party skills before you install or run them, choose a policy mode, trust exact content, and understand where the security guard applies today.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+AgentKit's skill security engine assesses a skill package without running it.
+It reads every file, reports findings with file and line, and maps the result
+to an action under your policy mode. The same engine backs
+[`ak skills audit`](../reference/cli/skills/audit), the
+[`ak skills security`](../reference/cli/skills/security/index) commands, the
+SkillX install and sync guard, the `ak skills exec` guard, the `ak-skills` MCP
+server, and the **Skill security** panel of the Desktop app.
+
+An assessment only reports. It never grants a capability, trust, or exec
+permission, and a model answer never overrides a static finding.
+
+## Audit a skill
+
+Audit a skill directory before you copy it into a skills root or install it:
+
+```bash
+ak skills audit ./my-skill
+```
+
+Audit installed Skills across managed user and project runtime roots, AgentKit plugin roots for Claude Code and Antigravity, and personal Kits:
+
+```bash
+ak skills audit --all
+```
+
+Discovery skips linked roots and caps the scan at 2,000 Skills. Pass an explicit
+path to audit a Skill outside the discovered roots. Each result shows:
+
+- **risk**: the overall risk, with the static risk and the semantic status
+  beside it.
+- **action**: what the selected mode does with that risk.
+- **tier**: the trust tier (see [Trust tiers](#trust-tiers)).
+- **digest**: a SHA-256 of the scanned files. Any file change changes it.
+- **coverage**: how many files were scanned. Content past a size or depth
+  bound is listed as unscanned with a reason, never skipped silently.
+- **findings**: each static finding with its severity, file, and line.
+
+The audit never executes, loads, or fetches anything. Symbolic links and
+Windows junctions are reported as findings and never followed.
+
+**What the static scan looks for**
+
+Script files go through the same rules as the exec broker's script audit, for
+example a download piped into a shell. Instruction-like text (`.md`, `.txt`,
+`.json`, `.yaml`, `.toml`) is checked for invisible or bidirectional control
+characters, phrases that try to override the agent's instructions, downloads
+piped into an interpreter, and long encoded blobs.
+
+Static severities are not calibrated yet. Rules that flag an inherent
+capability, such as spawning a process, report `HIGH` and can over-report
+legitimate tooling. Read the findings before you act on the risk alone.
+
+**Why a clean skill shows UNKNOWN**
+
+Static analysis alone never reports `LOW`. Without a complete semantic
+assessment, a skill without proven `HIGH` or `CRITICAL` findings reports
+`UNKNOWN`. Incomplete coverage also raises the static risk to `UNKNOWN`.
+
+To get a `LOW` result, either let the semantic assessment run (next section)
+or trust the exact content you reviewed (see [Trust content you
+reviewed](#trust-content-you-reviewed)).
+
+## Add the semantic assessment
+
+The semantic assessment asks your [semantic decisions](./semantic-decision-experiments)
+provider, such as Jev or Clef, for one risk level and five yes-or-no
+categories: prompt injection, credential theft, data exfiltration, destructive
+action, and persistence or escalation. It treats the package as untrusted data
+and asks about intent, not inherent capability.
+
+It runs only when semantic decisions are enabled with a provider and a key,
+and you consent to the `skill-security` consumer, both at user scope:
+
+```bash
+ak config prefs set semantic_decision.enabled true --scope user
+ak config prefs set semantic_decision.consumers.skill-security true --scope user
+```
+
+Project configuration can restrict this consumer but never grant it. See
+[Using Jev and Clef with AgentKit](./jev-clef) to set up the provider.
+
+<Callout type="warning" title="The semantic assessment sends excerpts to your provider">
+  With consent, each audit sends the static finding summaries and the head of
+  each instruction or script file, at most 2 KiB per file and 10 KiB in total,
+  to the provider. Secrets, email addresses, and paths are redacted before the
+  call. Use `--no-semantic` to keep one run local.
+</Callout>
+
+The model can raise the risk but never lower a static finding. The result
+stays `UNKNOWN` unless the semantic answer is complete and the excerpts covered
+the whole package: a missing grant, key, or provider, a timeout, an invalid
+answer, or truncated excerpts all keep it `UNKNOWN`.
+
+**Cached answers**
+
+A complete answer is cached under `<AGENTKIT_HOME>/cache/skill-security/` for
+30 days, at most 512 entries, so an unchanged package is not sent again. The
+key is the content digest, the scanner revision, the profile version, and the
+provider, model, and endpoint; any change misses the cache. Failures and
+refusals are never cached. `--refresh` asks again and replaces the entry.
+
+The cache holds advice only. The mode, trust, attestations, and static findings
+are evaluated again on every run, so a policy change or a revocation applies at
+once.
+
+## Choose a policy mode
+
+The mode decides what each risk level does:
+
+| Risk | `advisory` | `guarded` | `strict` |
+| --- | --- | --- | --- |
+| `LOW` | allow | allow | allow |
+| `MEDIUM` | warn | confirm | confirm |
+| `HIGH` | warn | block | block |
+| `CRITICAL` | warn | block | block |
+| `UNKNOWN` | warn | hold | hold |
+
+A hard integrity finding, such as a revoked SkillX release, maps to block in
+every mode, including `advisory`. The install and exec guard refuses it only
+under `AGENTKIT_SKILL_SECURITY_GUARD=enforce`; in the default `shadow` guard
+mode it warns (see [The install and runtime guard](#the-install-and-runtime-guard)).
+
+The default mode is `advisory`. Show or change the stored mode with
+[`ak skills security policy`](../reference/cli/skills/security/policy):
+
+```bash
+ak skills security policy guarded
+```
+
+The policy is user-scope only, stored at
+`<AGENTKIT_HOME>/skill-security/policy.json`; no project file can change it.
+Every change is appended to `audit.jsonl` beside it with the actor, the time,
+and the prior value.
+
+- Raising the mode applies at once.
+- Lowering it needs you at an interactive terminal. `--yes` never skips the
+  confirmation, and `--json`, pipes, and agents are refused with exit `7` and
+  the command to run yourself.
+- An unreadable or invalid policy fails closed: `strict` applies and no trust
+  entry is honored.
+
+To try another mode without saving it, preview it for one audit:
+
+```bash
+ak skills audit ./my-skill --mode strict
+```
+
+`ak skills audit` exits `6` when any result needs confirmation, a hold, or a
+block under the selected mode, so you can gate a script or CI job on it.
+`--yes` never changes the outcome.
+
+## Trust tiers
+
+Every result reports a tier. `ak skills audit`, the MCP tools, and the Desktop
+panel report `T2` or `T3`; `T1` and `T4` come from SkillX attestations, which
+only the install, sync, and exec guard applies.
+
+| Tier | Meaning |
+| --- | --- |
+| `T1-skillx-trusted` | A SkillX release with a valid, signed, version-specific security attestation whose verdict is `trusted`, and a published status. Auto-trusted without a local model call. |
+| `T2-user-trusted` | Content whose exact digest you trusted with `ak skills security trust add`. |
+| `T3-unverified` | Everything else: third-party or open-source skills, personal or modified skills, and SkillX releases without an attestation or with an `untrusted` or pending one. |
+| `T4-revoked` | A SkillX release whose attestation is revoked. It adds a hard `CRITICAL` finding, so every policy mode maps it to block; the guard refuses it under `enforce`. |
+
+Neither `T1` nor `T2` lowers a risk already decided, a static finding, or a
+hard finding. Each stands in only for a missing or incomplete semantic
+assessment, applies only with complete coverage, and is ignored in `strict`
+mode. Neither grants a capability. AgentKit official content (`T0`) is not
+produced yet.
+
+**SkillX attestations**
+
+AgentKit verifies the SkillX `skillx.security-attestation/v1` document of a
+release against its verified manifest: the signature with a trusted, unrevoked
+key, the release and manifest digests, the issue and expiry times, and
+anti-rollback against the last accepted attestation. A revocation sticks.
+Auto-trust also needs a verified, unexpired `published` status of the same
+release.
+
+A release with no attestation is `T3-unverified`, not an error. Until SkillX
+turns on its attestation endpoint and reputation thresholds, every release
+stays `T3-unverified`.
+
+### Trust content you reviewed
+
+After you review a skill yourself, trust its exact current digest:
+
+```bash
+ak skills security trust add ./my-skill --reason "reviewed the scripts" --expires 720h
+```
+
+The command assesses the skill, shows the digest, static risk, and number of
+findings, and asks you to confirm at an interactive terminal. `--yes` never
+skips the confirmation, and `--json`, pipes, and agents cannot add trust. A skill with a hard finding cannot be trusted. User trust
+only stands in for the semantic assessment when the static risk is `LOW` or
+`MEDIUM` with complete coverage. Any file change drops it.
+
+List and revoke trust with
+[`ak skills security trust`](../reference/cli/skills/security/trust):
+
+```bash
+ak skills security trust list
+ak skills security trust revoke sha256:<digest>
+```
+
+## The install and runtime guard
+
+The guard assesses verified content in memory, with the same rules and digest
+as the audit, right before it is activated or run. It never calls a provider,
+so the semantic assessment does not run there and incomplete coverage stays
+`UNKNOWN`. User trust and SkillX attestations apply.
+
+| Enforcement point | Guarded |
+| --- | --- |
+| SkillX `ak skills install` and `ak skills sync`, including updates to a newer release, before staged content is activated | Yes |
+| `ak skills exec` and MCP `skills_execute`, before the broker spawns | Yes |
+| Native kit install and refresh | No |
+| Agent runtime skill loading (Claude Code, Codex, and others) | No |
+
+Use `ak skills audit` for skills the guard does not cover, such as kit skills
+and skills you copy into a skills root yourself.
+
+`AGENTKIT_SKILL_SECURITY_GUARD` selects the guard mode:
+
+- `shadow`, the default and the fallback for any unknown value, warns for every
+  result that is not allow and never refuses. CLI warnings go to stderr; under
+  `--json` and over MCP they are carried in the result.
+- `enforce` refuses a result the stored mode would confirm, hold, or block,
+  with exit `7`, and nothing is activated or spawned. A hard finding blocks in
+  every mode. The error names the remedy: trust the exact digest, or set
+  `shadow`.
+- `off` skips the guard.
+
+The guard never waits for a person. Approval is set beforehand through the
+policy mode, trusted digests, and SkillX auto-trust. Every decision other than
+allow is appended to `<AGENTKIT_HOME>/skill-security/guard.jsonl`, which keeps
+the newest 500 events, and `ak skills security status` summarizes the last 24
+hours.
+
+### Per-release deny
+
+SkillX install and sync judge every release before writing anything, then
+apply the releases the guard allows. A refused release keeps its previous
+version, lock entry, and receipts untouched. The run lists it under
+`skipped[]` (identity, version, release digest, reason) in plain output,
+`--json`, and over MCP, and exits `7`.
+
+Pass `--all-or-nothing` to `ak skills install` or `ak skills sync` to apply
+nothing when any release is refused. Remove, migrate, and personal-kit
+transitions always refuse the whole batch.
+
+If the guard cannot read the verified release or its attestation record,
+`enforce` refuses with exit `7` and `shadow` warns.
+
+**Current rollout**
+
+Today's defaults are deliberately permissive while the static rules are
+calibrated:
+
+- The policy mode defaults to `advisory`, so the audit warns and does not
+  block. Nothing makes `guarded` the default yet.
+- The guard defaults to `shadow`, so installs, syncs, and exec runs warn and
+  are never refused unless you set `AGENTKIT_SKILL_SECURITY_GUARD=enforce`.
+- Native kit installs and agent runtime skill loading are not guarded.
+- The semantic assessment is off until you consent at user scope.
+
+Check your current posture at any time:
+
+```bash
+ak skills security status
+```
+
+**Read-only surfaces**
+
+`ak skills mcp serve` offers the read-only `skills_security_status` and
+`skills_security_audit` tools. In the Desktop app, open **Security** and find
+the **Skill security** panel. Both use the CLI's engine and envelopes, audit
+the installed Skills under the stored mode across the same managed roots, run the static
+scan only, and change no policy or trust. The Desktop app audits the user
+skills plus the project skills of every registered project that still exists.
+
+Policy and trust changes stay in the terminal, behind the interactive
+confirmation.
+
+**Related**
+
+- [`ak skills audit`](../reference/cli/skills/audit)
+- [`ak skills security`](../reference/cli/skills/security/index)
+- [Running semantic decision experiments](./semantic-decision-experiments)
+- [`ak skills exec`](../reference/cli/skills/exec)

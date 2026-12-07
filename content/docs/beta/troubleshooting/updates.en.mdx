@@ -104,10 +104,11 @@ before mutation while the Codex row says `updated`, Codex was updated; do not
 describe the whole update as failed.
 
 Do not treat generic terminal guidance about disk space or backup permissions as
-the root cause. The CLI still uses that classification for any raw error that
-contains `snapshot` and that it does not recognize more specifically; versions
-before 3.2.0-beta.7 also applied it to recovery hints that only mention a
-snapshot. A printed snapshot ID proves that at least one earlier
+the root cause. Earlier versions printed that guidance for any raw error that
+contains `snapshot` and that they did not recognize more specifically. Since v3.3.0, a failed row also records a redacted OS
+error class, and the terminal suggests freeing disk space only for a real
+disk-full error. A snapshot failure without an OS error code instead says to run
+`ak update -V`, then `ak doctor`, and to report it with the support bundle. A printed snapshot ID proves that at least one earlier
 capture succeeded. It does not prove a partial write, and a later capture can
 still fail because of disk space, ACL or security software, a locked or
 unreadable Claude path, a foreign-home refusal, or another snapshot-path error.
@@ -124,12 +125,20 @@ $report = Get-ChildItem "$env:USERPROFILE\.agentkit\support\update-report-*.md" 
 
 $report.FullName
 Select-String -Path $report.FullName `
-  -Pattern '^### engineer \[claude-code\]$','^- Detail:','^- Snapshot:'
+  -Pattern '^### engineer \[claude-code\]$','^- Detail:','^- Snapshot:','^- Error class:'
 ```
 
-Share only the relevant `- Detail:` and `- Snapshot:` lines. Redact usernames,
-email addresses, project paths, tokens, and unrelated diagnostics. Without the
-raw `- Detail:`, keep the cause unresolved.
+The `- Error class:` line, for example
+`- Error class: sharing_violation (op: open, code: ERROR_SHARING_VIOLATION)`,
+names the OS cause without a path, so it is safe to share as is. The same values
+appear as `error_class`, `error_op`, and `error_code` on the failed row of
+`ak update --json`. Codes are Win32 names on Windows (an unlisted code appears as
+`WIN32_<n>`) and errno names such as `ENOSPC` elsewhere.
+
+Share only the relevant `- Detail:`, `- Snapshot:`, and `- Error class:` lines.
+Redact usernames, email addresses, project paths, tokens, and unrelated
+diagnostics in `- Detail:`. Without the raw `- Detail:` or an error class, keep
+the cause unresolved.
 
 If more evidence is needed, these checks are read-only:
 
@@ -144,6 +153,32 @@ Get-PSDrive -Name C
 
 Keep `.agentkit`, `.claude`, and the snapshot. Do not bypass the safety boundary
 with `--no-backup`.
+
+When the report has an `- Error class:` line, fix the cause it names:
+
+- `sharing_violation`: close Claude Code, Codex, editors, and other agent
+  sessions that use the runtime home, let any running antivirus scan finish,
+  then retry. `ak update -V` names the locked file.
+- `access_denied`: run `ak update -V` to see the path, make sure your account
+  owns it and it is not read-only or open in another program.
+- `path_too_long`: move or shorten the deeply nested file or folder that
+  `ak update -V` names.
+- `disk_full`: free disk space on that drive. `ak doctor` shows the free space,
+  and `ak backups prune` removes old snapshots.
+- `read_only_filesystem`: make the drive that `ak update -V` names writable.
+- `invalid_name`: a file or folder name is too long or uses characters the
+  operating system does not allow. Rename or move the one `ak update -V` names.
+- `not_found`: a file or folder the snapshot needed was missing, either removed
+  during capture or on a backup store drive that is not available. Run
+  `ak update -V` to see the path, close apps that are changing the runtime home,
+  such as Claude Code, Codex, or sync tools, and check the backup store location
+  with `ak doctor`.
+- `reparse_point`: the file is a cloud placeholder. Make its sync app, for
+  example OneDrive, keep it on this device, or move it out of the runtime home.
+- `os_error`: run `ak update -V`, then `ak doctor`, and report it with the
+  support bundle if the cause stays unclear.
+
+For other failures, use the detail text:
 
 - For a locked or unreadable path, close Claude Code and the process holding that
   path, correct readability or permissions for that exact path, then retry.
@@ -405,6 +440,29 @@ ak update --global --target claude-code --force --yes
 ```
 
 Afterwards, `ak doctor --json` should report `hook_registration` as ok.
+
+## A linked Claude Code skills directory stops an update
+
+AgentKit does not write through a linked Claude Code directory. If
+`~/.claude/skills` (or `agents`, `commands`, `hooks`, `rules`, `output-styles`,
+`scripts`, a kit skill directory inside one of them, or the same path under a
+project `.claude/`) is a symlink, or on Windows a directory junction, a native
+Claude Code `ak update`, `ak kit init` or `ak kit refresh` refuses it. A common
+cause is a dotfiles setup that links `~/.claude/skills` to a shared
+`~/.agents/skills`.
+
+Since v3.3.0, the CLI stops before taking a recovery snapshot or writing
+through the link. Follow the recovery command printed in the error. It checks
+the target, replaces the link with a real directory containing a copy, and
+reruns the original operation. On macOS and Linux, a global update can print:
+
+```bash
+test -d ~/.agents/skills && rm ~/.claude/skills && mkdir ~/.claude/skills && cp -R ~/.agents/skills/. ~/.claude/skills/ && ak update -y -g
+```
+
+On Windows, follow the PowerShell form in the error. For a dangling link,
+the error gives a separate command to replace the link with an empty directory
+and rerun. If the target should contain your Skills, restore access to it first.
 
 ## Check the result
 
