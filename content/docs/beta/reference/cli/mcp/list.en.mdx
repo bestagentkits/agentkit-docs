@@ -35,15 +35,122 @@ key names, plus server names, commands, arguments, enabled state, harness,
 source description, and absolute source path. Missing files are ignored;
 malformed or unreadable existing files fail the entire list.
 
+## Disabled servers
+
+A server is reported with `enabled: false` when its harness will not start it:
+
+- a Codex `[mcp_servers.<name>]` table sets `enabled = false`;
+- a Claude server (user `settings.json`, user `.mcp.json` or project
+  `.mcp.json`) is blocked by Claude Code's `deniedMcpServers` /
+  `allowedMcpServers` policy, by `managed-mcp.json` exclusive control, or by a
+  managed `strictPluginOnlyCustomization` (see
+  [Claude MCP policy](#claude-mcp-policy));
+- a Claude project `.mcp.json` server is named in `disabledMcpjsonServers` in
+  `~/.claude/settings.json`, the project `.claude/settings.json` or
+  `.claude/settings.local.json`, or in the project's entry of `~/.claude.json`. A rejection wins over `enabledMcpjsonServers` and
+  `enableAllProjectMcpServers`.
+
+An unapproved project server is reported as pending approval. Approval from a project's own `.claude` settings counts only in a folder trusted by Claude Code or one of its descendants. For disabled or blocked entries, `disabledBy` identifies the setting or policy source. `disabledReason` describes the approval state where applicable, and `blockedByPolicy: true` distinguishes a policy block from ordinary disablement.
+
+`disabledMcpjsonServers` only applies to project `.mcp.json` servers. A
+malformed project or user settings file fails discovery and names the file; a
+malformed `~/.claude.json` is skipped. With `CLAUDE_CONFIG_DIR` (a Claude home
+other than `~/.claude`), the `.claude.json` inside that directory is read
+instead of `~/.claude.json`.
+
+When a rejected project server shares its name with a user server, the user
+server is the one Claude Code runs, so it is listed first and the rejected
+project entry follows it. Disabling a server that a setting already rejects
+changes nothing and warns which file rejects it; to enable it, remove its name
+from that file's `disabledMcpjsonServers` list. Enabling or disabling a server in
+the Desktop app when `deniedMcpServers` or `allowedMcpServers` blocks it fails and names the file
+or store to change; a managed source needs its administrator.
+
+### Claude MCP policy
+
+`ak mcp` reads Claude Code's
+[managed MCP](https://code.claude.com/docs/en/managed-mcp) policy keys and
+applies them to every Claude server it discovers, not only project servers:
+
+- `deniedMcpServers` and `allowedMcpServers` lists from the managed sources and
+  from user `~/.claude/settings.json`, project `.claude/settings.json` and
+  local `.claude/settings.local.json` combine. A denylist match always wins. An
+  unset allowlist allows every server, `[]` allows none, and an allowlist value
+  that is not a list allows none. With `allowManagedMcpServersOnly: true` in any
+  managed source, only the managed allowlist counts.
+- Matching follows Claude Code: `serverName` is exact; `serverCommand` is the
+  exact command-plus-arguments array; `serverUrl` supports `*`, compares the
+  hostname case-insensitively, and matches only the default port unless the
+  pattern names a port or has a `*` in the hostname. A `serverName` entry
+  admits a stdio server only when the allowlist has no `serverCommand`
+  entries, and a remote server only when it has no `serverUrl` entries.
+- Managed sources are read in Claude Code's rank order: the macOS
+  `com.anthropic.claudecode` managed preferences profile (the per-user one,
+  or else the device-wide one, under `/Library/Managed Preferences`) or the Windows
+  `HKLM\SOFTWARE\Policies\ClaudeCode` `Settings` value; then
+  `managed-settings.json` with `managed-settings.d/*.json`
+  (`/etc/claude-code`, `/Library/Application Support/ClaudeCode` or
+  `C:\Program Files\ClaudeCode`); then `HKCU\SOFTWARE\Policies\ClaudeCode`
+  `Settings` only when nothing above it is present. Under the default
+  `managedSourcesBehavior: "first-wins"` the allowlist comes from the highest
+  source that sets any setting other than
+  `managedSourcesBehavior` or `wslInheritsWindowsSettings`, and `"merge"` combines them; denylist
+  entries and the `allowManagedMcpServersOnly` lock are read from every managed
+  source either way. Invalid JSON in any of these files, or a macOS profile
+  `plutil` cannot convert, stops discovery with an error naming it.
+- When `managed-mcp.json` exists in the managed settings directory
+  (`/etc/claude-code`, `/Library/Application Support/ClaudeCode` or
+  `C:\Program Files\ClaudeCode`), Claude Code takes exclusive control and loads
+  only its servers. `ak mcp list` lists those servers with source description
+  `managed mcp.json`, replacing a user or project server of the same name, and
+  reports every other Claude server `enabled: false` with
+  `blockedByPolicy: true` and
+  `disabledBy: "managed-mcp.json exclusive control in <path>"`. The denylist
+  still applies to managed servers; the allowlist applies only to a managed
+  server that uses `${VAR}` in `command`, `args`, `url` or a header. An empty
+  file blocks every other server, and a malformed one stops discovery with an
+  error naming the file. A file this account has no permission to read is
+  treated as absent, as Claude Code does, and reported in `policyNotes`.
+- A managed `strictPluginOnlyCustomization` that is `true` or an array naming
+  `"mcp"` blocks every user and project server
+  (`disabledBy: "strictPluginOnlyCustomization (mcp) in <source>"`). It is read
+  only from managed sources; user, project and local settings cannot set it.
+  `managed-mcp.json` and `managedMcpServers` servers keep loading.
+  Plugin-provided servers, which it still allows, are not part of `ak mcp`
+  discovery.
+- Remote servers a managed source provides with `managedMcpServers` are listed
+  with source description `managed settings managedMcpServers`. They come only
+  from the managed source Claude Code selects, never from the Windows HKCU
+  value or from user, project and local settings. An entry Claude Code would
+  refuse (for example a non-`https://` URL, a `command` or `env`, a type other
+  than `http`, `sse` or `streamable-http`, or `${VAR}`) is dropped with a
+  `warning:` on stderr and a `policyNotes` item in `ak mcp list --json`. The
+  denylist still applies, and a `managed-mcp.json` server of the same name
+  wins. Header values are never read into the output.
+- Servers from `managed-mcp.json` and `managedMcpServers` carry
+  `managedByAdmin: true` in `--json` output. The Desktop App and the dashboard
+  refuse to edit, delete or disable them, so their `env` is never copied into
+  a disabled-server recipe; the error names the source and says to ask the
+  administrator who manages it.
+
+Known limits:
+
+- Server-managed settings delivered from claude.ai are not readable outside
+  Claude Code, so a server only they deny can still show as enabled; under
+  first-wins they can also replace the local managed sources.
+- Policy matching uses the server command and URL with environment references expanded.
+- Servers Claude Code loads from `~/.claude.json`, plugins or claude.ai
+  connectors are outside `ak mcp` discovery.
+
 ## Output
 
-Human output on stdout lists the server name and source for each entry. An
-empty inventory prints `No MCP servers found.` and exits `0`.
+Human output on stdout lists the server name and source for each entry, and
+identifies disabled and pending-approval entries. An empty inventory prints `No MCP servers found.` and exits `0`.
 
 JSON output is one envelope on stdout:
 
 ```json
-{"schema_version":1,"kind":"mcp.list","data":{"servers":[],"total":0}}
+{"schema_version":1,"kind":"mcp.list","data":{"servers":[],"total":0,"policyNotes":[]}}
 ```
 
 The `servers` array contains redacted server objects. Do not treat the output
@@ -52,8 +159,9 @@ commands, arguments, and key names can still be sensitive.
 
 ## Effects and exits
 
-There is no prompt, stdin read, network request, subprocess, cache write, or
-config mutation.
+There is no prompt, stdin read, network request, cache write, or
+config mutation. No subprocess runs, except on macOS when a Claude Code managed
+preferences profile is installed: `/usr/bin/plutil` converts it to JSON.
 
 | Exit | Meaning |
 | --- | --- |
