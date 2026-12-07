@@ -1,11 +1,108 @@
 ---
 title: ak usage limits
-description: "Xem các cửa sổ giới hạn sử dụng theo provider: token cục bộ trong 5 giờ và 7 ngày cho Claude và Codex; phần trăm do provider báo, cùng dữ liệu Cursor và Grok, đến từ advanced polling (mặc định bật)."
+description: "Xem các cửa sổ hạn mức mà từng provider báo cho subscription của bạn; số token cục bộ và chi phí nằm sau --verbose."
 ---
 
-Xem các cửa sổ giới hạn sử dụng theo provider: token cục bộ trong 5 giờ và 7 ngày cho Claude và Codex; phần trăm do provider báo, cùng dữ liệu Cursor và Grok, đến từ advanced polling (mặc định bật).
+Dùng `ak usage limits` để xem bạn đã dùng bao nhiêu phần của từng hạn mức
+subscription và khi nào hạn mức đó được đặt lại. Bảng hiển thị các hạn mức do
+chính provider báo; số token cục bộ, chi phí, provenance và attribution chỉ hiện
+khi có `--verbose`.
 
-Dùng `ak usage limits` với đối số và tùy chọn dưới đây. Phần help nguyên bản giữ nguyên thuật ngữ, cú pháp, tác động và điều kiện thực thi của CLI để đối chiếu chính xác.
+Bảng ưu tiên hạn mức và khả năng đọc số liệu Antigravity, OpenCode Go có từ
+AgentKit `v3.4.0-beta.12`.
+
+## Đầu ra mặc định
+
+```text
+PROVIDER    PLAN     LIMIT                  WINDOW     USED   REMAINING RESETS IN  STATE
+agy         -        gemini-weekly          week       44.97% 55.03%    3d 20h     confirmed
+[i] Local token counts, equivalent API cost and attribution: re-run with --verbose.
+```
+
+| Cột | Ý nghĩa |
+| --- | --- |
+| `PROVIDER` | `claude`, `codex`, `cursor`, `grok`, `agy` hoặc `opencode-go`. |
+| `PLAN` | Gói mà provider nêu tên, hoặc `-` khi không rõ. |
+| `LIMIT` | Hạn mức mà dòng này thể hiện: tài khoản khi có nhiều tài khoản, rồi tới nhóm quota và bucket. |
+| `WINDOW` | Cửa sổ do provider khai báo: `5h`, `week` hoặc `monthly`, hoặc một cửa sổ tuần riêng cho một model. |
+| `USED`, `REMAINING` | Phần trăm do provider báo, hoặc `-` khi provider không trả về số liệu. |
+| `RESETS IN` | Thời gian còn lại tới lần đặt lại của provider, hoặc `-` khi không có số liệu từ provider. |
+| `STATE` | Trạng thái hạn mức (bên dưới), kèm trạng thái riêng của provider trong ngoặc khi nó khác `ok`, ví dụ `rate-limited`. |
+
+Với `--verbose`, mỗi dòng có thêm `TOKENS`, `COST`, `PROVENANCE` và
+`ATTRIBUTION`. Chi phí là chi phí API tương đương của số token cục bộ theo giá
+công khai; subscription không bị tính tiền theo token.
+
+## Trạng thái hạn mức
+
+| Trạng thái | Ý nghĩa |
+| --- | --- |
+| `confirmed` | Provider đã báo hạn mức này ở lần poll gần nhất. |
+| `stale` | Số liệu được giữ lại từ cache sau một lần poll thất bại. |
+| `unknown` | Không có số liệu từ provider. Số token cục bộ không bao giờ tạo ra một hạn mức. |
+| `inapplicable` | Provider đã trả lời và không báo cửa sổ đó cho tài khoản này, ví dụ không có hạn mức 5h trên gói chỉ tính theo tuần. |
+
+Các dòng inapplicable (hiển thị là `n/a`) bị ẩn theo mặc định và được thay bằng
+một dòng ghi chú. Thêm `--verbose` hoặc chỉ định rõ `--window` để hiện chúng.
+
+## Antigravity và OpenCode Go
+
+- **`--provider agy`** chạy `agy usage --json` một lần mỗi lần poll dưới dạng
+  tiến trình con có giới hạn, với timeout cứng và kích thước đầu ra bị chặn. Mỗi
+  nhóm quota và bucket thành một dòng riêng.
+- **`--provider opencode-go`** đọc các key OpenCode Go từ `OPENCODE_API_KEY` và
+  từ các tệp thông tin đăng nhập của OpenCode, Pi và Oh My Pi. AgentKit chỉ
+  đọc các tệp này. Trong mục cấu hình `models.json` của Pi hoặc Oh My Pi,
+  `baseUrl` phải bỏ trống hoặc dùng HTTPS trên `opencode.ai` hay tên miền con.
+  Sau đó lệnh gọi `https://opencode.ai/inference/go/v1/usage`. Các meter rolling, weekly
+  và monthly tương ứng với các cửa sổ `5h`, `week` và `monthly`. Mỗi key khác
+  nhau thành một dòng `account N` riêng; một key dùng chung cho nhiều runtime chỉ
+  được truy vấn một lần và dòng của nó liệt kê các runtime đó.
+
+## Khi một provider không hiện số liệu
+
+Khi một provider phải dùng giá trị cục bộ hoặc giá trị trong cache, cuối đầu ra
+có một dòng chỉ tới [`ak usage doctor`](./doctor), kèm tên provider nếu chỉ có
+một provider bị ảnh hưởng. Lệnh doctor nêu nguyên nhân và bước tiếp theo chính
+xác.
+
+- **Tự phục hồi.** Một provider bị tắt sau khi endpoint từ chối token đã lưu (ví
+  dụ lỗi `401`) sẽ tự bật lại ở lần poll kế tiếp khi xuất hiện một credential
+  khác chưa hết hạn, chẳng hạn sau `claude auth login`. Một credential không
+  ghi thời điểm hết hạn (ví dụ key OpenCode Go) không thể phân biệt với
+  credential đã bị từ chối, nên sau khi thay nó hãy bật lại provider trong
+  `ak config` ở Settings > Advanced polling; `ak usage doctor` cho biết trường
+  hợp nào đang áp dụng. Một provider bị tắt vì quyền truy cập keychain bị từ
+  chối sẽ vẫn tắt cho tới khi bạn tự bật lại.
+- **Credential của Claude trên macOS.** Thứ tự tìm là biến môi trường, rồi
+  keychain, rồi file credential, nên một lần đăng nhập mới vào keychain được ưu
+  tiên hơn một file `~/.claude/.credentials.json` đã cũ. Trên các hệ điều hành
+  khác, file được xét trước keychain.
+
+## Các trường JSON
+
+JSON dùng `kind=usage.limits`. Mỗi mục trong `data.snapshots` giữ các trường
+hiện có và thêm:
+
+```text
+limit_state, window_seconds, remaining_percent, group, bucket_id,
+limit_status, account, runtimes, fetched_at
+```
+
+- `limit_state` là `confirmed`, `stale`, `unknown` hoặc `inapplicable`.
+- `window_seconds` là độ dài cửa sổ do provider khai báo, hoặc độ dài danh
+  nghĩa của nhãn cửa sổ khi provider không khai báo.
+- `remaining_percent` bằng 100 trừ `used_percent`, và vắng mặt khi không có
+  `used_percent`.
+- `group` và `bucket_id` là nhóm quota và bucket của chính provider.
+- `limit_status` là trạng thái riêng của provider cho hạn mức, như `ok` hoặc
+  `rate-limited`.
+- `account` gắn nhãn subscription khi provider báo nhiều subscription, và
+  `runtimes` liệt kê các runtime agent được cấu hình với nó.
+- `fetched_at` là thời điểm lấy số liệu từ provider (epoch giây), vắng mặt khi
+  dòng không có số liệu đó.
+
+Các dòng inapplicable luôn có mặt trong JSON.
 
 ## Contract và help của lệnh
 
@@ -13,10 +110,10 @@ Show usage-limit windows per provider
 
 ### Synopsis
 
-Sums local session-token facts inside the trailing 5-hour and 7-day rolling windows for Claude and Codex and reports both windows with a raw_only provenance. Every fact is counted under the window that contains the session's start (session-start attribution). Provider polling is on by default for every provider (claude, codex, cursor, grok) and reuses the sign-in each official CLI already stored: rows the provider reported carry provider_reported provenance, the provider's used percent, and the source endpoint; a failed poll keeps the local counts and records a degrade_reason. Turn polling off in the dashboard settings to keep every surface local-only; that choice is sticky (it records usage_limits.opted_out_at), and turning polling back on asks for the risk acknowledgement again. When editing the config by hand, set usage_limits.advanced.enabled: false together with usage_limits.opted_out_at (an RFC 3339 time); a false with neither usage_limits.opted_out_at nor usage_limits.ack_last_at is read as the legacy default and polling stays on. Set AGENTKIT_USAGE_LIMITS_LOCAL_ONLY=1 to force local-only for one process. Cursor (monthly billing cycle) and Grok (weekly billing cycle) keep no local data, so their rows stay empty while they are not polled: degrade_reason advanced_required when polling is off, provider_disabled when polling is on but their own provider switch is off. Claude and Codex rows also carry cost_usd, the equivalent API cost of their local tokens at the public rates embedded in this build (cost_as_of names the rate date); it is an estimate for comparison, not a bill. With polling on, a provider that names its plan labels its rows with plan_preset and plan_preset_auto_detected unless plan detection is switched off in settings. Use it before starting a long session, when tuning agent runs, or when a downstream dashboard needs the same numbers the desktop popover shows.
+Shows each subscription limit a provider reports: provider, plan when known, limit (account, group, bucket), window, used, remaining and time to reset. Windows come from the provider's own data, including its declared duration, so a weekly-only plan (Claude Ultra, Codex Pro) shows a weekly row and no 5h limit; limit_state says confirmed, stale (cached after a failed poll), inapplicable (the provider answered and reports no such limit) or unknown (no provider figures; local token counts never create a limit). The default table hides inapplicable rows behind a one-line note unless --window or --verbose is given; --verbose adds the local token count, equivalent API cost, provenance and attribution columns. Antigravity (agy) is read from a bounded `agy usage --json` run, one row per quota group and bucket. OpenCode Go (opencode-go) is read from the official usage API with the Go key found in OPENCODE_API_KEY or the opencode, pi and omp configurations; a key shared by several runtimes is one subscription listing those runtimes, distinct keys stay separate accounts. Run `ak usage doctor --provider <id>` when a provider shows no figures. Sums local session-token facts inside the trailing 5-hour and 7-day rolling windows for Claude and Codex and reports both windows with a raw_only provenance. Every fact is counted under the window that contains the session's start (session-start attribution). Provider polling is on by default for every provider (claude, codex, cursor, grok, agy, opencode-go) and reuses the sign-in each official CLI already stored: rows the provider reported carry provider_reported provenance, the provider's used percent, and the source endpoint; a failed poll keeps the local counts and records a degrade_reason. Turn polling off in the dashboard settings to keep every surface local-only; that choice is sticky (it records usage_limits.opted_out_at), and turning polling back on asks for the risk acknowledgement again. When editing the config by hand, set usage_limits.advanced.enabled: false together with usage_limits.opted_out_at (an RFC 3339 time); a false with neither usage_limits.opted_out_at nor usage_limits.ack_last_at is read as the legacy default and polling stays on. Set AGENTKIT_USAGE_LIMITS_LOCAL_ONLY=1 to force local-only for one process. Cursor (monthly billing cycle) and Grok (weekly billing cycle) keep no local data, so their rows stay empty while they are not polled: degrade_reason advanced_required when polling is off, provider_disabled when polling is on but their own provider switch is off. Claude and Codex rows also carry cost_usd, the equivalent API cost of their local tokens at the public rates embedded in this build (cost_as_of names the rate date); it is an estimate for comparison, not a bill. With polling on, a provider that names its plan labels its rows with plan_preset and plan_preset_auto_detected unless plan detection is switched off in settings. With polling on, Codex also reports its rate-limit reset credits in reset_credits: the available count, the nearest expiry (next_expires_at), and expiring_soon when that credit lapses within 24 hours; details_known is false when only the count could be read. Use it before starting a long session, when tuning agent runs, or when a downstream dashboard needs the same numbers the desktop popover shows.
 
 Effects:
-  Reads local data; may record a provider auto-disable in the AgentKit config. Opens the local analytics SQLite index under ~/.agentkit/analytics/ in read-only mode; AGENTKIT_HOME overrides the base dir. A cold or absent index yields zeroed windows, not an error. Unless polling is off or AGENTKIT_USAGE_LIMITS_LOCAL_ONLY=1 is set, each enabled provider gets one usage request per poll (plus one plan lookup for Cursor and Grok) sent to that provider's usage endpoint with the access token its official app or CLI already stored, rate-limited to a burst of three polls per minute, and it never refreshes or writes a token. On macOS the first Claude or Cursor poll may show the system's one-time keychain access prompt. When an endpoint rejects the stored token or the keychain prompt is denied, that one provider is switched off in the AgentKit config (usage_limits.advanced.auto_disabled names the reason) so the prompt is not repeated, until you turn it back on; that is the only write this command makes. Reading the Cursor token copies Cursor's state database into a private temporary directory that is removed afterwards.
+  Reads local data; may record a provider auto-disable in the AgentKit config. Opens the local analytics SQLite index under ~/.agentkit/analytics/ in read-only mode; AGENTKIT_HOME overrides the base dir. A cold or absent index yields zeroed windows, not an error. Unless polling is off or AGENTKIT_USAGE_LIMITS_LOCAL_ONLY=1 is set, each enabled provider gets one usage request per poll (plus one plan lookup for Cursor and Grok, and one read-only reset-credit lookup for Codex when it reports available credits) sent to that provider's usage endpoint with the access token its official app or CLI already stored, rate-limited to a burst of three polls per minute, and it never refreshes or writes a token. On macOS the first Claude or Cursor poll may show the system's one-time keychain access prompt. When an endpoint rejects the stored token or the keychain prompt is denied, that one provider is switched off in the AgentKit config (usage_limits.advanced.auto_disabled names the reason, and auto_disabled_credentials records the rejected credential's source and expiry, never the token) so the prompt is not repeated. A rejected provider turns itself back on at the next poll once a different, unexpired credential appears (for example after `claude auth login`); a denied keychain stays off until you turn it back on. Those are the only config writes this command makes. Reading the Cursor token copies Cursor's state database into a private temporary directory that is removed afterwards. Polling agy runs `agy usage --json` once per poll with a hard timeout and a bounded output size; polling OpenCode Go reads the opencode, pi and omp credential files (never executing them) and sends one usage request per distinct key.
 
 Exit status:
   0 success, 1 command failure, 2 invalid flags or arguments
@@ -31,7 +128,7 @@ ak usage limits [flags]
   ak usage limits
   ak usage limits --json
   ak usage limits --provider claude --window 5h
-  ak usage limits --provider cursor --window monthly
+  ak usage limits --provider opencode-go --verbose
 ```
 
 ### Options
@@ -40,7 +137,7 @@ ak usage limits [flags]
   -h, --help              help for limits
       --json              Emit machine-readable JSON (implies --no-interactive)
       --no-interactive    Disable interactive prompts (CI-safe)
-      --provider string   Provider to query: claude, codex, cursor, grok, or all (default "all")
+      --provider string   Provider to query: claude, codex, cursor, grok, agy, opencode-go, or all (default "all")
   -q, --quiet             Suppress non-error output on stderr
   -V, --verbose           Extra diagnostic output on stderr (loses to --quiet)
       --window string     Window: 5h, week, monthly, or all (default "all")

@@ -1,0 +1,112 @@
+---
+title: ak usage doctor
+description: "Diagnose why ak usage limits shows no provider-reported usage for a provider, and get the exact next step."
+---
+
+Use `ak usage doctor` when [`ak usage limits`](./limits) shows no
+provider-reported figures for a provider. It prints a sanitized diagnosis per
+provider and the command to run next.
+
+Available from AgentKit `v3.4.0-beta.12`.
+
+## Usage
+
+```bash
+ak usage doctor [--provider claude|codex|cursor|grok|agy|opencode-go|all] [--probe] [--json]
+```
+
+Without `--probe`, nothing is sent to a provider and nothing is written. With
+`--probe`, each selected provider is asked once through the same rate budget as
+`ak usage limits`, so the probe can switch a provider off after a rejected token
+or back on after a new sign-in.
+
+## What the report covers
+
+For each provider:
+
+- **Settings.** Whether polling is built in, the master switch, the provider
+  switch, `AGENTKIT_USAGE_LIMITS_LOCAL_ONLY` when set, and any automatic
+  switch-off with its reason.
+- **Claude profile.** The active profile directory (`~/.claude` by default, or
+  `CLAUDE_CONFIG_DIR`), whether a signed-in account is recorded, and on macOS
+  the keychain service.
+- **Credential sources** in the order a poll resolves them, with the one a poll
+  would use marked `<- used`. Each source shows only its location and whether it
+  holds a readable token, its expiry, and its scope. The report never contains a
+  token value, a token fingerprint, an account id, or a login URL.
+- **Verdict and next steps** naming the exact command to run.
+
+```text
+[!] claude: local_expiry
+  Every stored access token has expired (newest expired at 2025-12-03T08:30:43Z); nothing is sent until a fresh one exists.
+  settings: polling built in, master switch on, claude switch on
+  profile: <home>/.claude (default profile), signed-in account recorded: no
+  sources (resolution order):
+    env        ANTHROPIC_OAUTH_TOKEN: not set
+    file       <home>/.claude/.credentials.json: token found, expired at 2025-12-03T08:30:43Z, scope ok  <- used
+  next: Sign in again with `claude auth login`.
+  next: Then run `ak usage limits --provider claude`.
+```
+
+## Verdicts
+
+| Verdict | Meaning |
+| --- | --- |
+| `ok` | Settings allow polling and a usable credential was found. With `--probe`, the provider answered with usage data. |
+| `polling_disabled` | Polling is off: not in this build, forced local-only by `AGENTKIT_USAGE_LIMITS_LOCAL_ONLY`, or turned off for every provider or for this one. |
+| `provider_rejected` | The provider rejected the stored credential and polling for it was switched off. It turns back on at the next poll once a different, unexpired credential appears; when the rejected credential had no recorded expiry, the next steps say to turn it back on yourself. |
+| `keychain_denied` | macOS keychain access was denied. The keychain is not read again until you turn the provider back on. |
+| `keychain_unavailable` | The keychain could not be read without a user session (locked, over SSH, or from a background service) and no other credential was found. |
+| `no_credential` | No access token was found in any listed source, or the stored one could not be used. |
+| `local_expiry` | Every stored access token has expired; nothing is sent until a fresh one exists. |
+| `credential_unusable` | A credential exists but cannot be read or lacks the required scope. |
+| `stale_data` | With `--probe`: the provider or the local request budget asked to wait; cached or local values are shown meanwhile. |
+| `provider_error` | With `--probe`: the provider call failed for another reason; retry later. |
+
+JSON uses `kind=usage.doctor` with `generated_at` and a `providers` list under
+`data`. Each provider carries `provider`, `verdict`, `summary`, `next_steps`,
+`settings`, `sources`, and, when present, `profile`, `selected_source`, and
+`probe`. The command exits `0` whatever the verdict.
+
+## Command contract
+
+Diagnose why provider-reported usage is missing
+
+### Synopsis
+
+Explains why `ak usage limits` shows no provider-reported usage for a provider and what to do next. For each provider it reports the polling settings (build availability, the master switch, the provider switch, and any automatic switch-off with its reason), every credential source the resolution considers in the order it considers them (the token environment variable, the credential file path, and on macOS the Claude Code keychain service), whether each holds a parseable token, its recorded expiry and scope, and which one a poll would use. For Claude it also names the active profile (default ~/.claude or CLAUDE_CONFIG_DIR). A single verdict classifies the cause: ok, polling_disabled, provider_rejected, keychain_denied, keychain_unavailable, no_credential, local_expiry, credential_unusable, stale_data, or provider_error, with next steps naming the exact command. The report never contains a token value, a token fingerprint, an account id, or a login URL. Without --probe nothing is sent to a provider.
+
+Effects:
+  Reads the AgentKit config and each provider's stored credential; on macOS reading the Claude credential may show the system's keychain access prompt (skipped when an earlier prompt was denied). Writes nothing without --probe. With --probe each selected provider gets one poll through the same rate-limited path as `ak usage limits`, which may switch a provider off when its endpoint rejects the token, or back on when a new sign-in replaced a rejected token, in usage_limits.advanced.
+
+Exit status:
+  0 success, 1 command failure, 2 invalid flags or arguments
+
+```
+ak usage doctor [flags]
+```
+
+### Examples
+
+```
+  ak usage doctor
+  ak usage doctor --provider claude
+  ak usage doctor --provider claude --probe --json
+```
+
+### Options
+
+```
+  -h, --help              help for doctor
+      --json              Emit machine-readable JSON (implies --no-interactive)
+      --no-interactive    Disable interactive prompts (CI-safe)
+      --probe             Also ask the provider once, through the shared rate budget
+      --provider string   Provider to diagnose: claude, codex, cursor, grok, agy, opencode-go, or all (default "all")
+  -q, --quiet             Suppress non-error output on stderr
+  -V, --verbose           Extra diagnostic output on stderr (loses to --quiet)
+  -y, --yes               Assume yes for all prompts
+```
+
+### SEE ALSO
+
+* [ak usage](./index)	 - Inspect local token usage and per-provider usage limits

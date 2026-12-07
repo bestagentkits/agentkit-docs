@@ -18,8 +18,8 @@ export const RELEASE_SHAPE_BASELINE = Object.freeze({
   // The v3.3.0 promotion whole-copied the docs/v3.3.0-beta.30 Beta snapshot
   // into Stable. Beta adds guides/destructive-command-guard ahead of the next
   // promotion.
-  sourceRoutesPerLocaleChannel: { stable: 609, beta: 610 },
-  routesPerLocaleChannel: { stable: 608, beta: 609 },
+  sourceRoutesPerLocaleChannel: { stable: 609, beta: 612 },
+  routesPerLocaleChannel: { stable: 608, beta: 611 },
   reviewedSourceOnlyRoutes: [
     {
       route: 'changelog',
