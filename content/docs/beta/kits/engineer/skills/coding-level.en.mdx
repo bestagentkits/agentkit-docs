@@ -1,15 +1,15 @@
 ---
 title: Tailor explanation depth with ak-coding-level
-description: Persist a coding-experience preference from level 0 to 5 and understand where automatic session injection is supported.
+description: Set a coding level from 0 to 5 and verify when it carries into future sessions.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 
-Use `ak-coding-level` to persist how much explanation, teaching structure, and
-strategic context you want in future responses. The selected level is stored as
-`codingLevel` in `.claude/.ck.json`; it changes communication style, not the
-project's code standards or safety rules.
+Use `ak-coding-level` to set how much explanation, teaching, and context you
+want. The Skill applies the level in the current session. Carrying that level
+into future sessions depends on the installed CLI's preference support and
+the runtime's session-start behavior.
 
 ## Choose ak-coding-level for a durable preference
 
@@ -26,21 +26,19 @@ project's code standards or safety rules.
 - You need a one-response tone adjustment; state it in the request instead.
 - You need to change linting, language, architecture, or review requirements.
   Coding level does not override repository instructions.
-- You need a runtime-independent guarantee. Automatic injection is evidenced by
-  the Engineer session-start Hook, whose full support is Claude-specific.
+- You need the same response guidance on multiple runtimes. Put it in each
+  request when session-start injection is unavailable.
 
 ## Prepare the preference
 
 - Complete [Onboarding](../../../getting-started/onboarding), and confirm
   Engineer Kit is installed in the intended project scope.
 - Choose an explicit integer from `0` through `5`.
-- Preserve unrelated keys in `.claude/.ck.json`.
-- Start a fresh supported session after changing the value when you want to
-  verify automatic injection.
+- For future sessions, decide whether you want a project or user preference.
 
 | Runtime | Invocation | Availability boundary |
 | --- | --- | --- |
-| Claude Code | `/ak-coding-level 0-5` | Native delivery is the default. The Engineer session-start Hook reads the saved value and injects matching guidance. |
+| Claude Code | `/ak-coding-level 0-5` | Native delivery is the default. The Engineer session-start Hook can apply matching guidance when a saved level and its style are available. |
 | Cursor | `/ak-coding-level 0-5` | Slash invocation is user-verified, but the source does not establish automatic session-start injection or manual output-style parity. |
 | Codex | `$ak-coding-level 0-5` | Native Skill discovery is supported. Codex Hook projection is partial, so persisted automatic injection is not established by this evidence. |
 
@@ -49,9 +47,8 @@ Hook-backed behavior outside Claude Code.
 
 ## Set the level
 
-The Skill accepts one level. Its metadata disables automatic model invocation,
-so select it explicitly rather than expecting the assistant to change your
-preference on its own.
+Invoke the Skill when you explicitly want to set or change your level. The
+Skill's `when_to_use` guidance tells the assistant to wait for that request.
 
 <Tabs items={['Claude Code', 'Cursor', 'Codex']}>
   <Tab value="Claude Code">
@@ -91,17 +88,19 @@ valid level or ask the runtime to clarify instead of guessing.
 
 ## Understand what happens during a run
 
-1. **You select the level.** The Skill receives an explicit value from `0` to
-   `5`.
-2. **The preference is persisted.** It updates `codingLevel` in
-   `.claude/.ck.json` while preserving the rest of the project configuration.
-3. **A supported session starts.** The Engineer session-start Hook loads the
-   config and defaults to level `5` when `codingLevel` is absent.
-4. **The Hook maps the level to guidance.** It exposes the selected style name
-   and injects the corresponding communication rules into session context.
-5. **Responses follow the profile.** Explanation depth, code-example shape, and
-   response sections change; repository constraints and approval boundaries do
-   not.
+1. **Apply the level now.** The Skill adjusts the vocabulary, detail, and
+   examples it uses in the current session.
+2. **Check for a supported write path.** Use `ak config --help` and
+   `ak config prefs --help` to see what your installed CLI supports. If it
+   offers a write path for this preference, use the intended user or project
+   scope. If the CLI rejects the key or provides no supported way to save it,
+   use the level for this session and report that it could not be saved. On
+   Codex, avoid creating `.claude/.ck.json` as a workaround.
+3. **Verify the effective level.** Run `ak config prefs resolve --json` from
+   the project and check `prefs.codingLevel`. A project value takes precedence
+   over a user value. An absent key means the command reported no saved level
+   for that project. Verify session-start injection separately in a fresh
+   session on the runtime and delivery mode you use.
 
 Claude Code also exposes the six named manual styles through the **Output
 style** setting in `/config`. Native installs emit them into the runtime root's
@@ -123,13 +122,11 @@ Codex, so treat it there as unsupported unless the live runtime shows it.
   not weaken project rules or verification requirements.
 </Callout>
 
-- Review the `.claude/.ck.json` diff because the preference persists across
-  sessions in that project.
-- Do not replace the whole config file to change one key.
-- The Skill itself specifies no provider, network call, subprocess, paid
-  service, or large disk effect beyond the small config edit.
-- Manual output-style selection can affect the current response shape without
-  proving that the persisted preference was loaded.
+- Change only the intended preference at the selected scope.
+- Keep implementation scope, correctness, required tests, and security
+  requirements the same at every level.
+- Manual output-style selection changes the presentation. Verify the resolved
+  preference and session-start guidance separately.
 - A same-named style that you created is preserved with a warning during a
   routine `ak update`. `ak kit init --force` may replace only that selected-Kit
   collision; `--fresh` performs the separate snapshot-backed reset of the
@@ -137,32 +134,24 @@ Codex, so treat it there as unsupported unless the live runtime shows it.
 
 ## Verify the result
 
-A complete run should give you:
-
-- A valid `codingLevel` value in `.claude/.ck.json`.
-- No unrelated config changes.
-- On a supported fresh session, guidance that visibly matches the selected
-  profile.
-- At level `1`, for example, explanations that lead with why, identify common
-  pitfalls, and include key takeaways for significant work.
-
-The Skill defines no standalone tests. Verify the persisted JSON, restart the
-supported runtime, and compare an observable response with the selected level.
+Check that responses in the current session match the selected level. For
+example, level `1` explains why an approach works and defines unfamiliar
+terms. When a supported write path was used, confirm `prefs.codingLevel` and
+start a fresh session to check whether the runtime applies that guidance.
 
 ## Troubleshoot or continue
 
 | Symptom | Safe next step |
 | --- | --- |
-| The level is ignored | Confirm `.claude/.ck.json` is in the active project and start a fresh session. |
-| The config becomes invalid JSON | Restore valid JSON while preserving unrelated keys, then set one integer value. |
-| Responses still look like level `5` | Check whether the runtime projects the Engineer session-start Hook; absence defaults to efficient behavior. |
+| The level could not be saved | Check your installed CLI's preference commands. Use the requested level for this session if the CLI rejects the key. |
+| The level is saved but guidance is missing | Resolve preferences from the intended project, then check whether its runtime and install mode provide the Engineer session-start Hook and the matching style. |
 | Cursor or Codex does not auto-apply the preference | Treat automatic injection as unavailable and state the desired depth in the request. |
 | The assistant changed project standards | Reassert repository instructions; coding level controls presentation only. |
 | The runtime does not recognize the Skill | Confirm target and scope, restart the runtime session, then follow [Runtime cannot find a Skill or Agent](../../../troubleshooting/runtime-cannot-find-skill-or-agent). |
 
 ## Know the current limits
 
-- Automatic injection depends on the Engineer session-start Hook; the exact
-  sources provide full evidence for Claude Code, not equivalent Cursor or Codex
-  behavior.
+- The Engineer session-start Hook can inject saved guidance in Claude Code.
+  Verify injection on your installed runtime and delivery mode before relying
+  on it across sessions.
 - The six profiles are broad defaults, not a measurement of ability.

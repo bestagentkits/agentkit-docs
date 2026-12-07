@@ -34,19 +34,133 @@ command, argument, enabled state, harness, mô tả nguồn và đường dẫn 
 Tệp thiếu được bỏ qua; tệp hiện có sai định dạng hoặc không đọc được làm toàn bộ
 lệnh thất bại.
 
+## Server bị tắt
+
+Một server được báo `enabled: false` khi harness của nó sẽ không khởi động nó:
+
+- bảng `[mcp_servers.<name>]` của Codex đặt `enabled = false`;
+- một server Claude (`settings.json` của user, `.mcp.json` của user hoặc
+  `.mcp.json` của project) bị chính sách `deniedMcpServers` /
+  `allowedMcpServers` của Claude Code, quyền kiểm soát độc quyền của
+  `managed-mcp.json` hoặc `strictPluginOnlyCustomization` managed chặn (xem
+  [chính sách MCP của Claude](#chính-sách-mcp-của-claude));
+- một server trong `.mcp.json` của project Claude có tên trong
+  `disabledMcpjsonServers` ở `~/.claude/settings.json`, `.claude/settings.json`
+  hoặc `.claude/settings.local.json` của project, hoặc trong entry của project
+  ở `~/.claude.json`. Việc từ chối thắng `enabledMcpjsonServers` và
+  `enableAllProjectMcpServers`.
+
+Server project chưa được duyệt có trạng thái chờ duyệt. Phê duyệt từ cấu hình `.claude` của project chỉ có hiệu lực trong thư mục được Claude Code tin cậy hoặc thư mục con. Trường `disabledBy` nêu cấu hình hoặc nguồn chính sách tắt server, `disabledReason` giải thích trạng thái phê duyệt khi có, còn `blockedByPolicy: true` xác định trường hợp bị chính sách chặn.
+
+`disabledMcpjsonServers` chỉ áp dụng cho server trong `.mcp.json` của project.
+Tệp settings project hoặc user sai định dạng làm discovery thất bại và nêu tên
+tệp; `~/.claude.json` sai định dạng được bỏ qua. Với `CLAUDE_CONFIG_DIR` (Claude
+home khác `~/.claude`), tệp `.claude.json` trong thư mục đó được đọc thay cho
+`~/.claude.json`.
+
+Khi một server project bị từ chối trùng tên với một server user, Claude Code
+chạy server user, nên server user được liệt kê trước và entry project bị từ
+chối theo sau. Tắt một server mà setting đã từ chối không thay đổi gì và cảnh
+báo tệp nào từ chối nó; để bật lại, hãy xoá tên server khỏi danh sách
+`disabledMcpjsonServers` trong tệp đó. Bật hoặc tắt trong Desktop app một
+server mà `deniedMcpServers` hay `allowedMcpServers` chặn sẽ thất bại và nêu tệp hoặc store
+cần sửa; nguồn managed cần quản trị viên của nó thay đổi.
+
+### Chính sách MCP của Claude
+
+`ak mcp` đọc các key chính sách
+[managed MCP](https://code.claude.com/docs/en/managed-mcp) của Claude Code và áp
+dụng cho mọi server Claude mà nó khám phá, không chỉ server project:
+
+- Danh sách chặn từ cấu hình managed, user, project và local được gộp lại.
+  Khớp danh sách chặn luôn được ưu tiên. Danh sách cho phép hợp lệ từ nguồn
+  user, project và local được gộp với danh sách managed đã chọn, trừ khi một
+  nguồn managed đặt `allowManagedMcpServersOnly: true`. Khi đó chỉ dùng danh
+  sách managed. Nếu không có danh sách cho phép thì không giới hạn thêm.
+  Danh sách rỗng không cho phép server nào. AgentKit coi danh sách managed
+  sai định dạng là danh sách rỗng. Với nguồn user, project hoặc local, lệnh
+  bỏ qua danh sách sai định dạng và ghi lý do trong `policyNotes`.
+- Việc so khớp theo Claude Code: `serverName` khớp chính xác; `serverCommand` là
+  mảng command cộng argument khớp chính xác; `serverUrl` hỗ trợ `*`, so hostname
+  không phân biệt hoa thường, và chỉ khớp port mặc định trừ khi pattern nêu port
+  hoặc có `*` trong hostname. Entry `serverName` chỉ chấp nhận server stdio khi
+  allowlist không có entry `serverCommand`, và server remote khi allowlist không
+  có entry `serverUrl`.
+- Các nguồn managed được đọc theo thứ hạng của Claude Code: profile managed
+  preferences `com.anthropic.claudecode` trên macOS (profile theo user, nếu
+  không có thì profile toàn thiết bị, dưới `/Library/Managed Preferences`) hoặc giá trị `Settings` ở
+  `HKLM\SOFTWARE\Policies\ClaudeCode` trên Windows; tiếp theo là
+  `managed-settings.json` cùng `managed-settings.d/*.json` (`/etc/claude-code`,
+  `/Library/Application Support/ClaudeCode` hoặc `C:\Program Files\ClaudeCode`);
+  sau cùng là `Settings` ở `HKCU\SOFTWARE\Policies\ClaudeCode`, chỉ khi không
+  có nguồn ưu tiên cao hơn. Mặc định, lệnh chọn nguồn cao nhất có đặt cấu hình
+  liên quan. Với `managedSourcesBehavior: "merge"` hoặc khi bật giới hạn chỉ
+  dùng danh sách managed, lệnh lấy danh sách cho phép từ nguồn managed cao
+  nhất có định nghĩa danh sách. Danh sách chặn và giới hạn chỉ dùng danh sách
+  managed được đọc từ mọi nguồn managed khả dụng. Lệnh ghi nguồn chính sách
+  lỗi vào `policyNotes`. Lỗi này có thể ngăn lệnh dùng HKCU làm nguồn dự phòng.
+- Khi thư mục managed settings (`/etc/claude-code`,
+  `/Library/Application Support/ClaudeCode` hoặc `C:\Program Files\ClaudeCode`)
+  có `managed-mcp.json`, Claude Code nắm quyền kiểm soát độc quyền và chỉ nạp
+  server trong tệp đó. `ak mcp list` liệt kê các server này với mô tả nguồn
+  `managed mcp.json`, thay cho server user hoặc project cùng tên, và báo mọi
+  server Claude khác là `enabled: false` với `blockedByPolicy: true` và
+  `disabledBy: "managed-mcp.json exclusive control in <path>"`. Denylist vẫn
+  áp dụng cho server managed; allowlist chỉ áp dụng cho server managed dùng
+  `${VAR}` trong `command`, `args`, `url` hoặc header. Tệp rỗng chặn mọi server
+  khác, còn tệp sai định dạng làm discovery dừng với lỗi nêu tên tệp. Tệp mà
+  tài khoản hiện tại không có quyền đọc được coi như không có, giống Claude
+  Code, và được báo trong `policyNotes`.
+- `strictPluginOnlyCustomization` managed có giá trị `true` hoặc là mảng chứa
+  `"mcp"` chặn mọi server user và project
+  (`disabledBy: "strictPluginOnlyCustomization (mcp) in <source>"`). Key này
+  chỉ được đọc từ nguồn managed; settings user, project và local không đặt được
+  nó. Server từ `managed-mcp.json` và `managedMcpServers` vẫn được nạp. Server
+  do plugin cung cấp, vốn vẫn được cho phép, không thuộc discovery của `ak mcp`.
+- Server remote mà một nguồn managed cung cấp qua `managedMcpServers` được liệt
+  kê với mô tả nguồn `managed settings managedMcpServers`. Chúng chỉ đến từ
+  nguồn managed mà Claude Code chọn, không bao giờ từ giá trị HKCU trên Windows
+  hay từ settings user, project và local. Entry mà Claude Code sẽ từ chối (ví
+  dụ URL không phải `https://`, có `command` hoặc `env`, type khác `http`,
+  `sse` hay `streamable-http`, hoặc có `${VAR}`) bị bỏ, kèm một `warning:` trên
+  stderr và một mục `policyNotes` trong `ak mcp list --json`. Denylist vẫn áp
+  dụng, và server cùng tên trong `managed-mcp.json` thắng. Giá trị header không
+  bao giờ được đọc vào output.
+- Server từ `managed-mcp.json` và `managedMcpServers` mang
+  `managedByAdmin: true` trong output `--json`. Desktop App và dashboard từ
+  chối sửa, xóa hay tắt chúng, nên `env` của chúng không bao giờ bị chép vào
+  recipe của server đã tắt; lỗi nêu nguồn và bảo bạn hỏi quản trị viên quản lý
+  nguồn đó.
+
+Giới hạn đã biết:
+
+- Settings do server claude.ai quản lý không đọc được ngoài Claude Code, nên
+  một server chỉ bị chúng từ chối vẫn có thể hiện enabled; với first-wins chúng
+  còn có thể thay thế các nguồn managed local.
+- Khi so khớp chính sách, AgentKit dùng lệnh và URL của server sau khi mở rộng tham chiếu đến biến môi trường.
+- Server mà Claude Code nạp từ `~/.claude.json`, plugin hoặc connector
+  claude.ai nằm ngoài discovery của `ak mcp`.
+
 ## Output
 
-Human output trên stdout liệt kê tên server và nguồn. Inventory rỗng in
+Đầu ra văn bản liệt kê tên server, nguồn và trạng thái bị tắt hoặc chờ duyệt. Danh sách rỗng in
 `No MCP servers found.` và thoát `0`.
 
-JSON output là một envelope với `kind=mcp.list`, `data.servers` và
-`data.total`. Không xem output là an toàn để công bố chỉ vì không có giá trị
-môi trường: path, command, argument và key name vẫn có thể nhạy cảm.
+Lệnh ghi một JSON envelope ra stdout. Ví dụ khi danh sách trống:
+
+```json
+{"schema_version":1,"kind":"mcp.list","data":{"servers":[],"total":0,"policyNotes":[]}}
+```
+
+Mảng `servers` chứa các đối tượng server đã ẩn giá trị biến môi trường. Hãy rà
+đường dẫn, lệnh, tham số và tên biến trước khi chia sẻ đầu ra vì chúng vẫn có
+thể chứa thông tin nhạy cảm.
 
 ## Hiệu ứng và mã thoát
 
-Lệnh không prompt, đọc stdin, request network, chạy subprocess, ghi cache hay
-thay config.
+Lệnh không prompt, đọc stdin, request network, ghi cache hay thay config.
+Không chạy subprocess, trừ trên macOS khi có profile managed preferences của
+Claude Code: `/usr/bin/plutil` chuyển profile đó sang JSON.
 
 | Mã | Ý nghĩa |
 | --- | --- |
