@@ -72,12 +72,14 @@ or store to change; a managed source needs its administrator.
 [managed MCP](https://code.claude.com/docs/en/managed-mcp) policy keys and
 applies them to every Claude server it discovers, not only project servers:
 
-- `deniedMcpServers` and `allowedMcpServers` lists from the managed sources and
-  from user `~/.claude/settings.json`, project `.claude/settings.json` and
-  local `.claude/settings.local.json` combine. A denylist match always wins. An
-  unset allowlist allows every server, `[]` allows none, and an allowlist value
-  that is not a list allows none. With `allowManagedMcpServersOnly: true` in any
-  managed source, only the managed allowlist counts.
+- Denylists from managed, user, project, and local settings combine. A
+  denylist match always wins. Valid allowlists from user, project, and local
+  settings combine with the selected managed allowlist, unless a managed
+  source sets `allowManagedMcpServersOnly: true`. With that lock, only the
+  managed allowlist applies. An unset effective allowlist adds no restriction.
+  An empty effective allowlist permits no servers. An invalid managed
+  allowlist is treated as empty, while an invalid user, project, or local
+  allowlist is ignored and reported in `policyNotes`.
 - Matching follows Claude Code: `serverName` is exact; `serverCommand` is the
   exact command-plus-arguments array; `serverUrl` supports `*`, compares the
   hostname case-insensitively, and matches only the default port unless the
@@ -91,13 +93,13 @@ applies them to every Claude server it discovers, not only project servers:
   `managed-settings.json` with `managed-settings.d/*.json`
   (`/etc/claude-code`, `/Library/Application Support/ClaudeCode` or
   `C:\Program Files\ClaudeCode`); then `HKCU\SOFTWARE\Policies\ClaudeCode`
-  `Settings` only when nothing above it is present. Under the default
-  `managedSourcesBehavior: "first-wins"` the allowlist comes from the highest
-  source that sets any setting other than
-  `managedSourcesBehavior` or `wslInheritsWindowsSettings`, and `"merge"` combines them; denylist
-  entries and the `allowManagedMcpServersOnly` lock are read from every managed
-  source either way. Invalid JSON in any of these files, or a macOS profile
-  `plutil` cannot convert, stops discovery with an error naming it.
+  `Settings` only when no higher source applies. By default, the highest
+  source that sets a relevant setting is selected. With
+  `managedSourcesBehavior: "merge"` or the managed-only lock, the highest
+  ranked managed source that defines an allowlist supplies that list. The
+  denylist and managed-only lock are read from all available managed sources.
+  An unusable managed policy source is reported in `policyNotes` and can
+  prevent fallback to HKCU.
 - When `managed-mcp.json` exists in the managed settings directory
   (`/etc/claude-code`, `/Library/Application Support/ClaudeCode` or
   `C:\Program Files\ClaudeCode`), Claude Code takes exclusive control and loads
