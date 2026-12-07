@@ -1,0 +1,204 @@
+---
+title: Keep your machine responsive
+description: Use ak host status, ak host watch, and ak host gate to pace parallel builds, tests, and agents so the disk, CPU, and free space never run out.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Several agents, builds, and test suites on one machine usually saturate the
+disk before CPU or memory, and a full disk stops everything. The `ak host`
+commands read the machine's pressure as one verdict and let heavy commands wait
+until the host can take them:
+
+1. [`ak host status`](../reference/cli/host/status) tells you whether to start
+   more heavy work.
+2. [`ak host watch`](../reference/cli/host/watch) keeps one machine-wide
+   watcher writing that verdict, so every runtime reads it instantly.
+3. [`ak host gate`](../reference/cli/host/gate) runs a heavy command once the
+   host is not saturated, at low priority while the host is busy.
+
+None of them reaches the network, and all are safe to call from scripts. Apart
+from the command you hand to the gate, they only read the machine and write the
+watcher's own files.
+
+## Read the verdict
+
+```bash
+ak host status
+ak host status --json
+```
+
+The verdict is the most severe signal on the machine:
+
+| Verdict | Meaning | What to do |
+| --- | --- | --- |
+| `go` | Nothing is above the throttle line. | Start heavy work. |
+| `throttle` | Disk active time is at least 70% or latency at least 50 ms, CPU at least 85%, or memory at least 88%. | Add at most one more heavy job. |
+| `hold` | Disk active time is at least 90% or latency at least 100 ms, CPU at least 95%, or memory at least 95%. | Start no new heavy job; wait and check again. |
+| `clean` | A watched volume has less free space than its floor. | Free space before more heavy work. |
+| `unknown` | No pressure metric could be sampled. | Run heavy jobs one at a time. |
+
+Every verdict exits `0`, so read it from the output, not the exit status. With
+`--json`, read `verdict`, its `reasons`, and `top_io`, the five processes moving
+the most I/O with their worktree and agent runtime. A metric that cannot be read
+is `null` with a reason, never guessed; on macOS, for example, only disk
+throughput is available.
+
+<Callout title="Change the levels">
+  `AK_HOST_THRESHOLDS` overrides the `throttle` and `hold` levels, for example
+  `AK_HOST_THRESHOLDS=cpu_hold=98,cpu_throttle=90`. Keys you leave out keep
+  their defaults. See [`ak host`](../reference/cli/host) for every key.
+</Callout>
+
+## Keep one watcher running
+
+Without a watcher, each `status` or `gate` call samples the host for about three
+seconds. Start one watcher per machine so they read a fresh snapshot at once:
+
+```bash
+ak host watch --detach            # start it in the background
+ak host watch --detach --notify   # also show a desktop notification on hold or clean
+ak host watch --stop              # stop it
+```
+
+A second `ak host watch` reports the running watcher and exits, so it is safe to
+call from every session. The watcher stops by itself after `--idle-exit`
+(30 minutes by default) with no agent runtime process alive. The Engineer Kit's
+`host-pressure-reminder` Hook starts one for you and reminds the agent to pace
+heavy commands; see [Engineer Hooks](../kits/engineer/hooks).
+
+`ak host status` uses the watcher's snapshot only when it is under 15 seconds
+old and was built with the same free-space floor and volumes as the current
+call; otherwise it samples (`source: sampled` instead of `source: watcher`).
+Pass `--fresh` to sample now.
+
+## Run heavy commands through the gate
+
+Put `ak host gate --` in front of builds, test suites, preflights, and installs:
+
+```bash
+ak host gate -- pnpm build
+ak host gate -- go test ./...
+ak host gate --max-wait 10m -- ./gradlew build
+```
+
+Before it starts the command, the gate checks the verdict:
+
+- On `hold` or `clean` it waits with backoff (15 s, 30 s, then 60 s) and prints
+  one line per wait naming the verdict, its reasons, and the top I/O process.
+- On `throttle`, `go`, or `unknown` it starts at once.
+- After `--max-wait` (30 minutes by default) it starts anyway with a warning,
+  so a gate never hangs a script. `--max-wait 0` skips the check entirely.
+
+The command keeps your terminal's input and output, `Ctrl-C` reaches it, and
+its exit status is passed on. `--pause-on-hold` also pauses a running command
+while two checks 30 seconds apart both read `hold`, and resumes it when the
+hold ends or after `--max-pause` (10 minutes by default). It suits builds and
+installs; a test suite with timeouts may count the paused time.
+
+### When the command runs at low priority
+
+From AgentKit CLI `v3.4.0-beta.5`, the gate lowers the command's CPU and I/O
+priority only when the host was under pressure before it started: the gate
+waited on `hold` or `clean`, or the verdict was `throttle`. At `go` or
+`unknown`, and with `--max-wait 0`, the command runs at normal priority. When
+the default picks low priority, the gate prints one line saying why and how to
+rerun at normal priority.
+
+The decision is taken in this order:
+
+1. `--low-priority` or `--low-priority=false` on the command line always wins.
+2. Otherwise `AK_HOST_LOW_PRIORITY` decides: `auto` (the default) applies the
+   pressure rule above, `on` (also `true`, `1`, `yes`, `always`) always lowers
+   priority, and `off` (also `false`, `0`, `no`, `never`) never does. Values are
+   not case-sensitive. An invalid value prints a warning and falls back to
+   `auto`.
+
+```bash
+ak host gate --low-priority -- pnpm install          # always low
+ak host gate --low-priority=false -- pnpm build      # never low
+AK_HOST_LOW_PRIORITY=off ak host gate -- pnpm build  # same, from the environment
+```
+
+Low priority means below-normal priority with low I/O priority on Windows,
+`nice 10` with the idle I/O class on Linux, and `taskpolicy -b` on macOS. All
+are inherited by child processes.
+
+<Callout type="warning" title="macOS and build daemons">
+  On Apple Silicon, `taskpolicy -b` keeps the command on the efficiency cores,
+  which is several times slower for parallel CPU work. A daemon the command
+  starts, such as a Gradle or Kotlin daemon, keeps that priority after the gate
+  exits. Pass `--no-daemon` to such builds, or use `--low-priority=false`.
+</Callout>
+
+## Set the free-space floor
+
+The verdict becomes `clean` when a watched volume has less free space than its
+floor. The floor is 25 GB by default. Without a per-volume entry, a volume's
+floor drops to a quarter of its size when that is smaller, so a 16 GB tmpfs
+`/tmp` needs only 4 GB free and does not block while it is mostly empty.
+
+Set the floor with `--min-free-gb` for one command, or `AK_HOST_MIN_FREE_GB`
+for every command. Use one number for every volume, and add `path=GB` entries
+for volumes that need their own floor. A per-volume entry applies exactly to
+the whole volume that holds that path:
+
+```bash
+ak host status --min-free-gb 10
+ak host gate --min-free-gb 25,/tmp=5 -- pnpm build
+export AK_HOST_MIN_FREE_GB=25,/tmp=5
+```
+
+An invalid floor behaves differently per command:
+
+- `ak host status` and `ak host watch` exit `2` before sampling when
+  `AK_HOST_MIN_FREE_GB` is invalid, and that includes `ak host watch --stop`.
+  Fix or unset the variable, or pass a valid `--min-free-gb 25`.
+- `ak host gate` prints a warning and uses the default floor, so a bad variable
+  never blocks a gated command. An invalid `--min-free-gb` flag still exits `2`.
+
+## Choose the volumes to watch
+
+By default the commands watch the working directory, your home directory, the
+temp directory and, on Windows, every fixed drive. Replace that list with
+`--path` (repeatable) on `ak host status` or `ak host watch`, or with
+`AK_HOST_PATHS` for all three commands. `ak host gate` has no `--path` flag and
+reads `AK_HOST_PATHS` only.
+`AK_HOST_PATHS` takes absolute paths separated like `PATH` (`:` on macOS and
+Linux, `;` on Windows); a relative entry is ignored with a warning.
+
+```bash
+ak host watch --detach --path . --path /tmp
+export AK_HOST_PATHS="$HOME/projects:/tmp"
+```
+
+## Set the variables where your agents start
+
+A running watcher keeps the floor and volumes it started with, and the
+Engineer Kit Hook starts one without flags. The gate and `status` use the
+watcher's snapshot only when its floor and volumes match their own, and sample
+otherwise. So set the variables in the shell profile or environment your agents
+start from, not as flags on a single call:
+
+```bash
+# ~/.zshrc or ~/.bashrc
+export AK_HOST_MIN_FREE_GB=25,/tmp=5
+export AK_HOST_PATHS="$HOME/projects:/tmp"
+export AK_HOST_LOW_PRIORITY=auto
+```
+
+After you change them, restart the watcher so it picks them up:
+
+```bash
+ak host watch --stop
+ak host watch --detach
+```
+
+## Quick reference
+
+| Variable | Read by | Values | Flag that overrides it |
+| --- | --- | --- | --- |
+| `AK_HOST_MIN_FREE_GB` | `status`, `watch`, `gate` | `25` or `25,/tmp=5` | `--min-free-gb` |
+| `AK_HOST_PATHS` | `status`, `watch`, `gate` | Absolute paths separated like `PATH` | `--path` (`status` and `watch` only) |
+| `AK_HOST_THRESHOLDS` | `status`, `watch`, `gate` | `key=value` entries such as `cpu_hold=98` | none |
+| `AK_HOST_LOW_PRIORITY` | `gate` | `auto`, `on`, `off` | `--low-priority` |
