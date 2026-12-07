@@ -101,9 +101,12 @@ trước mutation còn row Codex báo `updated`, Codex đã được cập nhậ
 toàn bộ lần cập nhật là thất bại.
 
 Đừng coi hướng dẫn terminal chung về dung lượng disk hoặc quyền backup là root
-cause. CLI hiện tại vẫn dùng classification đó cho mọi raw error chứa
-`snapshot` mà nó không nhận diện được cụ thể hơn; các phiên bản trước
-3.2.0-beta.7 còn áp dụng cho cả recovery hint chỉ nhắc tới snapshot. Snapshot ID
+cause. Các phiên bản trước in hướng dẫn đó cho mọi raw error chứa `snapshot` mà
+chúng không nhận diện được cụ thể hơn. Từ v3.3.0,
+row lỗi còn ghi lại một error class của hệ điều hành đã được redact, và terminal
+chỉ gợi ý giải phóng dung lượng khi disk thật sự đầy. Lỗi snapshot không có mã
+lỗi hệ điều hành sẽ hướng dẫn chạy `ak update -V`, rồi `ak doctor`, và báo lỗi
+kèm support bundle. Snapshot ID
 được in chứng minh ít nhất một capture trước đó đã thành
 công. Nó không chứng minh có partial write, và một capture sau vẫn có thể lỗi vì
 dung lượng, ACL hoặc security software, Claude path bị lock hoặc không đọc được,
@@ -121,12 +124,21 @@ $report = Get-ChildItem "$env:USERPROFILE\.agentkit\support\update-report-*.md" 
 
 $report.FullName
 Select-String -Path $report.FullName `
-  -Pattern '^### engineer \[claude-code\]$','^- Detail:','^- Snapshot:'
+  -Pattern '^### engineer \[claude-code\]$','^- Detail:','^- Snapshot:','^- Error class:'
 ```
 
-Chỉ chia sẻ các dòng `- Detail:` và `- Snapshot:` liên quan. Hãy redact username,
-địa chỉ email, project path, token và diagnostics không liên quan. Khi chưa có
-raw `- Detail:`, hãy giữ nguyên trạng thái chưa xác định nguyên nhân.
+Dòng `- Error class:`, ví dụ
+`- Error class: sharing_violation (op: open, code: ERROR_SHARING_VIOLATION)`,
+nêu nguyên nhân từ hệ điều hành mà không chứa path, nên có thể chia sẻ nguyên
+văn. Các giá trị này cũng xuất hiện dưới dạng `error_class`, `error_op` và
+`error_code` trên row lỗi của `ak update --json`. Trên Windows, code là tên Win32
+(code không có trong danh sách hiển thị dạng `WIN32_<n>`); trên hệ điều hành khác
+là tên errno như `ENOSPC`.
+
+Chỉ chia sẻ các dòng `- Detail:`, `- Snapshot:` và `- Error class:` liên quan.
+Hãy redact username, địa chỉ email, project path, token và diagnostics không
+liên quan trong `- Detail:`. Khi chưa có raw `- Detail:` hoặc error class, hãy giữ
+nguyên trạng thái chưa xác định nguyên nhân.
 
 Nếu cần thêm bằng chứng, các check sau chỉ đọc:
 
@@ -141,6 +153,32 @@ Get-PSDrive -Name C
 
 Giữ nguyên `.agentkit`, `.claude` và snapshot. Không bypass safety boundary bằng
 `--no-backup`.
+
+Khi report có dòng `- Error class:`, hãy sửa đúng nguyên nhân mà nó nêu:
+
+- `sharing_violation`: đóng Claude Code, Codex, editor và các agent session khác
+  đang dùng runtime home, đợi antivirus quét xong rồi retry. `ak update -V` cho
+  biết file đang bị lock.
+- `access_denied`: chạy `ak update -V` để xem path, bảo đảm tài khoản của bạn sở
+  hữu path đó và nó không ở chế độ read-only hay đang mở trong chương trình khác.
+- `path_too_long`: di chuyển hoặc rút ngắn file hay thư mục lồng sâu mà
+  `ak update -V` nêu ra.
+- `disk_full`: giải phóng dung lượng trên ổ đó. `ak doctor` hiển thị dung lượng
+  trống, còn `ak backups prune` xóa các snapshot cũ.
+- `read_only_filesystem`: cho phép ghi trên ổ mà `ak update -V` nêu ra.
+- `invalid_name`: tên file hoặc thư mục quá dài hoặc chứa ký tự mà hệ điều hành
+  không cho phép. Đổi tên hoặc di chuyển mục mà `ak update -V` nêu ra.
+- `not_found`: thiếu một file hoặc thư mục mà snapshot cần, do bị xóa trong lúc
+  chụp hoặc do ổ chứa kho backup không truy cập được. Chạy `ak update -V` để xem
+  path, đóng các ứng dụng đang thay đổi runtime home, ví dụ Claude Code, Codex
+  hoặc công cụ đồng bộ, và kiểm tra vị trí kho backup bằng `ak doctor`.
+- `reparse_point`: file là placeholder của dịch vụ cloud. Đặt ứng dụng đồng bộ,
+  ví dụ OneDrive, giữ file đó trên thiết bị này, hoặc chuyển nó ra khỏi runtime
+  home.
+- `os_error`: chạy `ak update -V`, rồi `ak doctor`, và báo lỗi kèm support bundle
+  nếu vẫn chưa rõ nguyên nhân.
+
+Với các lỗi khác, hãy dựa vào nội dung detail:
 
 - Nếu path bị lock hoặc không đọc được, đóng Claude Code và process đang giữ
   path đó, sửa đúng readability hoặc quyền của chính path đó rồi retry.
@@ -397,6 +435,30 @@ ak update --global --target claude-code --force --yes
 ```
 
 Sau đó, `ak doctor --json` nên báo `hook_registration` là ok.
+
+## Thư mục skills Claude Code dạng link làm dừng cập nhật
+
+AgentKit không ghi xuyên qua một thư mục Claude Code dạng link. Nếu
+`~/.claude/skills` (hoặc `agents`, `commands`, `hooks`, `rules`, `output-styles`,
+`scripts`, một thư mục skill của kit bên trong chúng, hoặc cùng đường dẫn đó dưới
+`.claude/` của project) là symlink, hoặc directory junction trên Windows, thì
+`ak update`, `ak kit init` hay `ak kit refresh` cho Claude Code native sẽ từ chối.
+Nguyên nhân thường gặp là bộ dotfiles link `~/.claude/skills` tới
+`~/.agents/skills` dùng chung.
+
+Từ v3.3.0, CLI dừng trước khi tạo snapshot khôi phục hoặc ghi xuyên qua
+link. Hãy làm theo lệnh khôi phục trong thông báo lỗi. Lệnh kiểm tra thư mục
+đích, thay link bằng thư mục thật chứa bản sao, rồi chạy lại thao tác ban đầu.
+Trên macOS và Linux, cập nhật toàn cục có thể in lệnh sau:
+
+```bash
+test -d ~/.agents/skills && rm ~/.claude/skills && mkdir ~/.claude/skills && cp -R ~/.agents/skills/. ~/.claude/skills/ && ak update -y -g
+```
+
+Trên Windows, dùng lệnh PowerShell trong thông báo lỗi. Nếu link trỏ tới
+đích không còn tồn tại, thông báo sẽ đưa lệnh riêng để thay link bằng thư mục
+trống rồi chạy lại. Nếu đích lẽ ra chứa các Skill của bạn, hãy khôi phục quyền
+truy cập vào đích trước.
 
 ## Kiểm tra kết quả
 

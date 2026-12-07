@@ -8,10 +8,11 @@ import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 
 Dùng `ak-ship` khi implementation trên feature branch đã hoàn tất và bạn muốn
 một workflow chuẩn bị branch cho review. Skill đồng bộ target branch, chạy test
-cùng review gate, cập nhật release artifact phù hợp, commit và push branch, rồi
-tạo hoặc cập nhật GitHub pull request giàu bằng chứng. Với `--merge`, Skill giao
-PR đó cho `ak-review-pr` để review, fix, reply, merge và CI convergence. Khi
-không có `--merge`, Skill không merge PR. Skill không bao giờ deploy ứng dụng.
+cùng review gate, phác thảo thay đổi và đánh giá rủi ro merge, cập nhật release
+artifact phù hợp, commit và push branch, rồi tạo hoặc cập nhật GitHub pull
+request giàu bằng chứng. Với `--merge`, Skill giao PR đó cho `ak-review-pr` để
+review, fix, reply, merge và CI convergence. Khi không có `--merge`, Skill không
+merge PR. Skill không bao giờ deploy ứng dụng.
 
 Chọn `official`, `stable` hoặc `main` cho nhánh ổn định được nhận diện, và `beta`, `dev` hoặc `next` cho nhánh phát triển được nhận diện. Với `--both`, giai đoạn ổn định chờ Beta được xác minh và vẫn kiểm tra việc promote có kéo theo thay đổi ngoài phạm vi hay không.
 
@@ -69,13 +70,14 @@ Trước khi bắt đầu:
 | `--advice` | Chạy ship-to-PR path dưới sự giám sát chỉ tư vấn của `kongming` | Lời khuyên không thay thế test, review hay security gate |
 | `--merge` | Sau khi tạo PR, chạy `ak-review-pr <PR> --fix --reply --merge` | Cần review được approve, merge hoàn tất và post-merge CI xanh trước khi hoàn tất; ở repository batch-landing, việc merge được giao cho landing owner |
 | `--skip-tests` | Bỏ test gate | Chỉ dùng khi đã có bằng chứng tương đương và ghi bằng chứng đó trong PR |
-| `--skip-review` | Bỏ pre-landing review | Giữ rủi ro review rõ ràng; không hàm ý đã approve |
+| `--skip-review` | Bỏ pre-landing review | Giữ rủi ro review rõ ràng; không hàm ý đã approve. Bước rủi ro merge vẫn chạy |
+| `--skip-risk` | Bỏ bước chấm rủi ro merge và phần giảm thiểu rủi ro | Change outline vẫn được vẽ; PR body ghi `Not assessed: --skip-risk` |
 | `--skip-journal` | Bỏ technical journal chạy nền cùng toàn bộ social step | Không soạn draft, render dry-run hay publish social; code và PR evidence gate không đổi |
 | `--skip-docs` | Bỏ docs-update task | Xác nhận thay đổi không có documentation impact bắt buộc |
 | `--social` | Sau khi PR đạt green gate bắt buộc, soạn build-in-public journal draft cho social channel đã cấu hình | Chỉ chạy khi opt-in; nếu thiếu `--yes-post`, Skill render post mà không gọi API |
 | `--yes-post` | Cho phép `--social` publish thay vì chỉ render | Không có tác dụng publish nếu thiếu `--social` |
 | `--yes-post-private` | Thêm opt-in rõ ràng lần hai để publish về private repository | Cần cả `--social` lẫn `--yes-post`; CI vẫn phải xanh |
-| `--dry-run` | Đọc trạng thái pre-flight, in pipeline dự kiến rồi dừng | Không delegate cho `kongming` hay `ak-review-pr`, mutate state, publish social content hoặc mô phỏng stable stage của `--both` |
+| `--dry-run` | Đọc trạng thái pre-flight, in pipeline dự kiến rồi dừng | Không delegate cho `kongming`, subagent chấm rủi ro merge hay `ak-review-pr`, mutate state, publish social content hoặc mô phỏng stable stage của `--both` |
 
 Hành vi technical journal tự động được resolve theo thứ tự: `--skip-journal`,
 `journal.auto` của project, `journal.auto` của user, rồi default `true`. Lỗi khi
@@ -127,31 +129,135 @@ phép tạo issue mới không.
 4. **Test và review chạy.** Test runner đã phát hiện chạy trừ khi bị skip, sau đó
    là review hai lượt critical và informational trừ khi bị skip. Test failure
    chặn ship. Finding critical cần fix, chấp nhận rủi ro rõ ràng hoặc quyết định
-   false-positive. Với `--advice`, checkpoint `kongming` thứ hai đánh giá bằng
-   chứng này trước mọi release write hoặc GitHub write.
-5. **Release artifact được cập nhật.** Version source đã phát hiện nhận patch
+   false-positive.
+5. **Thay đổi được phác thảo và chấm rủi ro merge.** Trước khi bump version,
+   commit hay push, Skill vẽ Change outline từ đúng phần diff sẽ ship. Sau đó
+   một subagent `code-reviewer` mới, chỉ đọc và chưa thấy cuộc hội thoại, xếp
+   rủi ro merge vào mức `low`, `medium` hoặc `high`. Skill tự giảm những rủi ro
+   xử lý được trong phạm vi PR và chấm lại tối đa một lần. Mức `high` chỉ được
+   báo, không chặn ship. Với `--advice`, checkpoint `kongming` thứ hai xem bằng
+   chứng test, review và rủi ro trước mọi release write hoặc GitHub write.
+6. **Release artifact được cập nhật.** Version source đã phát hiện nhận patch
    bump mặc định; thay đổi đáng kể cần quyết định minor hay patch. Changelog hiện
    có nhận entry được tạo.
-6. **Journal, docs và plan state được xử lý.** Journal và official docs task chạy
+7. **Journal, docs và plan state được xử lý.** Journal và official docs task chạy
    nền trừ khi bị skip. Plan đã resolve chỉ được check và đánh dấu completed khi
    bằng chứng hỗ trợ; index vẫn active đến khi merge.
-7. **Mọi thay đổi chủ đích được commit và push.** Skill chỉ stage những thay
+8. **Mọi thay đổi chủ đích được commit và push.** Skill chỉ stage những thay
    đổi đã review của task (`git add -- <owned-paths>`), và chỉ lấy hunk của task
    khi một tệp còn chứa chỉnh sửa của người khác. Tệp chưa commit không liên quan
    và phần đã stage từ trước được giữ nguyên. Sau đó Skill quét secret trong
    staged diff, tạo conventional commit và push bình thường, không force.
-8. **PR được tạo hoặc cập nhật.** Body ghi end-to-end work, delegation, decision,
-   plan deviation, evidence, checklist, human action, linked issue và ship mode
-   bằng writing language đã cấu hình. Title vẫn là conventional commit tiếng Anh.
-9. **Plan linkage được ghi.** Khi plan đã finalize, index ghi số PR để merge
-   workflow sau này đóng plan an toàn.
-10. **Review và merge tùy chọn hội tụ.** Với `--merge`, `ak-review-pr` sở hữu PR
+9. **PR được tạo hoặc cập nhật.** Body ghi end-to-end work, change outline,
+   delegation, decision, plan deviation, evidence, rủi ro merge, checklist, human
+   action, linked issue và ship mode bằng writing language đã cấu hình. Title
+   vẫn là conventional commit tiếng Anh.
+10. **Plan linkage được ghi.** Khi plan đã finalize, index ghi số PR để merge
+    workflow sau này đóng plan an toàn.
+11. **Review và merge tùy chọn hội tụ.** Với `--merge`, `ak-review-pr` sở hữu PR
     review, fix, reply, merge readiness, merge và post-merge CI. Ship dừng trừ
     khi Skill này báo approve, merge hoàn tất và CI xanh.
-11. **Dual-target ship tiến hành thận trọng.** Với `--both`, beta stage chạy
+12. **Dual-target ship tiến hành thận trọng.** Với `--both`, beta stage chạy
     trước. Stable stage chỉ bắt đầu sau khi có beta PR và, với `--merge`, CI của
     merge đó đã xanh. Repository dùng promotion có thể thay vào đó báo stable
     stage đang chờ beta merge.
+
+## Đọc Change outline và rủi ro merge
+
+Trước khi commit bất cứ thứ gì, `ak-ship` đưa cho người merge PR hai thứ: một
+bức tranh về hình dạng thay đổi, và mức rủi ro merge được chấm theo năm tiêu
+chí. Cả hai nằm trong PR body, dưới `## Change outline` và `## Merge risk`
+(PR viết tiếng Việt dùng heading `## Phác thảo thay đổi` và `## Rủi ro merge`).
+
+### Change outline
+
+Outline là bức tranh nhỏ nhất đủ nói lên ý chính của thay đổi, để reviewer nắm
+được mà không cần mở từng tệp đã sửa. Outline dùng đúng tên trong diff, đánh dấu
+phần mới (`+`), phần đổi (`~`) và phần bị xóa (`-`), dài không quá khoảng 25
+dòng. Thường một hình là đủ, tối đa hai:
+
+- **Thay đổi UI:** cây component, kèm state hoặc hook mà từng component sở hữu.
+- **Thay đổi backend:** cây lời gọi từ điểm vào (request handler, CLI command,
+  job hoặc hook) xuống tới từng side effect.
+- **Refactor hoặc di chuyển:** cây thư mục nông cho thấy phần nào được chuyển,
+  tách hoặc gộp.
+- **Sửa một cấu trúc có sẵn:** chính cấu trúc đó dưới dạng khối `diff`.
+- **Mermaid:** chỉ dùng khi cây không diễn tả nổi, ví dụ chuỗi tương tác giữa
+  nhiều bên hoặc state machine.
+- **Thay đổi nhỏ** (một tệp, không đổi hành vi): `None: <lý do>`.
+
+Subagent chấm điểm đối chiếu outline với diff, và Skill sửa outline khi hai bên
+không khớp.
+
+### Tiêu chí và mức rủi ro merge
+
+Subagent đánh giá từng tiêu chí dựa trên diff và bằng chứng đi kèm, không dựa
+vào mô tả PR. Mỗi tiêu chí nhận một kết luận: `clear` (reviewer không cần dò
+thêm), `watch` (đáng xem lại, chưa phải lỗi đã biết) hoặc `risk` (có đường cụ
+thể để PR gây hại sau khi merge). Mỗi `watch` hoặc `risk` phải chỉ ra ít nhất
+một `path:line`.
+
+| Tiêu chí | Câu hỏi | Điều làm mức tăng lên |
+| --- | --- | --- |
+| Alignment | Code có làm đúng điều PR nói, và chỉ điều đó? | Giả định chưa được nêu là `watch`; sửa tiện tay ngoài mục đích, hoặc hành vi trái với issue hay plan là `risk`. |
+| Impact | Nếu sai thì hỏng gì, ảnh hưởng tới ai? | Đo theo thứ code chạm tới, không theo số dòng. Đường dẫn nhạy cảm luôn từ `watch` trở lên dù diff nhỏ đến đâu, và thành `risk` khi hành vi của nó thay đổi. |
+| Verification | Điều gì chứng minh nó chạy đúng? | Coverage gián tiếp hoặc thiếu screenshot UI là `watch`; hành vi thay đổi mà không có test hay bằng chứng kiểm tra thủ công, hoặc test bị skip, là `risk`. |
+| Rollback cost | Có hoàn tác được không, và bằng cách nào? | Revert cần thêm một bước là `watch`; thay đổi một chiều, như dữ liệu bị ghi đè hoặc artifact đã publish, mà diff không có đường khôi phục là `risk`. Luôn ghi các bước xử lý sự cố. |
+| Error detection | Nếu hỏng khi dùng thật, ai phát hiện và khi nào? | Lỗi chỉ hiện trong log là `watch`; đường chạy có thể hỏng âm thầm là `risk`. |
+
+Đường dẫn nhạy cảm với Impact gồm: xác thực và phân quyền; thanh toán và quyền
+sử dụng; dữ liệu cá nhân, secret và mã hóa; migration schema hoặc dữ liệu; bump
+dependency hoặc lockfile; cấu hình hạ tầng, CI, deploy và release; luồng cài
+đặt hoặc cập nhật có ghi tệp của người dùng; và contract công khai của API, CLI
+hoặc định dạng tệp.
+
+Mức rủi ro suy ra từ các kết luận:
+
+- `high`: Impact là `risk` và Verification hoặc Rollback cost không phải
+  `clear`; hoặc có hai tiêu chí bất kỳ là `risk`.
+- `low`: Impact và Verification đều `clear`, và không tiêu chí nào là `risk`.
+- `medium`: mọi trường hợp còn lại.
+
+Risk card và PR body không bao giờ in con số, trọng số hay điểm; chính các kết
+luận cùng bằng chứng là lời giải thích. Mỗi gap được link tới commit đã push.
+Khi PR body viết bằng ngôn ngữ khác, heading được dịch, nhưng `Rating:`, `low`,
+`medium`, `high`, tên năm tiêu chí, `clear`, `watch`, `risk`, `gaps:`,
+`incident:` và `Not assessed:` vẫn giữ tiếng Anh.
+
+### Phần giảm thiểu rủi ro được phép sửa gì
+
+Trước khi chốt mức rủi ro, Skill có thể giảm rủi ro, nhưng chỉ trong những hunk
+do chính task này viết:
+
+- Chuyển một chỉnh sửa tiện tay sang branch local riêng,
+  `<branch>-driveby-<topic>`, thay vì xóa, rồi nêu tên branch đó trong mục việc
+  cần người xử lý. Skill chỉ push branch này khi bạn yêu cầu.
+- Thêm test cho đường thay đổi chưa được cover, rồi chạy lại các test liên quan.
+- Làm lộ ra lỗi âm thầm bằng tín hiệu nhỏ nhất mà code đang dùng, như giá trị
+  lỗi trả về, cảnh báo, dòng log hoặc metric.
+- Đề xuất tách PR khi PR quá lớn để review, và chỉ thực sự tách khi yêu cầu hoặc
+  plan đã cho phép.
+
+Để hạ mức rủi ro, Skill không bao giờ đổi chức năng chính của PR, bỏ tính năng,
+nới lỏng hay skip test, chạm vào tệp ngoài task hoặc viết lại history đã
+publish. Gap cần tới những việc đó sẽ được giữ nguyên trong PR body.
+
+### Khi nào bước này chạy
+
+| Điều kiện | Hành vi |
+| --- | --- |
+| Mặc định | Vẽ outline, chấm điểm, giảm thiểu rủi ro và chấm lại tối đa một lần. Lần chấm lại cũng review critical phần code vừa sửa để giảm thiểu. |
+| `--skip-risk` | Chỉ vẽ outline; mục rủi ro merge ghi `Not assessed: --skip-risk`. |
+| `--skip-review` | Vẫn chạy; flag đó chỉ bỏ pre-landing review. |
+| `--skip-tests` | Vẫn chạy; phần giảm thiểu nào sửa code thì chạy lại các test bị ảnh hưởng. |
+| `--dry-run` | Chỉ báo bước này sẽ chạy, không spawn subagent chấm điểm và không sửa gì. |
+| `--both`, stable stage | Chấm theo stable target, không giảm thiểu, và dùng lại risk card của beta khi diff không đổi. |
+| Không spawn được subagent chấm điểm | Cảnh báo một lần và ghi `Not assessed: <lý do>`; session chính không bao giờ tự chấm thay. |
+
+Mức `high` hoặc đề xuất tách PR cũng xuất hiện trong mục việc cần người xử lý.
+Mức rủi ro giúp người merge quyết định, chứ không quyết định thay. Với
+`--merge`, `ak-review-pr` đọc mục rủi ro merge trong PR body và vẫn áp dụng các
+gate merge readiness của riêng nó.
 
 ## Land qua batch-landing owner
 
@@ -185,6 +291,8 @@ Pipeline có thể tạo hoặc sửa tất cả mục sau:
 - Local merge state, conflict resolution, source fix, version file, changelog,
   journal, docs và plan file.
 - Một hoặc nhiều local commit, gồm review fix và ship commit cuối.
+- Một branch local riêng cho mỗi chỉnh sửa tiện tay mà bước giảm thiểu rủi ro
+  merge chuyển ra khỏi PR; branch này chỉ được push khi bạn yêu cầu.
 - Remote feature branch qua push bình thường.
 - GitHub issue khi không tìm thấy issue liên quan.
 - Một pull request hoặc, với `--both`, hai pull request, hay title cùng body của
@@ -216,6 +324,8 @@ Kết quả hoàn chỉnh nên có:
 - Số issue đã link hoặc tạo.
 - Kết quả target merge, test command cùng số lượng và review finding hoặc bằng
   chứng skip rõ ràng.
+- Mức rủi ro merge và việc có chấm lại hay không, hoặc `skipped (--skip-risk)`
+  hay `not assessed` kèm lý do.
 - Kết quả version change, changelog, journal, docs và plan khi phù hợp.
 - Final commit SHA, remote branch đã push và từng PR URL đã validate.
 - Trạng thái advice checkpoint khi yêu cầu `--advice`, cùng review verdict,
@@ -237,6 +347,7 @@ task, commit, push, issue và PR trên repository live.
 | Không phát hiện test runner | Cung cấp project command hoặc skip rõ ràng với bằng chứng trước đó; đừng claim test đã pass. |
 | Target merge conflict | Giải quyết conflict đã hiển thị với context repository, chạy lại check liên quan rồi tiếp tục. |
 | Xuất hiện finding review critical | Sửa và chạy lại test, chấp nhận rủi ro cụ thể rõ ràng hoặc ghi lý do đó là false positive. |
+| Rủi ro merge ở mức `high` | Đọc các gap, bước xử lý sự cố trong PR body và việc cần người xử lý đi kèm. Mức rủi ro giúp quyết định merge, không chặn merge. |
 | Phát hiện secret trong staged diff | Loại bỏ, rotate nếu đã lộ, cập nhật ignore rule và quét lại trước commit. |
 | Push bị từ chối | Kiểm tra remote history, dùng rebase không phá hủy khi phù hợp và retry một lần không force. |
 | Thiếu hoặc chưa xác thực `gh` | Branch có thể đã được push; cài hoặc xác thực `gh`, rồi tạo hoặc cập nhật PR theo body contract bắt buộc. |
