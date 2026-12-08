@@ -229,7 +229,7 @@ các bề mặt hoạt động khác nhau:
 | DeepSeek Harness | Target Kit registry đã ký với projection native dưới `<project>/.dsh/`, đồng thời hỗ trợ dispatch Skill qua `ak run --target dsh`. Setup ghi adapter đã bật và resolve `AGENTKIT_DSH_BIN` hoặc `dsh`; setup không cài package Kit. Hãy xác nhận đích user-scope từ install summary. Command và export không được hỗ trợ vẫn là sidecar không hoạt động. Cài từ nguồn cục bộ vẫn khả dụng cho development và CI. |
 | Grok Build | Target Kit registry đã ký với projection native. Rule, Skill, Agent và Hook được hỗ trợ nằm dưới `<project>/.grok` hoặc `${GROK_HOME:-~/.grok}`; metadata lifecycle nằm riêng dưới `<project>/.agentkit/adapters/grok/<kit>` hoặc `${AGENTKIT_HOME:-~/.agentkit}/adapters/grok/<kit>`. Script dùng cho Hook của Kit có bản sao chạy được dưới `.grok/hooks/scripts/`, nằm cạnh các tệp Hook để đường dẫn tương đối trong `require('../scripts/...')` trỏ đến đúng script; cài đặt và refresh giữ chúng luôn mới, gỡ cài đặt sẽ xóa chúng. Command và export không được hỗ trợ vẫn là sidecar không hoạt động. Cài từ nguồn cục bộ vẫn khả dụng cho development và CI. |
 | Pi | Projection Kit `--target pi` đã đăng ký ở source. `ak setup --adapter` và onboard `--target` liệt kê `pi` như Kit target chỉ emit. Bản cài project ghi Skill portable `ak-<slug>` dưới `.pi/skills/`, Agent đã remap dưới `.pi/agents/`, rule thuộc sở hữu dưới `.pi/rules/` và extension first-party dưới `.pi/extensions/`. Bản cài global có điều kiện ghi trực tiếp dưới profile Pi coding-agent đang hoạt động. Pi vẫn là spike cho dispatch: không có `ak run --target pi`, không wrap harness đầy đủ, không ghi `.pi/commands/`, và sidecar không hoạt động vẫn nằm trong lifecycle ownership. Pi giữ native TUI footer theo mặc định; AgentKit chỉ gọi `setFooter` khi được truyền `statuslineMode` khác `none` một cách tường minh. |
-| Oh My Pi | Target cài native cho scope project hoặc người dùng, đồng thời hỗ trợ dispatch Skill không tương tác qua `ak run --target omp`. Skill, Agent, rule và instruction của Kit dùng các bề mặt discovery native của OMP; export không được hỗ trợ vẫn là sidecar không hoạt động. Oh My Pi tự quản backend và credential đã cấu hình. |
+| Oh My Pi | Target cài native cho scope project hoặc người dùng, đồng thời hỗ trợ dispatch Skill không tương tác qua `ak run --target omp`. Skill, Agent, rule và instruction của Kit dùng các bề mặt discovery native của OMP. Hỗ trợ Hook ở mức một phần: các Hook được hỗ trợ chạy qua một extension do AgentKit sở hữu trong `extensions/agentkit-<kit>/` mà OMP tự discover, nên `settings.json` và `config.yml` không bị thay đổi. Các export không được hỗ trợ khác vẫn là sidecar không hoạt động. Oh My Pi tự quản backend và credential đã cấu hình. |
 | OpenCode | Projection native (Production, kênh beta). Skill, Agent và command nằm dưới `<project>/.opencode/` hoặc `$XDG_CONFIG_HOME/opencode` (mặc định `~/.config/opencode`, ghi đè bằng `AGENTKIT_OPENCODE_HOME`), còn rule được gộp vào một phần Kit có marker giới hạn trong `AGENTS.md`, và gỡ cài đặt chỉ xoá phần đó. Agent được projection với `mode: subagent` và không có model, nên model của session hoặc `opencode.json` được áp dụng. Từ `v3.3.0-beta.17`, MCP server của Kit được gộp vào `opencode.json` của project hoặc global, với quyền sở hữu theo từng server. Từ `v3.3.0-beta.20`, Hook chạy trên OpenCode 2.x qua một plugin do AgentKit sở hữu trong `plugins/agentkit-<kit>/`. Hook trên OpenCode 1.x, status line, output style, schema và script vẫn là sidecar không hoạt động. OpenCode cũng nạp `.claude/skills` và `.agents/skills`, nên một Skill Claude Code hoặc Codex cùng tên sẽ được hiển thị hai lần; bản cài theo dự án cảnh báo kèm đường dẫn bị trùng và giữ nguyên cả hai bản. |
 
 ### Projection và discovery trên Pi
@@ -284,10 +284,43 @@ của project, giới hạn bởi `<!-- AGENTKIT-OMP:START:<kit> -->` và
 Với `--global`, AgentKit phân giải root OMP theo thứ tự:
 `AGENTKIT_OMP_HOME`, `OMP_HOME`, `PI_CODING_AGENT_DIR`, rồi `~/.omp/agent`.
 Các thư mục `skills/`, `agents/`, `rules/` cùng `AGENTS.md` nằm dưới root đã
-phân giải. Command, Hook, schema, script, file status line và các bề mặt Kit
-không được hỗ trợ khác được giữ ở trạng thái không hoạt động dưới
+phân giải. Command, schema, file status line và các bề mặt Kit không được hỗ
+trợ khác được giữ ở trạng thái không hoạt động dưới
 `.agentkit/adapters/omp/<kit>/sidecars/` thay vì được project thành behavior
 native của OMP.
+
+Hook của Kit chạy qua một extension OMP do AgentKit sở hữu. Bản cài ghi
+`.omp/extensions/agentkit-<kit>/`, hoặc `extensions/agentkit-<kit>/` dưới root
+global đã phân giải, gồm entry point của extension (`index.ts`), các manifest
+Hook (`hooks.json` và `session-end.json`), bridge dùng chung, các script Hook và
+một runtime marker có giá trị `omp`. OMP tự nạp mọi `extensions/*/index.ts` mà
+nó tìm thấy, nên AgentKit không sửa `settings.json` hay `config.yml`. Extension
+dùng lại allowlist Hook đã review của Pi và ánh xạ các event sau:
+
+| Event Hook của Kit | Event OMP | Hành vi |
+| --- | --- | --- |
+| `PreToolUse` | `tool_call` | Exit `2` hoặc quyết định deny sẽ chặn tool; input đã sửa được trả lại cho OMP. |
+| `PostToolUse` | `tool_result` | Chạy sau khi tool hoàn tất. |
+| `SessionStart` | `session_start` | Chạy mà không có nguồn khởi động (source). |
+| `UserPromptSubmit` | `input` và `before_agent_start` | Một lệnh block sẽ dừng prompt. |
+| `Stop` | `session_stop` | Chỉ quan sát; block ở Stop không làm session tiếp tục. |
+| `PreCompact` | `session_before_compact` | Chạy mà không có trigger. |
+| `SessionEnd` | `session_shutdown` | Chỉ chạy các Hook đã review là session heartbeat và self-improve recorder. |
+
+Các event khác và handler chưa được review được báo là không bridge. Hook fail
+open, trừ khi có lệnh block rõ ràng. OMP chỉ cho các handler lúc tắt khoảng hai
+giây, nên một Hook `SessionEnd` chậm hơn vẫn tiếp tục chạy sau khi OMP thoát và
+kết quả của nó không được báo lại. Kit có closure Hook thiếu ngưỡng bảo mật bắt
+buộc, hoặc không có manifest Hook, sẽ giữ các file Hook ở dạng sidecar không
+hoạt động. Extension được kiểm chứng với các dạng event OMP đã ghi lại, chứ
+không phải bằng cách chạy chính OMP.
+
+Bản cài OMP tạo trước khi có extension này vẫn giữ Hook ở dạng sidecar không
+hoạt động. Hãy refresh bằng `ak kit init <kit> --target omp --yes`, thêm
+`--global` với bản cài global, rồi khởi động lại OMP. `ak doctor` báo tình trạng
+này qua check **Oh My Pi hooks** (`omp_hooks_active`): check nêu các guard không
+hoạt động của từng Kit bị ảnh hưởng và lệnh refresh chính xác. Gỡ Kit sẽ xóa
+extension của nó và giữ nguyên setting của OMP.
 
 Cài đặt và dispatch là hai tuyến riêng. `ak kit init ... --target omp` tạo
 projection Kit để runtime discover; `ak run <kit>/<skill> --target omp` chạy
