@@ -1,0 +1,210 @@
+---
+title: Giữ máy luôn phản hồi nhanh
+description: Dùng ak host status, ak host watch và ak host gate để điều tiết các bản build, bộ test và agent chạy song song, để ổ đĩa, CPU và dung lượng trống không bao giờ cạn.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Khi nhiều agent, bản build và bộ test cùng chạy trên một máy, ổ đĩa thường bị
+quá tải trước CPU hay bộ nhớ, và một ổ đĩa đầy sẽ làm mọi thứ dừng lại. Các
+lệnh `ak host` gộp mức tải của máy thành một kết luận (verdict) và cho các lệnh
+nặng chờ đến khi máy kham nổi:
+
+1. [`ak host status`](../reference/cli/host/status) cho bạn biết có nên bắt đầu
+   thêm việc nặng hay không.
+2. [`ak host watch`](../reference/cli/host/watch) giữ một watcher dùng chung cho
+   cả máy, liên tục ghi verdict đó để mọi runtime đọc được ngay.
+3. [`ak host gate`](../reference/cli/host/gate) chạy một lệnh nặng khi máy
+   không còn quá tải, với độ ưu tiên thấp trong lúc máy đang bận.
+
+Không lệnh nào truy cập mạng, và đều an toàn khi gọi từ script. Ngoài lệnh bạn
+giao cho gate, chúng chỉ đọc thông tin của máy và ghi các file riêng của
+watcher.
+
+## Đọc verdict
+
+```bash
+ak host status
+ak host status --json
+```
+
+Verdict là tín hiệu nghiêm trọng nhất trên máy:
+
+| Verdict | Ý nghĩa | Nên làm gì |
+| --- | --- | --- |
+| `go` | Không chỉ số nào vượt ngưỡng throttle. | Bắt đầu việc nặng. |
+| `throttle` | Thời gian ổ đĩa bận từ 70% hoặc độ trễ từ 50 ms, CPU từ 85%, hoặc bộ nhớ từ 88%. | Thêm tối đa một việc nặng nữa. |
+| `hold` | Thời gian ổ đĩa bận từ 90% hoặc độ trễ từ 100 ms, CPU từ 95%, hoặc bộ nhớ từ 95%. | Không bắt đầu việc nặng mới; chờ rồi kiểm tra lại. |
+| `clean` | Một volume đang được theo dõi còn ít dung lượng trống hơn mức sàn của nó. | Giải phóng dung lượng trước khi chạy thêm việc nặng. |
+| `unknown` | Không đo được chỉ số tải nào. | Chạy từng việc nặng một. |
+
+Mọi verdict đều thoát với mã `0`, vì vậy hãy đọc verdict từ output chứ không
+phải từ exit status. Với `--json`, hãy đọc `verdict`, các `reasons` của nó và
+`top_io`, tức năm process đang đọc ghi nhiều nhất kèm worktree và agent runtime
+của chúng. Chỉ số nào không đọc được sẽ là `null` kèm lý do, không bao giờ bị
+đoán; ví dụ trên macOS chỉ có thông lượng ổ đĩa.
+
+<Callout title="Thay đổi các ngưỡng">
+  `AK_HOST_THRESHOLDS` ghi đè các ngưỡng `throttle` và `hold`, ví dụ
+  `AK_HOST_THRESHOLDS=cpu_hold=98,cpu_throttle=90`. Khoá nào bạn bỏ trống sẽ
+  giữ giá trị mặc định. Xem [`ak host`](../reference/cli/host) để biết mọi khoá.
+</Callout>
+
+## Giữ một watcher luôn chạy
+
+Khi không có watcher, mỗi lần gọi `status` hoặc `gate` sẽ đo máy trong khoảng
+ba giây. Hãy chạy một watcher cho mỗi máy để chúng đọc ngay một snapshot mới:
+
+```bash
+ak host watch --detach            # start it in the background
+ak host watch --detach --notify   # also show a desktop notification on hold or clean
+ak host watch --stop              # stop it
+```
+
+Lệnh `ak host watch` thứ hai chỉ báo watcher đang chạy rồi thoát, nên gọi nó từ
+mọi phiên đều an toàn. Watcher tự dừng sau `--idle-exit` (mặc định 30 phút) khi
+không còn process agent runtime nào chạy. Hook `host-pressure-reminder` của
+Engineer Kit tự khởi động một watcher và nhắc agent điều tiết các lệnh nặng;
+xem [Engineer Hooks](../kits/engineer/hooks).
+
+`ak host status` chỉ dùng snapshot của watcher khi snapshot chưa quá 15 giây và
+được tạo với cùng mức sàn dung lượng trống và cùng các volume như lần gọi hiện
+tại; nếu không, lệnh sẽ tự đo (`source: sampled` thay vì `source: watcher`).
+Thêm `--fresh` để đo ngay.
+
+## Chạy lệnh nặng qua gate
+
+Đặt `ak host gate --` trước các lệnh build, bộ test, preflight và cài đặt:
+
+```bash
+ak host gate -- pnpm build
+ak host gate -- go test ./...
+ak host gate --max-wait 10m -- ./gradlew build
+```
+
+Trước khi chạy lệnh, gate kiểm tra verdict:
+
+- Với `hold` hoặc `clean`, gate chờ với thời gian tăng dần (15 giây, 30 giây,
+  rồi 60 giây) và in một dòng cho mỗi lần chờ, nêu verdict, lý do và process
+  đọc ghi nhiều nhất.
+- Với `throttle`, `go` hoặc `unknown`, gate chạy lệnh ngay.
+- Sau `--max-wait` (mặc định 30 phút), gate vẫn chạy lệnh kèm một cảnh báo, nên
+  gate không bao giờ làm treo script. `--max-wait 0` bỏ qua hoàn toàn bước kiểm
+  tra.
+
+Lệnh giữ nguyên input và output của terminal, `Ctrl-C` vẫn đến được lệnh, và
+exit status của lệnh được trả về nguyên vẹn. `--pause-on-hold` còn tạm dừng lệnh
+đang chạy khi hai lần kiểm tra cách nhau 30 giây đều đọc được `hold`, và cho
+chạy tiếp khi hết `hold` hoặc sau `--max-pause` (mặc định 10 phút). Tuỳ chọn này
+hợp với build và cài đặt; một bộ test có timeout có thể tính cả thời gian bị
+tạm dừng.
+
+### Khi nào lệnh chạy với độ ưu tiên thấp
+
+Từ AgentKit CLI `v3.4.0-beta.5`, gate chỉ hạ độ ưu tiên CPU và I/O của lệnh khi
+máy đang chịu tải trước lúc lệnh bắt đầu: gate đã phải chờ vì `hold` hoặc
+`clean`, hoặc verdict là `throttle`. Với `go` hoặc `unknown`, và với
+`--max-wait 0`, lệnh chạy với độ ưu tiên bình thường. Khi quy tắc mặc định chọn
+độ ưu tiên thấp, gate in một dòng giải thích lý do và cách chạy lại với độ ưu
+tiên bình thường.
+
+Quyết định được đưa ra theo thứ tự sau:
+
+1. `--low-priority` hoặc `--low-priority=false` trên dòng lệnh luôn được ưu
+   tiên.
+2. Nếu không có cờ đó, `AK_HOST_LOW_PRIORITY` quyết định: `auto` (mặc định) áp
+   dụng quy tắc theo mức tải ở trên, `on` (hoặc `true`, `1`, `yes`, `always`)
+   luôn hạ độ ưu tiên, còn `off` (hoặc `false`, `0`, `no`, `never`) không bao
+   giờ hạ. Giá trị không phân biệt hoa thường. Giá trị không hợp lệ sẽ in một
+   cảnh báo và quay về `auto`.
+
+```bash
+ak host gate --low-priority -- pnpm install          # always low
+ak host gate --low-priority=false -- pnpm build      # never low
+AK_HOST_LOW_PRIORITY=off ak host gate -- pnpm build  # same, from the environment
+```
+
+Độ ưu tiên thấp nghĩa là lớp ưu tiên below-normal kèm độ ưu tiên I/O thấp trên
+Windows, `nice 10` kèm lớp I/O idle trên Linux, và `taskpolicy -b` trên macOS.
+Các process con đều thừa hưởng mức ưu tiên này.
+
+<Callout type="warning" title="macOS và các daemon build">
+  Trên Apple Silicon, `taskpolicy -b` giữ lệnh trên các nhân tiết kiệm điện,
+  chậm hơn nhiều lần với việc CPU chạy song song. Một daemon do lệnh khởi động,
+  như daemon Gradle hoặc Kotlin, vẫn giữ mức ưu tiên đó sau khi gate thoát.
+  Hãy thêm `--no-daemon` cho các bản build như vậy, hoặc dùng
+  `--low-priority=false`.
+</Callout>
+
+## Đặt mức sàn dung lượng trống
+
+Verdict chuyển thành `clean` khi một volume đang được theo dõi còn ít dung
+lượng trống hơn mức sàn của nó. Mức sàn mặc định là 25 GB. Nếu không có mục
+riêng cho volume, mức sàn của volume giảm xuống một phần tư dung lượng của nó
+khi con số đó nhỏ hơn, nên một tmpfs `/tmp` 16 GB chỉ cần 4 GB trống và không
+chặn lệnh khi phần lớn còn trống.
+
+Đặt mức sàn bằng `--min-free-gb` cho một lệnh, hoặc `AK_HOST_MIN_FREE_GB` cho
+mọi lệnh. Dùng một con số cho mọi volume, và thêm các mục `path=GB` cho volume
+cần mức sàn riêng. Mục riêng cho volume áp dụng chính xác cho toàn bộ volume
+chứa path đó:
+
+```bash
+ak host status --min-free-gb 10
+ak host gate --min-free-gb 25,/tmp=5 -- pnpm build
+export AK_HOST_MIN_FREE_GB=25,/tmp=5
+```
+
+Mức sàn không hợp lệ được xử lý khác nhau tuỳ lệnh:
+
+- `ak host status` và `ak host watch` thoát với mã `2` trước khi đo nếu
+  `AK_HOST_MIN_FREE_GB` không hợp lệ, kể cả `ak host watch --stop`. Hãy sửa hoặc
+  bỏ biến đó, hoặc truyền một giá trị hợp lệ như `--min-free-gb 25`.
+- `ak host gate` in một cảnh báo và dùng mức sàn mặc định, nên một biến sai
+  không bao giờ chặn lệnh chạy qua gate. Cờ `--min-free-gb` không hợp lệ vẫn
+  thoát với mã `2`.
+
+## Chọn các volume cần theo dõi
+
+Mặc định các lệnh theo dõi thư mục làm việc, thư mục home, thư mục tạm và, trên
+Windows, mọi ổ đĩa cố định. Thay danh sách đó bằng `--path` (lặp lại được) trên
+`ak host status` hoặc `ak host watch`, hoặc bằng `AK_HOST_PATHS` cho cả ba lệnh.
+`ak host gate` không có cờ `--path` và chỉ đọc `AK_HOST_PATHS`. `AK_HOST_PATHS`
+nhận các path tuyệt đối, phân tách giống `PATH` (`:` trên macOS và Linux, `;`
+trên Windows); mục nào là path tương đối sẽ bị bỏ qua kèm cảnh báo.
+
+```bash
+ak host watch --detach --path . --path /tmp
+export AK_HOST_PATHS="$HOME/projects:/tmp"
+```
+
+## Đặt biến môi trường ở nơi agent khởi động
+
+Watcher đang chạy giữ nguyên mức sàn và các volume lúc nó khởi động, và Hook của
+Engineer Kit khởi động watcher mà không truyền cờ nào. Gate và `status` chỉ dùng
+snapshot của watcher khi mức sàn và các volume khớp với của chúng, nếu không
+chúng sẽ tự đo. Vì vậy hãy đặt các biến trong shell profile hoặc môi trường mà
+agent khởi động từ đó, thay vì dùng cờ cho từng lần gọi:
+
+```bash
+# ~/.zshrc or ~/.bashrc
+export AK_HOST_MIN_FREE_GB=25,/tmp=5
+export AK_HOST_PATHS="$HOME/projects:/tmp"
+export AK_HOST_LOW_PRIORITY=auto
+```
+
+Sau khi thay đổi, hãy khởi động lại watcher để nó nhận giá trị mới:
+
+```bash
+ak host watch --stop
+ak host watch --detach
+```
+
+## Tra cứu nhanh
+
+| Biến | Lệnh đọc biến | Giá trị | Cờ ghi đè |
+| --- | --- | --- | --- |
+| `AK_HOST_MIN_FREE_GB` | `status`, `watch`, `gate` | `25` hoặc `25,/tmp=5` | `--min-free-gb` |
+| `AK_HOST_PATHS` | `status`, `watch`, `gate` | Các path tuyệt đối phân tách giống `PATH` | `--path` (chỉ `status` và `watch`) |
+| `AK_HOST_THRESHOLDS` | `status`, `watch`, `gate` | Các mục `key=value` như `cpu_hold=98` | không có |
+| `AK_HOST_LOW_PRIORITY` | `gate` | `auto`, `on`, `off` | `--low-priority` |
