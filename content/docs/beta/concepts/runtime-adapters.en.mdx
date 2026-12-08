@@ -231,7 +231,7 @@ surfaces differ:
 | DeepSeek Harness | Signed registry Kit target with native projection under `<project>/.dsh/`, plus Skill dispatch through `ak run --target dsh`. Setup records the enabled adapter and resolves `AGENTKIT_DSH_BIN` or `dsh`; it does not install Kit packages. Confirm the user-scope destination from the install summary. Commands and unsupported exports remain inactive sidecars. Explicit local-source installs remain available for development and CI. |
 | Grok Build | Signed registry Kit target with native projection. Rules, Skills, agents, and supported Hooks go below `<project>/.grok` or `${GROK_HOME:-~/.grok}`; lifecycle metadata stays separately below `<project>/.agentkit/adapters/grok/<kit>` or `${AGENTKIT_HOME:-~/.agentkit}/adapters/grok/<kit>`. Kit hook scripts get runnable copies below `.grok/hooks/scripts/`, beside the hooks, so a hook's `require('../scripts/...')` resolves; install and refresh keep them current and uninstall removes them. Commands and unsupported exports remain inactive sidecars. Explicit local-source installs remain available for development and CI. |
 | Pi | Source-registered `--target pi` Kit projection. `ak setup --adapter` and onboard `--target` list `pi` as an emitter-only Kit target. Project installs write portable `ak-<slug>` Skills below `.pi/skills/`, remapped Agents below `.pi/agents/`, owned rules below `.pi/rules/`, and first-party extensions below `.pi/extensions/`. Conditional global installs write directly under the active Pi coding-agent profile. Pi remains a spike for dispatch: no `ak run --target pi`, no complete harness wrapper, no `.pi/commands/`, and inactive sidecars stay under lifecycle ownership. Pi keeps its native TUI footer by default; AgentKit calls `setFooter` only when an explicit non-`none` `statuslineMode` is supplied. |
-| Oh My Pi | Native install target for project or user scope, plus non-interactive Skill dispatch through `ak run --target omp`. Skills, Agents, rules, and Kit instructions use OMP-native discovery surfaces; unsupported exports remain inactive sidecars. Oh My Pi owns its configured backend and credentials. |
+| Oh My Pi | Native install target for project or user scope, plus non-interactive Skill dispatch through `ak run --target omp`. Skills, Agents, rules, and Kit instructions use OMP-native discovery surfaces. Kit Hooks run through an AgentKit-owned extension in `extensions/agentkit-<kit>/`; commands and other unsupported exports remain inactive sidecars. Oh My Pi owns its configured backend and credentials. |
 | OpenCode | Native projection (Production, beta channel). Skills, Agents, and commands go below `<project>/.opencode/` or `$XDG_CONFIG_HOME/opencode` (default `~/.config/opencode`, override `AGENTKIT_OPENCODE_HOME`), and rules merge into one marker-bounded Kit section of `AGENTS.md`; uninstall removes only that section. Agents project as `mode: subagent` without a model, so the session or `opencode.json` model applies. From `v3.3.0-beta.17`, Kit MCP servers merge into the project or global `opencode.json` with per-server ownership. From `v3.3.0-beta.20`, Hooks run on OpenCode 2.x through an AgentKit-owned plugin in `plugins/agentkit-<kit>/`. Hooks on OpenCode 1.x, the status line, output styles, schemas, and scripts stay inactive sidecars. OpenCode also loads `.claude/skills` and `.agents/skills`, so a same-named Claude Code or Codex Skill is offered twice; a project install warns with the overlapping path and touches neither. |
 
 ### Pi projection and discovery
@@ -286,10 +286,58 @@ its managed block and preserves user content.
 With `--global`, AgentKit resolves the OMP root in this order:
 `AGENTKIT_OMP_HOME`, `OMP_HOME`, `PI_CODING_AGENT_DIR`, then `~/.omp/agent`.
 The same `skills/`, `agents/`, and `rules/` directories plus `AGENTS.md` live
-below that resolved root. Commands, Hooks, schemas, scripts, status-line files,
-and other unsupported Kit surfaces stay inactive under
+below that resolved root. Commands, schemas, status-line files, and other
+unsupported Kit surfaces stay inactive under
 `.agentkit/adapters/omp/<kit>/sidecars/` instead of being projected as native
 OMP behavior.
+
+### Oh My Pi Hooks
+
+A Kit that ships Hooks gets an AgentKit-owned OMP extension in
+`extensions/agentkit-<kit>/`, below `<project>/.omp` for a project install or
+below the resolved OMP root for `--global`. It holds the bridge `index.js`, the
+Kit's merged `hooks.json`, the Hook scripts under `hooks/`, and a runtime
+marker. OMP loads it through its own `extensions/*/index.js` discovery. Your
+own extensions beside it are never touched, and uninstalling the Kit removes
+only that directory. A Kit without Hooks, or an install that skips activation,
+keeps its Hook files as inactive sidecars. The install also keeps sidecars, with
+a warning that names the next step, when `extensions/` is a symlink or not a
+directory, or when the global OMP root is the Pi agent directory (for example
+through `PI_CODING_AGENT_DIR`), so that Pi never loads the bridge. Give OMP its
+own agent home with `AGENTKIT_OMP_HOME` in that case.
+
+Each OMP event has one 25-second budget shared by all its Hooks, below OMP's
+30-second handler limit. A Hook that runs past it is stopped together with the
+processes it started, and the action continues.
+
+The bridge maps each Kit Hook event to an OMP event:
+
+| Kit Hook event | OMP event | Behavior |
+| --- | --- | --- |
+| `PreToolUse` | `tool_call` | A block fails the call; added context is returned to the model; `updatedInput` revises the call. |
+| `PostToolUse` | `tool_result` | Added context, or a block reason, is returned to the model. |
+| `SessionStart`, `SubagentStart` | `session_start` of the main session or a subagent | Context is delivered with the next prompt. |
+| `UserPromptSubmit` | `input` | Interactive and RPC modes only; print mode (`omp -p`) emits no `input` event. A block stops the prompt. |
+| `Stop` | `session_stop` (main session) | A block continues the session unless `stop_hook_active` is set. |
+| `SubagentStop` | `session_shutdown` of a subagent | Runs; it cannot block. |
+| `PreCompact` | `session.compacting` | Runs for model-summary compaction only. |
+| `SessionEnd` | `session_shutdown` of the main session | Runs detached under a watchdog, because OMP gives shutdown handlers only 2000 ms; `transcript_path` is the OMP session JSONL file. |
+
+OMP tool names are translated to the names Kit Hooks expect, for example `bash`
+to `Bash`, `read` to `Read`, and `edit` to `Edit`. `Notification` and any other
+unmapped event are reported as dropped at install. Hooks fail open on errors,
+crashes, timeouts, and malformed output; only an explicit block stops an action.
+Session switches inside a running OMP process are not mapped to
+`SessionEnd`/`SessionStart`.
+
+If an OMP install has the Kit's Hooks only as sidecars, for example after an
+older install, `ak doctor --check omp_hook_bridge` warns and names the
+`ak update --target omp --kits <kit> --yes` command (with `--global` for a
+global install) that writes the extension; restart OMP afterwards.
+
+This behavior was observed on Linux through OMP 19.4.8's own extension loader
+and runner without a model call; macOS and Windows have not been run, and a full model-driven session has not been verified end to
+end.
 
 Installation and dispatch are separate routes. `ak kit init ... --target omp`
 creates the discoverable Kit projection; `ak run <kit>/<skill> --target omp`
