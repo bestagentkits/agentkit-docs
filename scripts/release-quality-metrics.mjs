@@ -60,7 +60,8 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // v3.3.0 promotion whole-copied the docs/v3.3.0-beta.30 Beta snapshot into
     // Stable. Beta indexes guides/destructive-command-guard ahead of the next
     // promotion.
-    searchPagesPerLocaleChannel: { stable: 607, beta: 618 },
+    // Beta also indexes guides/subscription-quota.
+    searchPagesPerLocaleChannel: { stable: 607, beta: 619 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.

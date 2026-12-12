@@ -1,0 +1,194 @@
+---
+title: Sharing subscription quota
+description: Collect a coding subscription's quota windows with ak subscriptions, locally or for your MCP gateway.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+`ak subscriptions` collects the quota windows of a coding subscription, such as
+how much of a five-hour or weekly limit is used and when it resets. You opt in
+one provider account at a time. By default the snapshots stay on this machine.
+If you choose, the command reports them to your AgentKit MCP gateway, which
+merges what all your devices report so that one subscription signed in on
+several machines counts once.
+
+The collector reads the same figures as
+[`ak usage limits`](../reference/cli/usage/limits). It adds no new provider
+access. Run `ak subscriptions --help` to confirm that your `ak` build includes
+the command.
+
+## What it collects
+
+A snapshot holds quota windows and nothing else. Each window has its kind and
+duration, the used and remaining share, the reset time and a status, grouped
+by the provider's quota group and plan. The encoder can write only these
+allowlisted fields, and it checks its own output against the gateway's format
+before sending anything.
+
+A snapshot never contains a token, an email address, a file path or the
+provider's raw account id. When a gateway connection needs to tell your
+accounts apart, `ak` sends a keyed digest of the account id instead. The
+gateway issues the key, and your machine keeps it in memory for one run only.
+Every device you own therefore reports the same digest for the same account,
+and the raw id never leaves your machine.
+
+Nothing is read for the collector until you connect an account. A provider
+whose usage polling is off in your usage settings, or any provider while
+`AGENTKIT_USAGE_LIMITS_LOCAL_ONLY=1` is set, is neither read nor reported.
+
+**Privacy notes.**
+
+- Connecting is per account and opt-in. Local-only is the default.
+- Only allowlisted quota fields are reported. Tokens, emails, paths and raw
+  account ids are never sent.
+- The digest key stays in memory for one run and is never written to disk or
+  logs.
+- The local state and the gateway sign-in are stored under your AgentKit home
+  with owner-only permissions.
+- The gateway owns every read of the figures. Other clients see them only when
+  you grant access on the gateway.
+
+**Check what you can connect.**
+
+```bash
+ak subscriptions discover
+```
+
+`discover` reads each supported provider once, exactly as `ak usage limits`
+does, and lists each provider with its support status, whether it returned
+figures, its account labels and any existing connection. It sends nothing to
+the gateway. `ak subscriptions list` shows your connections and their last sync
+from local state only.
+
+**Supported providers.** The collector reports a subset of the providers that `ak usage` reads, such as
+Codex, Antigravity (`agy`) and OpenCode Go. Claude, Cursor and Grok are not
+supported yet, even though `ak usage` shows their figures locally. Reporting a
+provider's figures to a gateway waits for a review of that provider's terms and
+data handling. `discover` is the current list. Connecting an unsupported
+provider fails with `subscriptions.unsupported_provider`, and no setting works
+around it.
+
+## Connect an account
+
+**Keep it local.**
+
+```bash
+ak subscriptions connect codex
+ak subscriptions sync
+```
+
+Without `--gateway`, a connection is local-only. `connect` reads the provider
+once and keeps the first snapshot. `sync` reads each connected account again
+and keeps the newest snapshot in the AgentKit state directory. Nothing is sent
+anywhere.
+
+When a provider reports several accounts, such as several OpenCode Go keys,
+pass `--account` with one of the labels `discover` lists:
+
+```bash
+ak subscriptions connect opencode-go --account "account 2"
+```
+
+**Report to your gateway.**
+
+```bash
+ak subscriptions connect codex --gateway
+```
+
+With `--gateway`, `ak` signs this device in to the gateway when it has no
+usable sign-in, then asks the gateway to pair the device for that account:
+
+1. **Sign in.** `ak` prints a link and a code on stderr. Open the link in a
+   browser on any device, then confirm the code. This works on a headless
+   machine or over SSH, because the browser does not need to run where `ak`
+   runs. The sign-in holds only the `subscriptions:report` scope.
+2. **Approve the pairing.** Approve the device in the AgentKit console. The
+   pairing waits 10 minutes for your decision. `ak` never approves it for you.
+3. **Sync.** Run `ak subscriptions sync`. After the first report, `ak usage
+   limits` also sends a bounded update for connected providers at most every
+   five minutes, without changing its own output.
+
+`--url` or `AK_MCP_GATEWAY_URL` points the command at another gateway. If a
+gateway does not serve subscriptions, `connect --gateway` exits 5 with
+`subscriptions.disabled`. You can keep the connection local instead.
+
+The `subscriptions:report` sign-in is separate from your other gateway
+sign-ins. It lets this device report its own quota, read its own pairing status
+and give its pairing up. It cannot approve a pairing, read anyone's figures or
+call a tool. If the authorization server grants a wider scope, `ak` revokes the
+grant and refuses it.
+
+To change an account or switch between local and gateway mode, disconnect
+first, then connect again.
+
+## Read sync results
+
+`sync` exits 0 when it handled every connection, even when a snapshot waits or
+was dropped. Read each connection's result in the output, or
+`data.results[].result` with `--json`. Every result other than `accepted`,
+`duplicate` and `stored_locally` names its next step.
+
+- `awaiting_approval`: the pairing still waits for your approval in the console.
+  The snapshot waits and is sent after you approve.
+- `queued`: the gateway could not be reached or asked to slow down. Only the
+  newest snapshot is kept. A snapshot more than a day old is dropped.
+- `sign_in_required` or `grant_unknown`: run the `connect … --gateway` command
+  the result names. It signs in again when needed and pairs the device again,
+  and you approve the new pairing in the console. `grant_unknown` means the
+  gateway does not find the pairing under your current sign-in, because a new
+  sign-in starts a new gateway session. It does not mean the pairing was
+  revoked.
+- `grant_ended`: the pairing was denied, expired or revoked. Follow the
+  reconnect command the result names.
+
+When a provider cannot be read, the snapshot reports an error status, and the
+gateway keeps your last good figures.
+
+## Disconnect
+
+```bash
+ak subscriptions disconnect codex
+```
+
+Disconnecting a local connection removes it and its snapshots without a prompt.
+
+<Callout type="warning" title="Disconnecting a gateway connection deletes its history">
+  While a gateway pairing is active or pending, disconnecting revokes it, and
+  the gateway deletes that pairing's quota history. A later pairing cannot
+  restore it. On a terminal, `disconnect` asks you to confirm. In scripts, with
+  `--json`, or with `--no-interactive`, pass `--yes`; without it the command
+  changes nothing and exits 3 with `subscriptions.not_confirmed`.
+</Callout>
+
+```bash
+ak subscriptions disconnect codex --yes
+```
+
+A pairing that has already ended is removed without a prompt. The local entry
+is removed only after the gateway call succeeds, so you can safely retry a
+failed disconnect. Your provider sign-in, the gateway sign-in and the device id
+stay. If you connect the same account again later, it reports the same account
+digest.
+
+If the gateway does not find the pairing under your current sign-in, the
+connection is removed on this machine only. Revoke the earlier pairing in the
+AgentKit console.
+
+## Exit codes
+
+Every failure names what happened and the next command. With `--json`, the
+error envelope carries a reason such as `subscriptions.sign_in_required` and
+its remediation.
+
+| Exit | Meaning | What to do |
+| --- | --- | --- |
+| 0 | Success | Nothing. For `sync`, read each result. |
+| 1 | Command failure, or the provider returned no figures | Retry. If it repeats, rerun with `--verbose` and report the error. |
+| 2 | Invalid arguments, an unsupported provider, or several accounts and no `--account` | Run `ak subscriptions discover` for provider ids and account labels. |
+| 3 | `disconnect` of a gateway connection was not confirmed; nothing changed | Confirm on a terminal, or pass `--yes`. |
+| 4 | No usable gateway sign-in, or the sign-in was denied or expired | Run `ak subscriptions connect <provider> --gateway` and confirm the code. |
+| 5 | The provider is not connected, or the gateway does not serve subscriptions | Run `ak subscriptions list`, or keep the connection local. |
+| 6 | Already connected differently, or too many pairings wait for a decision | Disconnect first, or decide the pending pairings in the AgentKit console. |
+| 7 | The gateway refused the request, or the sign-in was granted a scope it must not hold | Check the gateway URL. Report a repeated scope refusal. |
+| 9 | Rate limited | Retry after the time the error names. |
+| 10 | The gateway or the authorization server is unreachable or unavailable | Check the network and the gateway URL, then retry. |
