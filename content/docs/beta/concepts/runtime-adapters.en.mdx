@@ -304,7 +304,9 @@ keeps its Hook files as inactive sidecars. The install also keeps sidecars, with
 a warning that names the next step, when `extensions/` is a symlink or not a
 directory, or when the global OMP root is the Pi agent directory (for example
 through `PI_CODING_AGENT_DIR`), so that Pi never loads the bridge. Give OMP its
-own agent home with `AGENTKIT_OMP_HOME` in that case.
+own agent home in that case: unset `PI_CODING_AGENT_DIR` when running `ak` for
+OMP, or set `AGENTKIT_OMP_HOME` to OMP's agent directory. The global root itself
+follows the order described above.
 
 Each OMP event has one 25-second budget shared by all its Hooks, below OMP's
 30-second handler limit. A Hook that runs past it is stopped together with the
@@ -316,7 +318,8 @@ The bridge maps each Kit Hook event to an OMP event:
 | --- | --- | --- |
 | `PreToolUse` | `tool_call` | A block fails the call; added context is returned to the model; `updatedInput` revises the call. |
 | `PostToolUse` | `tool_result` | Added context, or a block reason, is returned to the model. |
-| `SessionStart`, `SubagentStart` | `session_start` of the main session or a subagent | Context is delivered with the next prompt. |
+| `SessionStart` | `session_start` of the main session (`source` `startup`), `session_switch` (`resume` for a resumed session, `startup` for a new or forked one), `session_clear` (`clear`), and `session_compact` (`compact`) | Context is delivered with the next prompt. A session resumed at launch (`omp --resume` or `--continue`) reports `startup`, because OMP's `session_start` carries no reason. |
+| `SubagentStart` | `session_start` of a subagent | Context is delivered with the subagent's next prompt. |
 | `UserPromptSubmit` | `input` | Interactive and RPC modes only; print mode (`omp -p`) emits no `input` event. A block stops the prompt. |
 | `Stop` | `session_stop` (main session) | A block continues the session unless `stop_hook_active` is set. |
 | `SubagentStop` | `session_shutdown` of a subagent | Runs; it cannot block. |
@@ -327,15 +330,17 @@ OMP tool names are translated to the names Kit Hooks expect, for example `bash`
 to `Bash`, `read` to `Read`, and `edit` to `Edit`. `Notification` and any other
 unmapped event are reported as dropped at install. Hooks fail open on errors,
 crashes, timeouts, and malformed output; only an explicit block stops an action.
-Session switches inside a running OMP process are not mapped to
-`SessionEnd`/`SessionStart`.
+Switching or clearing a session inside a running OMP process fires
+`SessionStart` for the new session. The replaced session gets no `SessionEnd`;
+`SessionEnd` runs only when OMP shuts down.
 
 If an OMP install has the Kit's Hooks only as sidecars, for example after an
 older install, `ak doctor --check omp_hook_bridge` warns and names the
 `ak update --target omp --kits <kit> --yes` command (with `--global` for a
 global install) that writes the extension; restart OMP afterwards.
 
-This behavior was observed on Linux through OMP 19.4.8's own extension loader
+The OMP hook bridge ships in `ak` v3.4.0-beta.19 and later; earlier versions
+keep OMP Hooks as inactive sidecars. This behavior was observed on Linux through OMP 19.4.8's own extension loader
 and runner without a model call; macOS and Windows have not been run, and a full model-driven session has not been verified end to
 end.
 
