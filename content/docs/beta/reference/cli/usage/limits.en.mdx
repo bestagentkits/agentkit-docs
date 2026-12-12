@@ -59,6 +59,33 @@ one-line note. Pass `--verbose` or an explicit `--window` to show them.
   keys become separate `account N` rows; a key shared by several runtimes is
   queried once and its row lists those runtimes.
 
+## Codex reset credits
+
+Codex can grant rate-limit reset credits that expire. With provider polling on,
+`ak usage limits` reads how many credits you have. When at least one is
+available, it makes one more read-only request for the credit list to learn
+when each one expires. AgentKit never redeems a credit. Reset credits are shown
+from AgentKit `v3.4.0-beta.7`.
+
+The result is one line after the table:
+
+```text
+[!] codex reset credits: 2 available, next expires 2026-12-04 09:00 UTC (in 18h); use it before it expires
+```
+
+- The line is a warning (`[!]`) when the nearest available credit expires
+  within 24 hours, and a note (`[i]`) otherwise.
+- `none expire` means no available credit has an expiry.
+- `expiry unknown` means only the count could be read because the credit-list
+  request failed. The quota rows are not affected.
+- A credit already past its expiry is not counted. When the count and the list
+  disagree, the count is never lower than the number of available credits the
+  list shows.
+- `(cached since …)` follows when the figures come from a cached poll after a
+  failed one.
+
+No line appears when polling is off or Codex reports no reset credits.
+
 ## When a provider shows no figures
 
 When a provider falls back to local or cached values, the output ends with a
@@ -103,6 +130,26 @@ limit_status, account, runtimes, fetched_at
   absent when the row has none.
 
 Inapplicable rows are always present in JSON.
+
+When a provider reports reset credits, `data.reset_credits` lists one entry for
+that provider; the key is absent otherwise:
+
+```text
+provider, available_count, next_expires_at, expiring_soon, details_known,
+credits, stale_since
+```
+
+- `available_count` is the number of credits you can use now, not counting
+  expired ones.
+- `next_expires_at` is the nearest expiry of an available credit (epoch
+  seconds), absent when none expires or the expiry is unknown.
+- `expiring_soon` is `true` when that expiry is less than 24 hours away.
+- `details_known` is `false` when only the count could be read.
+- `credits` lists each credit's `status` (`available`, `redeeming`,
+  `redeemed`, or `unknown`) and `expires_at` (epoch seconds, absent when the
+  credit does not expire).
+- `stale_since` is when the cached figures were fetched (epoch seconds),
+  present only when they come from a cached poll.
 
 ## Command contract
 
