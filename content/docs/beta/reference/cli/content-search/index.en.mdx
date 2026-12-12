@@ -22,16 +22,33 @@ The group accepts no documented positional arguments and shows its subcommands.
 
 | Goal | Command | Primary effect |
 | --- | --- | --- |
-| Inspect state | `ak content-search status --project <uuid>` | Reads redacted lifecycle, health, and size facts without creating a shard. |
-| Opt in | `ak content-search enable --project <uuid> --yes` | Creates or re-enables that project's shard. |
-| Pause search | `ak content-search disable --project <uuid>` | Disables indexing and search but keeps shard files. |
-| Search | `ak content-search search --project <uuid> --query <tokens>` | Runs a bounded query against an enabled, healthy shard. |
-| Remove derived search data | `ak content-search delete --project <uuid>` | Previews; add `--yes` to remove the shard files. |
-| Recover a bad shard | `ak content-search rebuild --project <uuid> --yes` | Deletes and recreates an empty enabled shard. |
+| Inspect state | `ak content-search status --project <project>` | Reads redacted lifecycle, health, and size facts without creating a shard. |
+| Opt in | `ak content-search enable --project <project> --yes` | Creates or re-enables that project's shard. |
+| Pause search | `ak content-search disable --project <project>` | Disables indexing and search but keeps shard files. |
+| Search | `ak content-search search --project <project> --query <tokens>` | Runs a bounded query against an enabled, healthy shard. |
+| Remove derived search data | `ak content-search delete --project <project>` | Previews; add `--yes` to remove the shard files. |
+| Recover a bad shard | `ak content-search rebuild --project <project> --yes` | Deletes and recreates an empty enabled shard. |
 
-`<uuid>` must be the canonical lowercase UUIDv7 for a project in the local
-operational store. Every operation resolves the current local actor again and
-requires the project `owner` role. A viewer or unresolved actor is denied.
+`<project>` is a project name registered with `ak projects add`, that
+project's directory, or a project UUID. For example, after
+`ak projects add ~/code/myproj`, use `--project myproj`. If more than one
+registered project has the same name, pass its directory instead.
+
+The first `enable` for a registered project creates its local project record;
+the other subcommands only look it up. After that, `ak projects show <name> --json`
+and `ak projects list --json` include the project's `id`. Every operation
+resolves the current local actor again and requires the project `owner` role.
+A viewer or unresolved actor is denied.
+
+When the project cannot be used, the error names the next command:
+
+| Situation | Next command |
+| --- | --- |
+| The name or directory is not registered | `ak projects list`, or `ak projects add <dir>` |
+| Content search was never enabled for the project | `ak content-search enable --project <project> --yes` |
+| Another `ak` command is writing the local store, or the store is not ready | `ak data status`, then retry |
+
+With `--json`, the same next step is in the error's `remediation` object.
 
 ## Understand the privacy boundary
 
@@ -58,9 +75,9 @@ TTY; `--no-interactive` and stdin do not replace it. `delete` always builds a
 preview, then exits `3` without `--yes`.
 
 ```bash
-ak content-search status --project <uuid> --json
-ak content-search enable --project <uuid> --yes --no-interactive --json
-ak content-search search --project <uuid> --query token --json
+ak content-search status --project <project> --json
+ak content-search enable --project <project> --yes --no-interactive --json
+ak content-search search --project <project> --query token --json
 ```
 
 `disable` writes immediately without confirmation. Re-enabling an existing
