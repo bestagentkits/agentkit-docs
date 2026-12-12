@@ -1,24 +1,34 @@
 ---
 title: ak plan cleanup
-description: Preview or archive old closed plan-store rows without deleting repository plan files.
+description: Archive old closed plans or prune stale plan-index rows, previewing first and never deleting plan files on disk.
 ---
 
-Use `ak plan cleanup` for a retention sweep over closed plans in the private
-local plan store. The default is a preview; only `--apply` changes lifecycle
-state.
+Use `ak plan cleanup` for one of two sweeps over the private local plan store:
+
+- `--older-than` archives old closed plans.
+- `--missing` removes index rows whose plan folder or whole project no longer
+  exists, plus leftover unlinked duplicates of a linked row.
+
+Each run does one sweep. The default is a preview; only `--apply` changes the
+store. Neither sweep touches plan files or any other content on disk.
 
 ## Usage
 
 ```bash
 ak plan cleanup --older-than <duration> [--apply]
+ak plan cleanup --missing [--apply]
 ```
 
 ## Command flags
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--older-than <duration>` | Required | Select closed plans whose `updated_at` is earlier than now minus this Go duration. |
-| `--apply` | `false` | Archive the selected rows. Without it, report candidates only. |
+| `--older-than <duration>` | Empty | Select closed plans whose `updated_at` is earlier than now minus this Go duration. |
+| `--missing` | `false` | Select index rows whose plan folder or project is gone, and unlinked duplicates. |
+| `--apply` | `false` | Archive or delete the selected rows. Without it, report candidates only. |
+
+Pass exactly one of `--older-than` or `--missing`. Combining them, or passing
+neither, exits `2` and names the command to run instead.
 
 Go durations use units such as `h`, `m`, and `s`; `90d` is invalid. For
 example, 30 days is `720h`. Zero is accepted and can select every closed plan
@@ -45,6 +55,43 @@ Opening the plan store can create or forward-migrate
 `$AGENTKIT_HOME/plans/plans.db` even during a preview. No network,
 authentication, provider, or remote cache is involved.
 
+## Prune stale index rows
+
+The plan index can keep rows after a project moves, a scratch plan folder is
+removed, or an older migration leaves a duplicate. `ak plan show` and
+`ak plan resolve` then report that the plan index needs attention and point to
+this sweep.
+
+```bash
+ak plan cleanup --missing --json
+ak plan cleanup --missing --apply
+```
+
+The sweep covers every project in the index, not only the current one. A row is
+pruned when its `plan.md` is gone under every root it records, when it is an
+unlinked duplicate of a linked row for the same folder, or when it has no plan
+folder and its whole project is gone.
+
+These rows are always kept:
+
+- rows on the GitHub backend;
+- rows whose path cannot be read for a reason other than "not found";
+- rows whose `plan.md` is still committed on the recorded branch but not
+  checked out;
+- rows whose branch cannot be checked in Git;
+- rows with a relative plan folder and no recorded project root;
+- unlinked rows that match more than one linked row;
+- other rows without a plan folder.
+
+Kept rows that may still be live are listed with their reason. With `--apply`,
+when at least one row is selected, AgentKit takes a plan-store recovery
+snapshot, then deletes the selected rows with their phases and search entries
+in one transaction. `--apply` classifies every row again rather than reusing
+the preview, and re-checks each row inside the transaction: a row that changes
+during cleanup is kept with its reason, and if a plan reappears the whole
+delete rolls back (exit `1`) so you can preview again. Plan files on disk are
+never read beyond a stat and a git check, and never written or deleted.
+
 ## Output and privacy
 
 JSON success uses `kind=plan.cleanup` with:
@@ -54,7 +101,14 @@ data.applied, data.older_than, data.cutoff,
 data.already_archived, data.archived[]
 ```
 
-Each archived summary can include repository URLs and absolute local paths.
+`--missing` uses `kind=plan.cleanup.missing` with `data.applied`, an optional
+`data.snapshot`, `data.pruned[]` (each with `id`, `reason`, `path` and the
+row's index fields: project, worktree, `plan_dir`, backend, state, title, and
+linkage) and `data.kept[]` (`id`, `plan_dir`, `path`, `reason`).
+Its plain output prints one tab-separated line per row: status
+(`would-prune`, `pruned`, or `kept`), id, reason, and path.
+
+Archived summaries and `--missing` rows can include repository URLs and absolute local paths.
 Pretty output includes the cutoff and candidates. Plain noninteractive output
 is a tab-separated candidate list and may be empty, so prefer JSON in scripts.
 Success is on stdout; errors are on stderr. There is no NDJSON mode.
@@ -63,9 +117,9 @@ Success is on stdout; errors are on stderr. There is no NDJSON mode.
 
 | Exit | Meaning | Safe next step |
 | --- | --- | --- |
-| `0` | The preview completed, or the selected rows were archived. An empty set is success. | Check `data.applied` and `data.archived`. |
-| `1` | The store, snapshot, query, or transaction failed. | Preserve the store and recovery directory; inspect the error before retrying. |
-| `2` | `--older-than` was missing, negative, or not a Go duration, or other input was invalid. | Correct the duration and preview again. |
+| `0` | The preview completed, or the selected rows were archived or pruned. An empty set is success. | Check `data.applied`, then `data.archived` or `data.pruned` and `data.kept`. |
+| `1` | The store, snapshot, query, or transaction failed, or a `--missing` delete rolled back because a plan reappeared. | Preserve the store and recovery directory; inspect the error before retrying. |
+| `2` | Neither or both of `--older-than` and `--missing` were given, `--older-than` was negative or not a Go duration, or other input was invalid. | Pass exactly one sweep, correct the duration, and preview again. |
 
 Plan-store recovery snapshots live under
 `$AGENTKIT_HOME/plans/plans-recovery/`; they are whole-store artifacts and are
