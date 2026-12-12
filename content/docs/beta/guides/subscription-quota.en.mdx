@@ -26,13 +26,17 @@ allowlisted fields, and it checks its own output against the gateway's format
 before sending anything.
 
 A snapshot never contains a token, an email address, a file path or the
-provider's raw account id. When a gateway connection needs to tell your
-accounts apart, `ak` sends a keyed digest of the account id instead. The
-gateway issues the key, and your machine keeps it in memory for one run only.
-Every device you own therefore reports the same digest for the same account,
-and the raw id never leaves your machine.
+provider's raw account id. A gateway connection for a provider that reports an
+account id, currently Codex, sends a keyed digest of that id instead, so the
+gateway can tell your accounts apart. The gateway issues the key, and your
+machine keeps it in memory for one run only. Every device you own therefore
+reports the same digest for the same account, and the raw id never leaves your
+machine. Other providers, such as agy and OpenCode Go, and every local
+connection send no account digest. `ak subscriptions --help` describes the
+current behaviour of your build.
 
-Nothing is read for the collector until you connect an account. A provider
+Apart from `discover`, which you run yourself, nothing is read for the
+collector until you connect an account. A provider
 whose usage polling is off in your usage settings, or any provider while
 `AGENTKIT_USAGE_LIMITS_LOCAL_ONLY=1` is set, is neither read nor reported.
 
@@ -54,8 +58,9 @@ whose usage polling is off in your usage settings, or any provider while
 ak subscriptions discover
 ```
 
-`discover` reads each supported provider once, exactly as `ak usage limits`
-does, and lists each provider with its support status, whether it returned
+`discover` reads each enabled supported provider once, exactly as `ak usage
+limits` does, so it may record a provider auto-disable in your AgentKit
+config just as that command can. It lists each provider with its support status, whether it returned
 figures, its account labels and any existing connection. It sends nothing to
 the gateway. `ak subscriptions list` shows your connections and their last sync
 from local state only.
@@ -104,6 +109,8 @@ usable sign-in, then asks the gateway to pair the device for that account:
    runs. The sign-in holds only the `subscriptions:report` scope.
 2. **Approve the pairing.** Approve the device in the AgentKit console. The
    pairing waits 10 minutes for your decision. `ak` never approves it for you.
+   For a provider that sends no account digest, such as agy or OpenCode Go,
+   also link the device to an account in the console.
 3. **Sync.** Run `ak subscriptions sync`. After the first report, `ak usage
    limits` also sends a bounded update for connected providers at most every
    five minutes, without changing its own output.
@@ -138,8 +145,15 @@ was dropped. Read each connection's result in the output, or
   gateway does not find the pairing under your current sign-in, because a new
   sign-in starts a new gateway session. It does not mean the pairing was
   revoked.
+- `device_not_linked`: the pairing is approved, but the device is not linked
+  to an account yet. This is expected for a provider that sends no account
+  digest. Link the device to an account in the AgentKit console, then run
+  `sync` again.
 - `grant_ended`: the pairing was denied, expired or revoked. Follow the
   reconnect command the result names.
+
+Other results, such as `account_changed`, `local_only`, `dropped` and
+`skipped`, name their next step too.
 
 When a provider cannot be read, the snapshot reports an error status, and the
 gateway keeps your last good figures.
@@ -167,8 +181,8 @@ ak subscriptions disconnect codex --yes
 A pairing that has already ended is removed without a prompt. The local entry
 is removed only after the gateway call succeeds, so you can safely retry a
 failed disconnect. Your provider sign-in, the gateway sign-in and the device id
-stay. If you connect the same account again later, it reports the same account
-digest.
+stay. If you connect the same Codex account again later, it reports the same
+account digest.
 
 If the gateway does not find the pairing under your current sign-in, the
 connection is removed on this machine only. Revoke the earlier pairing in the
@@ -183,8 +197,8 @@ its remediation.
 | Exit | Meaning | What to do |
 | --- | --- | --- |
 | 0 | Success | Nothing. For `sync`, read each result. |
-| 1 | Command failure, or the provider returned no figures | Retry. If it repeats, rerun with `--verbose` and report the error. |
-| 2 | Invalid arguments, an unsupported provider, or several accounts and no `--account` | Run `ak subscriptions discover` for provider ids and account labels. |
+| 1 | Command failure, for example the provider returned no figures or is not polled, the local state is damaged, or the gateway metadata is invalid | Follow the step the error names. Otherwise retry with `--verbose` and report the error. |
+| 2 | Invalid arguments, an unsupported provider, several accounts and no `--account`, or the gateway refused the request this `ak` version sent | Run `ak subscriptions discover` for provider ids and account labels, or update `ak` with `ak self-update` if the gateway refused the request. |
 | 3 | `disconnect` of a gateway connection was not confirmed; nothing changed | Confirm on a terminal, or pass `--yes`. |
 | 4 | No usable gateway sign-in, or the sign-in was denied or expired | Run `ak subscriptions connect <provider> --gateway` and confirm the code. |
 | 5 | The provider is not connected, or the gateway does not serve subscriptions | Run `ak subscriptions list`, or keep the connection local. |

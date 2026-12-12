@@ -27,13 +27,17 @@ danh sách cho phép này, và nó tự kiểm tra đầu ra theo định dạng
 trước khi gửi bất cứ thứ gì.
 
 Một snapshot không bao giờ chứa token, địa chỉ email, đường dẫn tệp hay mã tài
-khoản gốc của provider. Khi một kết nối gateway cần phân biệt các tài khoản của
-bạn, `ak` gửi một bản băm có khóa (keyed digest) của mã tài khoản thay cho mã
-gốc. Gateway cấp khóa này, và máy của bạn chỉ giữ nó trong bộ nhớ trong một lần
-chạy. Vì vậy mọi thiết bị của bạn báo cáo cùng một bản băm cho cùng một tài
-khoản, và mã tài khoản gốc không bao giờ rời khỏi máy.
+khoản gốc của provider. Với provider có báo mã tài khoản, hiện là Codex, một
+kết nối gateway gửi bản băm có khóa (keyed digest) của mã đó thay cho mã gốc,
+để gateway phân biệt được các tài khoản của bạn. Gateway cấp khóa này, và máy
+của bạn chỉ giữ nó trong bộ nhớ trong một lần chạy. Vì vậy mọi thiết bị của bạn
+báo cáo cùng một bản băm cho cùng một tài khoản, và mã tài khoản gốc không bao
+giờ rời khỏi máy. Các provider khác, chẳng hạn agy và OpenCode Go, cùng mọi kết
+nối trên máy không gửi bản băm tài khoản. `ak subscriptions --help` mô tả cách
+hoạt động hiện tại của bản `ak` bạn đang dùng.
 
-Bộ thu thập không đọc gì cho đến khi bạn kết nối một tài khoản. Provider đã tắt
+Ngoài `discover` do chính bạn chạy, bộ thu thập không đọc gì cho đến khi bạn
+kết nối một tài khoản. Provider đã tắt
 việc thăm dò mức sử dụng trong cài đặt usage, hoặc mọi provider khi đặt
 `AGENTKIT_USAGE_LIMITS_LOCAL_ONLY=1`, sẽ không được đọc và không được báo cáo.
 
@@ -55,8 +59,9 @@ việc thăm dò mức sử dụng trong cài đặt usage, hoặc mọi provide
 ak subscriptions discover
 ```
 
-`discover` đọc mỗi provider được hỗ trợ một lần, đúng như `ak usage limits`, và
-liệt kê từng provider cùng trạng thái hỗ trợ, việc provider có trả về số liệu
+`discover` đọc mỗi provider được hỗ trợ và đang bật một lần, đúng như
+`ak usage limits`, nên giống lệnh đó, nó có thể ghi việc tự động tắt một
+provider vào cấu hình AgentKit. Lệnh liệt kê từng provider cùng trạng thái hỗ trợ, việc provider có trả về số liệu
 hay không, nhãn tài khoản và kết nối hiện có. Lệnh này không gửi gì lên
 gateway. `ak subscriptions list` hiển thị các kết nối của bạn và lần đồng bộ
 gần nhất, chỉ từ trạng thái cục bộ.
@@ -106,7 +111,8 @@ Với `--gateway`, `ak` đăng nhập thiết bị này vào gateway nếu chưa
    máy chạy `ak`. Phiên đăng nhập chỉ giữ scope `subscriptions:report`.
 2. **Phê duyệt ghép đôi.** Phê duyệt thiết bị trong AgentKit console. Yêu cầu
    ghép đôi chờ quyết định của bạn trong 10 phút. `ak` không bao giờ tự phê
-   duyệt thay bạn.
+   duyệt thay bạn. Với provider không gửi bản băm tài khoản, chẳng hạn agy hoặc
+   OpenCode Go, hãy liên kết thêm thiết bị với một tài khoản trong console.
 3. **Đồng bộ.** Chạy `ak subscriptions sync`. Sau lần báo cáo đầu tiên,
    `ak usage limits` cũng gửi một bản cập nhật có giới hạn cho các provider đã
    kết nối, tối đa năm phút một lần, mà không thay đổi đầu ra của chính nó.
@@ -140,8 +146,15 @@ chờ hoặc bị bỏ. Đọc kết quả của từng kết nối trong đầu
   phê duyệt yêu cầu ghép đôi mới trong console. `grant_unknown` nghĩa là gateway
   không tìm thấy ghép đôi dưới phiên đăng nhập hiện tại, vì mỗi lần đăng nhập
   mới bắt đầu một phiên gateway mới. Nó không có nghĩa ghép đôi đã bị thu hồi.
+- `device_not_linked`: ghép đôi đã được phê duyệt nhưng thiết bị chưa được
+  liên kết với tài khoản nào. Điều này là bình thường với provider không gửi
+  bản băm tài khoản. Hãy liên kết thiết bị với một tài khoản trong AgentKit console,
+  rồi chạy lại `sync`.
 - `grant_ended`: ghép đôi đã bị từ chối, hết hạn hoặc bị thu hồi. Làm theo
   lệnh kết nối lại mà kết quả nêu.
+
+Các kết quả khác, chẳng hạn `account_changed`, `local_only`, `dropped` và
+`skipped`, cũng nêu bước tiếp theo.
 
 Khi không đọc được provider, snapshot báo trạng thái lỗi, và gateway giữ lại
 số liệu tốt gần nhất của bạn.
@@ -170,8 +183,8 @@ ak subscriptions disconnect codex --yes
 Ghép đôi đã kết thúc sẽ được xóa mà không hỏi. Mục cục bộ chỉ bị xóa sau khi
 lệnh gọi gateway thành công, nên bạn có thể chạy lại an toàn một lần ngắt kết
 nối thất bại. Phiên đăng nhập provider, phiên đăng nhập gateway và mã thiết bị
-vẫn được giữ. Nếu sau này bạn kết nối lại cùng tài khoản, nó báo cáo cùng bản
-băm tài khoản.
+vẫn được giữ. Nếu sau này bạn kết nối lại cùng tài khoản Codex, nó báo cáo cùng
+bản băm tài khoản.
 
 Nếu gateway không tìm thấy ghép đôi dưới phiên đăng nhập hiện tại, kết nối chỉ
 bị xóa trên máy này. Hãy thu hồi ghép đôi cũ trong AgentKit console.
@@ -184,8 +197,8 @@ mang một lý do như `subscriptions.sign_in_required` cùng cách khắc phụ
 | Mã | Ý nghĩa | Cần làm gì |
 | --- | --- | --- |
 | 0 | Thành công | Không cần làm gì. Với `sync`, đọc từng kết quả. |
-| 1 | Lệnh thất bại, hoặc provider không trả về số liệu | Thử lại. Nếu lặp lại, chạy lại với `--verbose` và báo lỗi. |
-| 2 | Tham số không hợp lệ, provider chưa được hỗ trợ, hoặc có nhiều tài khoản mà thiếu `--account` | Chạy `ak subscriptions discover` để xem mã provider và nhãn tài khoản. |
+| 1 | Lệnh thất bại, chẳng hạn provider không trả về số liệu hoặc không được thăm dò, trạng thái cục bộ bị hỏng, hoặc metadata của gateway không hợp lệ | Làm theo bước mà lỗi nêu. Nếu không có, thử lại với `--verbose` và báo lỗi. |
+| 2 | Tham số không hợp lệ, provider chưa được hỗ trợ, có nhiều tài khoản mà thiếu `--account`, hoặc gateway từ chối yêu cầu mà bản `ak` này gửi | Chạy `ak subscriptions discover` để xem mã provider và nhãn tài khoản, hoặc cập nhật `ak` bằng `ak self-update` nếu gateway từ chối yêu cầu. |
 | 3 | `disconnect` một kết nối gateway chưa được xác nhận; không có gì thay đổi | Xác nhận trên terminal, hoặc truyền `--yes`. |
 | 4 | Không có phiên đăng nhập gateway dùng được, hoặc đăng nhập bị từ chối hay hết hạn | Chạy `ak subscriptions connect <provider> --gateway` và xác nhận mã. |
 | 5 | Provider chưa được kết nối, hoặc gateway chưa phục vụ subscriptions | Chạy `ak subscriptions list`, hoặc giữ kết nối trên máy. |
