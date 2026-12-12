@@ -28,9 +28,9 @@ async function main() {
     );
   }
   console.error(
-    `check-static-assets: search total ${formatMebibytes(result.searchBytes)} / ` +
-      `${formatMebibytes(result.searchAssetBudgetBytes)} budget ` +
-      `(largest shard ${formatMebibytes(result.maxSearchShardBytes)})`,
+    `check-static-assets: largest search shard ${formatMebibytes(result.maxSearchShardBytes)} / ` +
+      `${formatMebibytes(result.searchShardBudgetBytes)} per-shard budget ` +
+      `(total ${formatMebibytes(result.searchBytes)})`,
   );
   console.error('check-static-assets: largest assets:');
   for (const file of largest) {
@@ -56,10 +56,10 @@ async function main() {
         `(${formatMebibytes(file.size)}); only /api/search/{en|vi}/{stable|beta} may ship`,
     );
   }
-  if (result.searchOverBudget) {
+  for (const shard of result.overBudgetSearchShards) {
     failures.push(
-      `search shards total ${formatMebibytes(result.searchBytes)}; ` +
-        `budget is ${formatMebibytes(result.searchAssetBudgetBytes)}`,
+      `${shard.path} is ${formatMebibytes(shard.size)}; ` +
+        `the per-shard search budget is ${formatMebibytes(result.searchShardBudgetBytes)}`,
     );
   }
   for (const file of result.oversized) {
