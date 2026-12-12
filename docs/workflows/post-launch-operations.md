@@ -82,10 +82,12 @@ dialog and the checks call the same query implementation in
   query must not promote into the top three page groups, and `zeroResults` rows
   that must match nothing. A blanket landing-page boost or an overreaching alias
   fails here even though it would look fine on the positive rows.
-- **Payload** — the four shards share one 24 MiB aggregate budget; every asset
-  still has to stay below Cloudflare's 25 MiB per-file limit, and a shard under
-  `api/search/` that is not one of the four required scopes is rejected and
-  counted against the budget.
+- **Payload** — each shard has its own budget (`SEARCH_SHARD_BUDGET_BYTES` in
+  `scripts/lib/static-assets.mjs`, with its rationale), because a reader
+  downloads only the shard for their locale and channel. The total of all four
+  is reported but not budgeted. Every asset still has to stay below
+  Cloudflare's 25 MiB per-file limit, and a shard under `api/search/` that is
+  not one of the four required scopes is rejected.
 
 Record a fresh receipt against one exact build:
 

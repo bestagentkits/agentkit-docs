@@ -13,7 +13,7 @@ import {
   MAX_ASSET_BYTES,
   MAX_STATIC_ASSET_FILES,
   MEBIBYTE,
-  SEARCH_ASSET_BUDGET_BYTES,
+  SEARCH_SHARD_BUDGET_BYTES,
 } from './lib/static-assets.mjs';
 import { collectPublishedChannelRoutes, inspectReleaseShape } from './release-quality-shape.mjs';
 import { initSearchShard, querySearchShard } from '../lib/search-client.mjs';
@@ -52,9 +52,10 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // After the v3.2.0 promotion the Linux CI fresh build has 31_727 files; the
     // budget keeps the 1_087-file headroom dev had before it (30_609 / 31_696).
     fileCountBudget: 32_814,
-    // Aggregate across the four locale/channel shards.
+    // Aggregate across the four locale/channel shards (recorded, not budgeted).
     searchBytes: 20_067_964,
-    searchBudgetBytes: SEARCH_ASSET_BUDGET_BYTES,
+    // Each shard is held to this budget on its own: a reader loads one shard.
+    searchShardBudgetBytes: SEARCH_SHARD_BUDGET_BYTES,
     // Counts follow each channel's reviewed route inventory. Equal Kit artifact
     // snapshots require equal Kit route coverage across Stable and Beta. The
     // v3.3.0 promotion whole-copied the docs/v3.3.0-beta.30 Beta snapshot into
@@ -552,7 +553,10 @@ export async function inspectReleaseMetrics({
 } = {}) {
   if (!existsSync(outDir)) throw new Error(`build output not found at ${outDir} — run \`pnpm build\` first`);
   if (baseline.schemaVersion !== 1) throw new Error(`unsupported quality baseline schemaVersion ${baseline.schemaVersion}`);
-  const assets = await inspectStaticAssets(outDir);
+  const budget = baseline.deterministic;
+  const assets = await inspectStaticAssets(outDir, {
+    searchShardBudgetBytes: budget.searchShardBudgetBytes,
+  });
   const missingShards = assets.missingSearchShards.map((shard) => shard.path);
   if (missingShards.length) {
     throw new Error(`static search shards not found at ${missingShards.join(', ')} — run \`pnpm build\` first`);
@@ -560,12 +564,11 @@ export async function inspectReleaseMetrics({
   const observed = {
     outputBytes: assets.files.reduce((sum, file) => sum + file.size, 0),
     fileCount: assets.files.length,
-    // Aggregate across the four shards: they partition one discovery corpus.
+    // Aggregate across the four shards, reported for context; the budget is per shard.
     searchBytes: assets.searchBytes,
     largestSearchShardBytes: assets.maxSearchShardBytes,
     largestAssetBytes: Math.max(...assets.files.map((file) => file.size)),
   };
-  const budget = baseline.deterministic;
   const errors = [];
   if (observed.outputBytes > budget.outputBudgetBytes) {
     errors.push(`output ${observed.outputBytes} bytes exceeds reviewed budget ${budget.outputBudgetBytes}`);
@@ -576,8 +579,11 @@ export async function inspectReleaseMetrics({
   if (observed.fileCount >= budget.cloudflareFileLimitExclusive) {
     errors.push(`file count ${observed.fileCount} must stay below Cloudflare limit ${budget.cloudflareFileLimitExclusive}`);
   }
-  if (observed.searchBytes > budget.searchBudgetBytes) {
-    errors.push(`search shards total ${observed.searchBytes} bytes; budget is ${budget.searchBudgetBytes}`);
+  for (const file of assets.unexpectedSearchAssets) {
+    errors.push(`${file.path} is not one of the four scoped search shards`);
+  }
+  for (const shard of assets.overBudgetSearchShards) {
+    errors.push(`${shard.path} is ${shard.size} bytes; per-shard search budget is ${budget.searchShardBudgetBytes}`);
   }
   for (const file of assets.files.filter((entry) => entry.size >= budget.maxAssetBytesExclusive)) {
     errors.push(`${file.path} is ${file.size} bytes; each asset must stay below ${budget.maxAssetBytesExclusive}`);
@@ -596,7 +602,7 @@ export async function inspectReleaseMetrics({
     budgets: {
       outputBytes: budget.outputBudgetBytes,
       fileCount: budget.fileCountBudget,
-      searchBytes: budget.searchBudgetBytes,
+      searchShardBytes: budget.searchShardBudgetBytes,
       maxAssetBytesExclusive: budget.maxAssetBytesExclusive,
     },
     searchShape: searchQuality.shape,
@@ -851,8 +857,8 @@ async function main() {
     console.log(`output: ${formatMiB(report.observed.outputBytes)} / ${formatMiB(report.budgets.outputBytes)}`);
     console.log(`files: ${report.observed.fileCount} / ${report.budgets.fileCount}`);
     console.log(
-      `search: ${formatMiB(report.observed.searchBytes)} / ${formatMiB(report.budgets.searchBytes)} ` +
-        `(largest shard ${formatMiB(report.observed.largestSearchShardBytes)})`,
+      `search: largest shard ${formatMiB(report.observed.largestSearchShardBytes)} / ` +
+        `${formatMiB(report.budgets.searchShardBytes)} per shard (total ${formatMiB(report.observed.searchBytes)})`,
     );
     for (const query of report.relevance) {
       console.log(

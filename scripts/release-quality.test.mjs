@@ -129,7 +129,7 @@ async function makeMetricFixture({ betaOnlyRoutes = [], stableOnlyRoutes = [] } 
       fileCount,
       fileCountBudget: fileCount + 2,
       searchBytes,
-      searchBudgetBytes: searchBytes + 10,
+      searchShardBudgetBytes: searchBytes + 10,
       searchPagesPerLocaleChannel: {
         stable: routesByChannel.stable.length,
         beta: routesByChannel.beta.length,
