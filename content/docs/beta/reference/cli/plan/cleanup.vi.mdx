@@ -74,14 +74,20 @@ mục plan và cả project đã mất.
 Các row sau luôn được giữ lại:
 
 - row trên backend GitHub;
-- row có đường dẫn không đọc được vì lý do khác "không tồn tại";
+- row có đường dẫn không đọc được vì lý do khác ngoài "không tồn tại";
 - row có `plan.md` vẫn được commit trên branch đã ghi nhưng chưa checkout;
+- row không kiểm tra được branch qua Git;
+- row có thư mục plan tương đối nhưng không ghi project root;
+- row chưa liên kết khớp với nhiều hơn một row đã liên kết;
 - các row khác không có thư mục plan.
 
 Các row được giữ có thể vẫn còn dùng sẽ được liệt kê kèm lý do. Với `--apply`,
-AgentKit tạo snapshot khôi phục plan store, rồi xoá các row đã chọn cùng phase và
-mục tìm kiếm của chúng trong một transaction. Row được liên kết lại hoặc publish
-sau lần preview sẽ được giữ nguyên. Tệp plan trên đĩa chỉ được stat và kiểm tra
+khi có ít nhất một row được chọn, AgentKit tạo snapshot khôi phục plan store, rồi
+xoá các row đã chọn cùng phase và mục tìm kiếm của chúng trong một transaction.
+`--apply` phân loại lại mọi row thay vì dùng lại kết quả preview, và kiểm tra lại
+từng row trong transaction: row thay đổi trong lúc dọn sẽ được giữ kèm lý do, và
+nếu một plan xuất hiện trở lại thì toàn bộ lần xoá được rollback (mã thoát `1`)
+để bạn preview lại. Tệp plan trên đĩa chỉ được stat và kiểm tra
 qua git, không bao giờ bị ghi hay xoá.
 
 ## Đầu ra và quyền riêng tư
@@ -94,12 +100,12 @@ data.already_archived, data.archived[]
 ```
 
 `--missing` dùng `kind=plan.cleanup.missing` với `data.applied`, `data.snapshot`
-tuỳ chọn, `data.pruned[]` (mỗi mục có `id`, `reason`, `path` và thông tin project
-của row) và `data.kept[]` (`id`, `plan_dir`, `path`, `reason`). Plain output in
+tuỳ chọn, `data.pruned[]` (mỗi mục có `id`, `reason`, `path` và các trường index
+của row: project, worktree, `plan_dir`, backend, state, title và liên kết) và `data.kept[]` (`id`, `plan_dir`, `path`, `reason`). Plain output in
 mỗi row một dòng phân tách bằng tab: trạng thái (`would-prune`, `pruned` hoặc
 `kept`), id, lý do và đường dẫn.
 
-Mỗi phần tổng hợp có thể chứa URL repository và đường dẫn tuyệt đối cục bộ.
+Phần tổng hợp đã archive và các row của `--missing` có thể chứa URL repository và đường dẫn tuyệt đối cục bộ.
 Pretty output gồm cutoff và candidate. Plain output không tương tác chỉ là danh
 sách candidate phân tách bằng tab và có thể rỗng, vì vậy script nên dùng JSON.
 Thành công ở stdout; lỗi ở stderr. Không có chế độ NDJSON.
@@ -109,7 +115,7 @@ Thành công ở stdout; lỗi ở stderr. Không có chế độ NDJSON.
 | Mã thoát | Ý nghĩa | Bước tiếp theo an toàn |
 | --- | --- | --- |
 | `0` | Preview hoàn tất hoặc các row đã chọn đã được archive hay dọn. Tập rỗng vẫn thành công. | Kiểm tra `data.applied`, rồi `data.archived` hoặc `data.pruned` và `data.kept`. |
-| `1` | Store, snapshot, query hoặc transaction thất bại. | Giữ nguyên store và thư mục recovery; đọc lỗi trước khi thử lại. |
+| `1` | Store, snapshot, query hoặc transaction thất bại, hoặc lần xoá `--missing` bị rollback vì một plan xuất hiện trở lại. | Giữ nguyên store và thư mục recovery; đọc lỗi trước khi thử lại. |
 | `2` | Không truyền hoặc truyền cả `--older-than` và `--missing`, `--older-than` âm hay không phải Go duration, hoặc input khác không hợp lệ. | Truyền đúng một lượt quét, sửa duration rồi preview lại. |
 
 Snapshot khôi phục plan store nằm trong

@@ -78,12 +78,18 @@ These rows are always kept:
 - rows whose path cannot be read for a reason other than "not found";
 - rows whose `plan.md` is still committed on the recorded branch but not
   checked out;
+- rows whose branch cannot be checked in Git;
+- rows with a relative plan folder and no recorded project root;
+- unlinked rows that match more than one linked row;
 - other rows without a plan folder.
 
 Kept rows that may still be live are listed with their reason. With `--apply`,
-AgentKit takes a plan-store recovery snapshot, then deletes the selected rows
-with their phases and search entries in one transaction. A row that was
-relinked or published after the preview is left alone. Plan files on disk are
+when at least one row is selected, AgentKit takes a plan-store recovery
+snapshot, then deletes the selected rows with their phases and search entries
+in one transaction. `--apply` classifies every row again rather than reusing
+the preview, and re-checks each row inside the transaction: a row that changes
+during cleanup is kept with its reason, and if a plan reappears the whole
+delete rolls back (exit `1`) so you can preview again. Plan files on disk are
 never read beyond a stat and a git check, and never written or deleted.
 
 ## Output and privacy
@@ -97,11 +103,12 @@ data.already_archived, data.archived[]
 
 `--missing` uses `kind=plan.cleanup.missing` with `data.applied`, an optional
 `data.snapshot`, `data.pruned[]` (each with `id`, `reason`, `path` and the
-row's project facts) and `data.kept[]` (`id`, `plan_dir`, `path`, `reason`).
+row's index fields: project, worktree, `plan_dir`, backend, state, title, and
+linkage) and `data.kept[]` (`id`, `plan_dir`, `path`, `reason`).
 Its plain output prints one tab-separated line per row: status
 (`would-prune`, `pruned`, or `kept`), id, reason, and path.
 
-Each archived summary can include repository URLs and absolute local paths.
+Archived summaries and `--missing` rows can include repository URLs and absolute local paths.
 Pretty output includes the cutoff and candidates. Plain noninteractive output
 is a tab-separated candidate list and may be empty, so prefer JSON in scripts.
 Success is on stdout; errors are on stderr. There is no NDJSON mode.
@@ -111,7 +118,7 @@ Success is on stdout; errors are on stderr. There is no NDJSON mode.
 | Exit | Meaning | Safe next step |
 | --- | --- | --- |
 | `0` | The preview completed, or the selected rows were archived or pruned. An empty set is success. | Check `data.applied`, then `data.archived` or `data.pruned` and `data.kept`. |
-| `1` | The store, snapshot, query, or transaction failed. | Preserve the store and recovery directory; inspect the error before retrying. |
+| `1` | The store, snapshot, query, or transaction failed, or a `--missing` delete rolled back because a plan reappeared. | Preserve the store and recovery directory; inspect the error before retrying. |
 | `2` | Neither or both of `--older-than` and `--missing` were given, `--older-than` was negative or not a Go duration, or other input was invalid. | Pass exactly one sweep, correct the duration, and preview again. |
 
 Plan-store recovery snapshots live under
