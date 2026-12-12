@@ -1,23 +1,34 @@
 ---
 title: ak plan cleanup
-description: Xem trước hoặc archive các plan store row đã đóng và cũ mà không xoá tệp plan trong repository.
+description: Archive plan đã đóng và cũ hoặc dọn các row index plan đã stale, luôn xem trước và không bao giờ xoá tệp plan trên đĩa.
 ---
 
-Dùng `ak plan cleanup` để quét retention các plan đã đóng trong plan store cục
-bộ riêng tư. Mặc định là preview; chỉ `--apply` mới đổi trạng thái vòng đời.
+Dùng `ak plan cleanup` cho một trong hai lượt quét plan store cục bộ riêng tư:
+
+- `--older-than` archive các plan đã đóng và cũ.
+- `--missing` xoá các row index có thư mục plan hoặc cả project không còn tồn
+  tại, cùng các bản trùng chưa liên kết của một row đã liên kết.
+
+Mỗi lần chạy chỉ một lượt quét. Mặc định là preview; chỉ `--apply` mới thay đổi
+store. Không lượt quét nào động tới tệp plan hay nội dung khác trên đĩa.
 
 ## Cách dùng
 
 ```bash
 ak plan cleanup --older-than <duration> [--apply]
+ak plan cleanup --missing [--apply]
 ```
 
 ## Tuỳ chọn của lệnh
 
 | Cờ | Mặc định | Mô tả |
 | --- | --- | --- |
-| `--older-than <duration>` | Bắt buộc | Chọn plan đã đóng có `updated_at` sớm hơn thời điểm hiện tại trừ Go duration này. |
-| `--apply` | `false` | Archive các row đã chọn. Khi thiếu cờ, chỉ báo candidate. |
+| `--older-than <duration>` | Trống | Chọn plan đã đóng có `updated_at` sớm hơn thời điểm hiện tại trừ Go duration này. |
+| `--missing` | `false` | Chọn row index có thư mục plan hoặc project đã mất, và các bản trùng chưa liên kết. |
+| `--apply` | `false` | Archive hoặc xoá các row đã chọn. Khi thiếu cờ, chỉ báo candidate. |
+
+Truyền đúng một trong `--older-than` hoặc `--missing`. Kết hợp cả hai, hoặc
+không truyền cờ nào, sẽ thoát với mã `2` và nêu lệnh nên chạy.
 
 Go duration dùng đơn vị như `h`, `m`, `s`; `90d` không hợp lệ. Ví dụ, 30 ngày
 là `720h`. Giá trị zero được chấp nhận và có thể chọn mọi plan đã đóng được cập
@@ -44,6 +55,35 @@ Việc mở plan store có thể tạo hoặc forward-migrate
 `$AGENTKIT_HOME/plans/plans.db` ngay cả khi preview. Không có mạng, xác thực,
 provider hay cache từ xa.
 
+## Dọn row index đã stale
+
+Plan index có thể giữ row sau khi project bị di chuyển, thư mục plan tạm bị xoá,
+hoặc một lần migrate cũ để lại bản trùng. Khi đó `ak plan show` và
+`ak plan resolve` báo plan index cần xử lý và chỉ tới lượt quét này.
+
+```bash
+ak plan cleanup --missing --json
+ak plan cleanup --missing --apply
+```
+
+Lượt quét bao trùm mọi project trong index, không chỉ project hiện tại. Một row
+bị dọn khi `plan.md` của nó không còn dưới mọi root đã ghi, khi nó là bản trùng
+chưa liên kết của một row đã liên kết cho cùng thư mục, hoặc khi nó không có thư
+mục plan và cả project đã mất.
+
+Các row sau luôn được giữ lại:
+
+- row trên backend GitHub;
+- row có đường dẫn không đọc được vì lý do khác "không tồn tại";
+- row có `plan.md` vẫn được commit trên branch đã ghi nhưng chưa checkout;
+- các row khác không có thư mục plan.
+
+Các row được giữ có thể vẫn còn dùng sẽ được liệt kê kèm lý do. Với `--apply`,
+AgentKit tạo snapshot khôi phục plan store, rồi xoá các row đã chọn cùng phase và
+mục tìm kiếm của chúng trong một transaction. Row được liên kết lại hoặc publish
+sau lần preview sẽ được giữ nguyên. Tệp plan trên đĩa chỉ được stat và kiểm tra
+qua git, không bao giờ bị ghi hay xoá.
+
 ## Đầu ra và quyền riêng tư
 
 JSON thành công dùng `kind=plan.cleanup` với:
@@ -52,6 +92,12 @@ JSON thành công dùng `kind=plan.cleanup` với:
 data.applied, data.older_than, data.cutoff,
 data.already_archived, data.archived[]
 ```
+
+`--missing` dùng `kind=plan.cleanup.missing` với `data.applied`, `data.snapshot`
+tuỳ chọn, `data.pruned[]` (mỗi mục có `id`, `reason`, `path` và thông tin project
+của row) và `data.kept[]` (`id`, `plan_dir`, `path`, `reason`). Plain output in
+mỗi row một dòng phân tách bằng tab: trạng thái (`would-prune`, `pruned` hoặc
+`kept`), id, lý do và đường dẫn.
 
 Mỗi phần tổng hợp có thể chứa URL repository và đường dẫn tuyệt đối cục bộ.
 Pretty output gồm cutoff và candidate. Plain output không tương tác chỉ là danh
@@ -62,9 +108,9 @@ Thành công ở stdout; lỗi ở stderr. Không có chế độ NDJSON.
 
 | Mã thoát | Ý nghĩa | Bước tiếp theo an toàn |
 | --- | --- | --- |
-| `0` | Preview hoàn tất hoặc các row đã chọn đã được archive. Tập rỗng vẫn thành công. | Kiểm tra `data.applied` và `data.archived`. |
+| `0` | Preview hoàn tất hoặc các row đã chọn đã được archive hay dọn. Tập rỗng vẫn thành công. | Kiểm tra `data.applied`, rồi `data.archived` hoặc `data.pruned` và `data.kept`. |
 | `1` | Store, snapshot, query hoặc transaction thất bại. | Giữ nguyên store và thư mục recovery; đọc lỗi trước khi thử lại. |
-| `2` | `--older-than` bị thiếu, âm, không phải Go duration hoặc input khác không hợp lệ. | Sửa duration rồi preview lại. |
+| `2` | Không truyền hoặc truyền cả `--older-than` và `--missing`, `--older-than` âm hay không phải Go duration, hoặc input khác không hợp lệ. | Truyền đúng một lượt quét, sửa duration rồi preview lại. |
 
 Snapshot khôi phục plan store nằm trong
 `$AGENTKIT_HOME/plans/plans-recovery/`; đây là artifact toàn store và không được
