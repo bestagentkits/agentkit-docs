@@ -4,10 +4,15 @@ import { SEARCH_SCOPES, searchShardPath } from '../../lib/search-scopes.mjs';
 
 export const MEBIBYTE = 1024 * 1024;
 export const MAX_ASSET_BYTES = 25 * MEBIBYTE;
-// Aggregate budget for all search shards together. Each shard is a partition of
-// the same discovery corpus, so this stays one shared 24 MiB allowance rather
-// than four independent ones.
-export const SEARCH_ASSET_BUDGET_BYTES = 24 * MEBIBYTE;
+// Budget for each search shard on its own. The search client downloads exactly
+// one shard, the reader's own locale and channel, so what a reader pays is the
+// size of one shard; the total of all four costs no reader anything. This
+// replaced a shared 24 MiB total, which had 1,255 bytes left after the Beta
+// subscriptions guide (largest shard vi/beta at 6,538,204 bytes, 6.24 MiB).
+// 7 MiB leaves about 0.76 MiB of growth on the largest shard and stays far below
+// MAX_ASSET_BYTES. Raising it is a reviewed decision: re-run the search
+// benchmark (`quality:benchmark`) and record the worst-shard figures.
+export const SEARCH_SHARD_BUDGET_BYTES = 7 * MEBIBYTE;
 export const MAX_STATIC_ASSET_FILES = 100_000;
 
 // The pre-sharding combined endpoint. It must not ship: it would double the
@@ -43,7 +48,7 @@ export async function inspectStaticAssets(
   outDir,
   {
     maxAssetBytes = MAX_ASSET_BYTES,
-    searchAssetBudgetBytes = SEARCH_ASSET_BUDGET_BYTES,
+    searchShardBudgetBytes = SEARCH_SHARD_BUDGET_BYTES,
     maxFiles = MAX_STATIC_ASSET_FILES,
   } = {},
 ) {
@@ -55,9 +60,8 @@ export async function inspectStaticAssets(
     return { ...shard, size: file?.size ?? 0, missing: !file };
   });
   // Anything else under the search endpoint is a scope this site does not
-  // serve. It must not ship at all, and its bytes still belong to the shared
-  // aggregate budget — otherwise four in-budget shards plus a foreign shard
-  // would be reported as within budget.
+  // serve. It must not ship at all; it is still measured against the shard
+  // budget and counted in the reported total.
   const unexpectedSearchAssets = files
     .filter(
       (file) =>
@@ -67,6 +71,9 @@ export async function inspectStaticAssets(
   const searchBytes = [...searchShards, ...unexpectedSearchAssets].reduce(
     (sum, entry) => sum + entry.size,
     0,
+  );
+  const overBudgetSearchShards = [...searchShards, ...unexpectedSearchAssets].filter(
+    (entry) => entry.size > searchShardBudgetBytes,
   );
   const oversized = files.filter((file) => file.size > maxAssetBytes);
 
@@ -79,10 +86,11 @@ export async function inspectStaticAssets(
     unexpectedSearchAssets,
     searchBytes,
     maxSearchShardBytes: Math.max(0, ...searchShards.map((shard) => shard.size)),
-    searchAssetBudgetBytes,
+    searchShardBudgetBytes,
+    overBudgetSearchShards,
     legacySearchAsset: byPath.get(LEGACY_SEARCH_ASSET_PATH),
     tooManyFiles: files.length > maxFiles,
-    searchOverBudget: searchBytes > searchAssetBudgetBytes,
+    searchOverBudget: overBudgetSearchShards.length > 0,
   };
 }
 

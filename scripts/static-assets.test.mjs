@@ -78,20 +78,25 @@ test('reports a legacy combined search asset', async (t) => {
   assert.equal(result.missingSearchShards.length, 4);
 });
 
-test('treats the shard budget as one aggregate allowance', async (t) => {
+test('holds each search shard to the per-shard budget on its own', async (t) => {
   const directory = await fixture();
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const budget = 12 * MEBIBYTE;
+  const budget = 3 * MEBIBYTE;
   for (const { path } of requiredSearchAssets()) {
-    await sparseFile(join(directory, path), budget / 4);
+    await sparseFile(join(directory, path), budget);
   }
 
-  const withinBudget = await inspectStaticAssets(directory, { searchAssetBudgetBytes: budget });
+  // Four shards at the budget are within it, although their total is 4x.
+  const withinBudget = await inspectStaticAssets(directory, { searchShardBudgetBytes: budget });
   assert.equal(withinBudget.searchOverBudget, false);
-  assert.equal(withinBudget.searchBytes, budget);
+  assert.equal(withinBudget.searchBytes, 4 * budget);
+  assert.equal(withinBudget.searchShardBudgetBytes, budget);
 
-  const overBudget = await inspectStaticAssets(directory, { searchAssetBudgetBytes: budget - 1 });
+  // One byte over on a single shard fails, and names only that shard.
+  await sparseFile(join(directory, shardPath('vi', 'beta')), budget + 1);
+  const overBudget = await inspectStaticAssets(directory, { searchShardBudgetBytes: budget });
   assert.equal(overBudget.searchOverBudget, true);
+  assert.deepEqual(overBudget.overBudgetSearchShards.map((shard) => shard.path), [shardPath('vi', 'beta')]);
   // No single shard breaches the per-asset Cloudflare limit on its own.
   assert.equal(overBudget.oversized.length, 0);
 });
@@ -108,7 +113,7 @@ test('reports the Cloudflare per-asset limit breach and largest shard', async (t
   assert.equal(result.maxSearchShardBytes, 26 * MEBIBYTE);
 });
 
-test('rejects an unexpected search asset and counts it in the aggregate budget', async (t) => {
+test('rejects an unexpected search asset and holds it to the shard budget', async (t) => {
   const directory = await fixture();
   t.after(() => rm(directory, { recursive: true, force: true }));
   const foreignPath = 'api/search/fr/stable';
@@ -120,10 +125,12 @@ test('rejects an unexpected search asset and counts it in the aggregate budget',
   assert.deepEqual(result.unexpectedSearchAssets.map((file) => file.path), [foreignPath]);
   assert.equal(result.searchBytes, 5 * '{"type":"advanced"}'.length);
 
+  await writeFile(join(directory, foreignPath), '{"type":"advanced","extra":true}');
   const overBudget = await inspectStaticAssets(directory, {
-    searchAssetBudgetBytes: 5 * '{"type":"advanced"}'.length - 1,
+    searchShardBudgetBytes: '{"type":"advanced"}'.length,
   });
   assert.equal(overBudget.searchOverBudget, true);
+  assert.deepEqual(overBudget.overBudgetSearchShards.map((file) => file.path), [foreignPath]);
 });
 
 test('inspectStaticAssets uses the configured Paid Workers file limit', async (t) => {
