@@ -1,6 +1,6 @@
 ---
 title: ak run
-description: Resolve local Kit skill và stream qua Claude Code, Codex, Cursor, DeepSeek Harness, Grok Build, Oh My Pi hoặc OpenCode với hành vi stdin, timeout, output và dependency rõ ràng.
+description: Resolve local Kit skill và stream qua Antigravity CLI, Claude Code, Codex, Cursor, DeepSeek Harness, Grok Build, Oh My Pi hoặc OpenCode với hành vi stdin, timeout, output và dependency rõ ràng.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
@@ -23,7 +23,7 @@ chọn skill export `ak-scout`.
 
 | Cờ | Mặc định | Mô tả |
 | --- | --- | --- |
-| `--target <adapter>` | `claude-code` | Chọn `claude-code`, `codex`, `cursor`, `dsh`, `grok`, `omp` hoặc `opencode`. |
+| `--target <adapter>` | `claude-code` | Chọn `agy`, `claude-code`, `codex`, `cursor`, `dsh`, `grok`, `omp` hoặc `opencode`. |
 | `--kits-dir <dir>` | `AGENTKIT_KITS_DIR` hoặc `./kits` | Chọn thư mục Kit source cục bộ. |
 | `--timeout <duration>` | `0s` | Đặt deadline cho invocation; zero tắt command timeout. |
 
@@ -41,6 +41,14 @@ ak run engineer/scout --target dsh
 ak run engineer/scout --target omp
 ```
 
+`--target agy` dispatch qua Antigravity CLI. `agy` là target Kit export-only:
+setup không đưa ra target này, nhưng `ak run` chấp nhận nó từ
+`v3.4.0-beta.23`.
+
+```bash
+ak run engineer/scout --target agy
+```
+
 `--target opencode` dispatch qua adapter OpenCode, một spike chưa có chứng nhận
 runtime. Chưa có gói Kit OpenCode nào được phát hành, nên projection Kit của nó
 chỉ cài từ Kit source cục bộ. Xem [Runtime adapter](../../concepts/runtime-adapters).
@@ -49,6 +57,7 @@ chỉ cài từ Kit source cục bộ. Xem [Runtime adapter](../../concepts/runt
 
 | Target | Backend invocation | Gate trước dispatch |
 | --- | --- | --- |
+| `agy` | `AGENTKIT_AGY_BIN` hoặc `agy` trên `PATH`; chạy `agy --output-format stream-json --print-timeout <duration> -p=<prompt>`. Print timeout bằng giá trị `--timeout`, hoặc 10 phút khi `--timeout` bằng zero. AgentKit không bao giờ thêm `--dangerously-skip-permissions`. | Chạy `agy login --status` trước và chỉ tiếp tục với tài khoản Google cá nhân (Gmail) đăng nhập bằng Google OAuth. API key, Application Default Credentials, tài khoản Workspace hoặc enterprise, chưa đăng nhập, hoặc trạng thái không rõ sẽ thoát `4`. Biến proxy và fallback như `AGY_BASE_URL`, `AGY_PROXY_URL` hoặc `AGENTKIT_FALLBACK_RUNTIME=agy` cũng thoát `4`. |
 | `claude-code` | `AGENTKIT_CLAUDE_BIN` hoặc `claude` trên `PATH`; prompt qua stdin. | Cần Anthropic/OpenAI key trong environment hoặc AgentKit config, trừ khi `AK_DISABLE_FIRSTRUN_GATE=1`. |
 | `codex` | `AGENTKIT_CODEX_BIN` hoặc `codex` trên `PATH`; chạy `codex exec -`. | Bỏ provider gate; Codex quản lý auth. |
 | `cursor` | `AGENTKIT_CURSOR_BIN` hoặc `agent` trên `PATH`; dùng non-interactive `stream-json`. | Bỏ provider gate; Cursor quản lý auth. |
@@ -69,7 +78,31 @@ chỉ cài từ Kit source cục bộ. Xem [Runtime adapter](../../concepts/runt
 <Callout type="warning">
   DeepSeek Harness chạy dispatch headless one-shot. AgentKit truyền prompt đã tạo
   qua process argument, vì vậy không đưa secret vào yêu cầu Skill hoặc argument.
+  Antigravity CLI cũng nhận prompt qua process argument (`-p=<prompt>`).
 </Callout>
+
+<a id="block-a-runtime" />
+
+## Chặn một runtime
+
+Đặt `orchestrate.disabled_runtimes` để AgentKit không dispatch đến một hoặc
+nhiều runtime. Cả `ak run` và `ak orchestrate` đều từ chối runtime có trong
+danh sách.
+
+```bash
+ak config prefs set orchestrate.disabled_runtimes agy,codex --scope user
+ak config prefs set orchestrate.disabled_runtimes agy --scope project
+```
+
+Giá trị là danh sách runtime ID cách nhau bằng dấu phẩy: `agy`, `claude-code`,
+`codex`, `cursor`, `dsh`, `grok`, `omp`, `opencode` hoặc `pi`. Các alias
+`antigravity`, `oh-my-pi` và `grok-build` được lưu thành ID tương ứng. ID không
+xác định hoặc giá trị rỗng bị từ chối. Danh sách user và project được gộp lại,
+nên config project có thể chặn thêm runtime nhưng không thể bật lại runtime mà
+config user đã chặn. `ak run --target` với runtime bị chặn thoát `4` trước khi
+backend khởi động. Xoá danh sách bằng
+`ak config prefs unset orchestrate.disabled_runtimes --scope user` hoặc
+`--scope project`.
 
 Với Claude Code, thiếu provider key trong JSON, quiet, noninteractive hoặc
 `CI=1` sẽ ghi warning và thoát `4`. Ở mode mặc định, lệnh đọc stdin và hỏi
@@ -167,7 +200,7 @@ bỏ qua và không làm run fail. Event append-only không có backup/rollback.
 | `1` | Runtime, stream, timeout, prompt-build hoặc adapter thất bại. |
 | `2` | Reference, target, argument hoặc cờ không hợp lệ. |
 | `3` | Provider-key prompt bị từ chối/kết thúc hoặc invocation bị interrupt. |
-| `4` | Thiếu provider key, managed skill environment, required capability hoặc backend binary. |
+| `4` | Thiếu provider key, managed skill environment, required capability hoặc backend binary, runtime bị `orchestrate.disabled_runtimes` chặn, hoặc bước kiểm tra đăng nhập Antigravity CLI từ chối dispatch. |
 | `5` | Không tìm thấy Kit hoặc skill trong source đã chọn. |
 
 Backend process đã start và thoát bằng positive non-zero status khác sẽ được
