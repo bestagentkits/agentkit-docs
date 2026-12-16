@@ -38,9 +38,18 @@ API-key device session holding a refresh credential, AgentKit attempts remote
 revocation only after local secrets are removed. Registry failure is
 best-effort and does not restore the local login.
 
-A plain API-key login and a license-key activation do not use this remote
-revocation path. The App slot created by license-key activation remains on
-disk.
+A license-key activation does not use this remote revocation path, and the App
+slot it creates remains on disk.
+
+A plain API-key sign-in (`ak login --api-key`, `--api-key-stdin`,
+`AGENTKIT_API_KEY`, onboarding, or the Desktop app) does not use this path
+either: it has no server session that logout can revoke. Its access token is
+bound to the API key, so a copy taken before logout stays valid until it
+expires, at most 15 minutes later. Logout says so with a warning that names
+the expiry time when it is known. To end that access immediately, revoke the
+API key on the [API keys page](https://agentkit.best/account/api-keys) of your
+account; this also signs out every other machine or script that uses the same
+key.
 
 ## Output and streams
 
@@ -50,10 +59,24 @@ Human success output is written to stdout:
 [OK] logged out
 ```
 
+For a plain API-key sign-in whose access token has not expired, human mode also
+prints the warning on stderr:
+
+```text
+warning: this machine is signed out, but the access token of an API-key sign-in cannot be revoked on the server and stays valid until 2026-12-16T10:15:00Z if it was copied; to end it now, revoke that API key at https://agentkit.best/account/api-keys (this also signs out every other machine or script using it)
+```
+
 JSON success is one envelope on stdout:
 
 ```json
 {"schema_version":1,"kind":"auth.logout","data":{"success":true}}
+```
+
+Under `--json` the same warning is added to `data.warnings` and stderr stays
+empty; the field is omitted when there is nothing to warn about:
+
+```json
+{"schema_version":1,"kind":"auth.logout","data":{"success":true,"warnings":["this machine is signed out, but the access token of an API-key sign-in cannot be revoked on the server and stays valid until 2026-12-16T10:15:00Z if it was copied; to end it now, revoke that API key at https://agentkit.best/account/api-keys (this also signs out every other machine or script using it)"]}}
 ```
 
 Local storage errors use stderr; JSON mode emits the shared error envelope.

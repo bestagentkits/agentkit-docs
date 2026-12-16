@@ -37,8 +37,17 @@ API-key device đang giữ refresh credential, AgentKit chỉ thử revoke từ 
 khi secret cục bộ đã bị xoá. Lỗi registry là best-effort và không khôi phục
 trạng thái đăng nhập cục bộ.
 
-Đăng nhập bằng API key thường và license-key activation không dùng đường
-revoke từ xa này. App slot do license-key activation tạo vẫn còn trên đĩa.
+License-key activation không dùng đường revoke từ xa này, và App slot do nó
+tạo vẫn còn trên đĩa.
+
+Đăng nhập bằng API key thông thường (`ak login --api-key`, `--api-key-stdin`,
+`AGENTKIT_API_KEY`, onboarding hoặc Desktop app) cũng không dùng đường này: nó
+không có phiên phía server nào để logout revoke. Access token của nó gắn với
+API key, nên một bản sao lấy trước khi logout vẫn hợp lệ đến khi hết hạn, tối
+đa 15 phút sau. Logout báo điều này bằng một cảnh báo, kèm thời điểm hết hạn
+khi biết được. Để chấm dứt quyền truy cập đó ngay, hãy thu hồi API key trên
+[trang API keys](https://agentkit.best/account/api-keys) của tài khoản; thao
+tác này cũng đăng xuất mọi máy hoặc script khác đang dùng cùng key.
 
 ## Đầu ra và luồng
 
@@ -48,10 +57,24 @@ revoke từ xa này. App slot do license-key activation tạo vẫn còn trên �
 [OK] logged out
 ```
 
+Với đăng nhập bằng API key thông thường mà access token chưa hết hạn, chế độ
+human in thêm cảnh báo ra stderr:
+
+```text
+warning: this machine is signed out, but the access token of an API-key sign-in cannot be revoked on the server and stays valid until 2026-12-16T10:15:00Z if it was copied; to end it now, revoke that API key at https://agentkit.best/account/api-keys (this also signs out every other machine or script using it)
+```
+
 JSON thành công là một envelope trên stdout:
 
 ```json
 {"schema_version":1,"kind":"auth.logout","data":{"success":true}}
+```
+
+Với `--json`, cùng cảnh báo đó được thêm vào `data.warnings` và stderr để
+trống; trường này được lược bỏ khi không có gì cần cảnh báo:
+
+```json
+{"schema_version":1,"kind":"auth.logout","data":{"success":true,"warnings":["this machine is signed out, but the access token of an API-key sign-in cannot be revoked on the server and stays valid until 2026-12-16T10:15:00Z if it was copied; to end it now, revoke that API key at https://agentkit.best/account/api-keys (this also signs out every other machine or script using it)"]}}
 ```
 
 Lỗi lưu trữ cục bộ dùng stderr; chế độ JSON phát error envelope dùng chung. Lỗi
