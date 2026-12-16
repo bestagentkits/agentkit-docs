@@ -17,10 +17,10 @@ export const RELEASE_SHAPE_BASELINE = Object.freeze({
   // catalog guard separately enforces each channel's exact inventory snapshot.
   // The v3.3.0 promotion whole-copied the docs/v3.3.0-beta.30 Beta snapshot
   // into Stable. Beta adds guides/destructive-command-guard,
-  // guides/subscription-quota and the other reviewed Beta-ahead pages ahead of
-  // the next promotion.
-  sourceRoutesPerLocaleChannel: { stable: 609, beta: 621 },
-  routesPerLocaleChannel: { stable: 608, beta: 620 },
+  // guides/subscription-quota, guides/plugin-delivery and the other reviewed
+  // Beta-ahead pages ahead of the next promotion.
+  sourceRoutesPerLocaleChannel: { stable: 609, beta: 622 },
+  routesPerLocaleChannel: { stable: 608, beta: 621 },
   reviewedSourceOnlyRoutes: [
     {
       route: 'changelog',
