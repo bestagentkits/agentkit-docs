@@ -18,49 +18,55 @@ ak skill repair <kit>/<skill>
 ## What repair does
 
 The command takes a non-blocking lock at
-`~/.agentkit/skills/<kit>/<skill>.lock`, verifies the environment, and acts only
+`~/.agentkit/skills/<kit>/<skill>.lock`, verifies the environment, acquires the
+per-hash lock at `~/.agentkit/cache/.lock-<hash>`, re-verifies, and acts only
 for `corrupt`:
 
 | Verified state | Behavior |
 | --- | --- |
-| `corrupt` | Remove the per-skill record, then run the install primitive. If the shared cache entry is broken, change nothing and exit `1` instead. |
-| `ok` | No-op. |
+| `corrupt` | Finalize the per-skill record without removing it first. Missing caches install from staging; on POSIX, broken non-symlink caches rebuild automatically; healthy caches are never replaced. Symlinked caches (any platform) and broken caches on Windows exit `1` unchanged. |
+| `ok` | No-op (sweeps stale hash-owned temp siblings if the cache is ready). |
 | `missing` | No-op; use `ak skill install`. |
 | `unknown` | No-op, including when `AGENTKIT_SKILL_RUNTIME=0`. |
 
 Every successful path prints `repair complete`, so verify again to distinguish a
 repair from a no-op.
 
-Repair does not delete the content-addressed cache, make a snapshot, or roll back
-the removed record if reinstall fails. It can fix a bad manifest by pointing the
-record at a ready cache.
+Repair never deletes the corrupt record before finalizing or replaces a healthy
+cache, and has no user-level snapshot or `--force` mode. If staging, canonical
+swap, or record finalization fails, it rolls back to the prior state; a bad
+manifest pointing to a ready cache is fixed in place.
 
 ## Broken shared cache
 
-Reinstall builds into the cache entry for the skill's current `runtime:`
-declaration, `~/.agentkit/cache/<runtime-hash>/`, and cannot build over a broken
-one. When that entry exists but is unusable, for example because
-`venv/pyvenv.cfg`, `node_modules`, or the venv interpreter is missing, repair
-refuses before it removes anything:
+Install and repair build into the cache entry for the skill's current
+`runtime:` declaration, `~/.agentkit/cache/<runtime-hash>/`. When that entry
+exists but is unusable, for example because `venv/pyvenv.cfg`, `node_modules`,
+or the venv interpreter is missing, behavior depends on platform and entry type:
 
-- The per-skill record stays, so `ak skill verify` keeps reporting `corrupt`
-  and a repeated repair fails the same way.
-- The command exits `1`. The message names the cache directory; under `--json`
-  the error envelope uses error code `conflict` and remediation reason
-  `skill_env.broken_cache`.
-
-Delete the directory the message names, then repair again. On macOS or Linux:
+- **POSIX (macOS and Linux), regular directory:** Repair rebuilds the cache
+  automatically under the per-hash lock in five steps: build in a staging dir,
+  move the broken entry aside to `.broken-<hash>-*`, move the stage into the
+  canonical path and verify readiness there, finalize
+  `~/.agentkit/skills/<kit>/<skill>/.manifest.json`, then remove `.broken-*` and
+  sweep stale hash-owned `.staging-<hash>-*` and `.broken-<hash>-*` siblings.
+  Failure before finalization rolls back the prior entry and keeps the corrupt
+  record intact.
+- **Symlinked cache entry (any platform) or broken cache on Windows:** Repair
+  refuses without changes and exits `1`. The message names the path to remove;
+  under `--json`, the error envelope uses error code `conflict` and remediation
+  reason `skill_env.broken_cache`. Remove the symlink (any platform) or delete
+  the named cache directory (Windows), then repair again:
 
 ```bash
-rm -rf <cache-dir-from-message>
+rm <symlink-path-from-message>   # Windows broken cache: delete the named cache dir
 ak skill repair <kit>/<skill>
 ```
 
-The entry is a rebuildable cache, and its path comes from the declaration, never
-from the record, so a tampered record cannot point the remediation at another
-directory. Skills with an identical declaration share that entry, so one
-successful repair also restores them. Repair does not rebuild a broken cache
-entry on its own.
+The entry is a rebuildable cache, and its path comes from the live
+declaration, never from the record, so a tampered record cannot point
+remediation at another directory. Skills with an identical declaration share
+that entry, so one successful repair also restores them.
 
 ## Prompts, output, and exits
 
@@ -71,7 +77,7 @@ object and `--quiet` does not hide the line.
 | Exit | Meaning |
 | --- | --- |
 | `0` | Repair completed or the verified state required no action. |
-| `1` | The lock was busy, verification failed, the shared cache entry is broken (nothing changed), or remove/reinstall failed. Missing `uv` or `pnpm` during reinstall also uses `1`. |
+| `1` | The lock was busy, verification failed, repair refused a symlinked cache or a Windows broken cache (nothing changed), or staging/finalization failed. Missing `uv` or `pnpm` also uses `1`. |
 | `2` | The reference or flags were invalid. |
 | `4` | The source skill has no runtime block. |
 | `5` | The source kit or skill was not found. |

@@ -18,47 +18,52 @@ ak skill repair <kit>/<skill>
 ## Repair làm gì
 
 Lệnh lấy non-blocking lock tại `~/.agentkit/skills/<kit>/<skill>.lock`, verify
-môi trường và chỉ hành động với `corrupt`:
+môi trường, lấy per-hash lock tại `~/.agentkit/cache/.lock-<hash>`, verify lại
+và chỉ hành động với `corrupt`:
 
 | Trạng thái verify | Hành vi |
 | --- | --- |
-| `corrupt` | Xoá record theo skill, rồi chạy primitive install. Nếu cache entry dùng chung bị hỏng, lệnh không thay đổi gì và thoát `1`. |
-| `ok` | No-op. |
+| `corrupt` | Hoàn tất record theo skill mà không xoá trước. Cache thiếu được cài từ staging; trên POSIX, cache hỏng không phải symlink được build lại tự động; cache khoẻ không bao giờ bị thay. Symlink cache (mọi nền tảng) và cache hỏng trên Windows thoát `1` giữ nguyên trạng thái. |
+| `ok` | No-op (dọn các thư mục tạm cũ theo hash nếu cache đã sẵn sàng). |
 | `missing` | No-op; hãy dùng `ak skill install`. |
 | `unknown` | No-op, kể cả khi có `AGENTKIT_SKILL_RUNTIME=0`. |
 
 Mọi đường thành công đều in `repair complete`, vì vậy hãy verify lại để phân
 biệt repair thật với no-op.
 
-Repair không xoá content-addressed cache, không tạo snapshot và không rollback
-record đã xoá nếu reinstall thất bại. Lệnh có thể sửa manifest sai bằng cách trỏ
-record đến cache sẵn sàng.
+Repair không xoá record hỏng trước khi hoàn tất, không thay thế cache đang
+khoẻ, và không có snapshot người dùng hay chế độ `--force`. Nếu staging, swap
+vào đường dẫn chuẩn hoặc hoàn tất record thất bại, lệnh rollback về trạng thái
+cũ; manifest sai trỏ vào cache sẵn sàng được sửa tại chỗ.
 
 ## Shared cache bị hỏng
 
-Reinstall build vào cache entry ứng với declaration `runtime:` hiện tại của
-skill, `~/.agentkit/cache/<runtime-hash>/`, và không thể build đè lên một entry
-hỏng. Khi entry đó tồn tại nhưng không dùng được, ví dụ do thiếu
-`venv/pyvenv.cfg`, `node_modules` hoặc venv interpreter, repair từ chối trước khi
-xoá bất cứ thứ gì:
+Install và repair build vào cache entry ứng với declaration `runtime:` hiện tại
+của skill, `~/.agentkit/cache/<runtime-hash>/`. Khi entry đó tồn tại nhưng
+không dùng được, ví dụ do thiếu `venv/pyvenv.cfg`, `node_modules` hoặc venv
+interpreter, hành vi phụ thuộc vào nền tảng và loại entry:
 
-- Record theo skill vẫn còn, nên `ak skill verify` tiếp tục trả về `corrupt` và
-  chạy repair lại sẽ thất bại theo cùng cách.
-- Lệnh thoát `1`. Thông báo nêu thư mục cache; với `--json`, error envelope dùng
-  error code `conflict` và remediation reason `skill_env.broken_cache`.
-
-Xoá thư mục mà thông báo nêu, rồi chạy repair lại. Trên macOS hoặc Linux:
+- **POSIX (macOS và Linux), thư mục thường:** Repair tự động build lại cache
+  dưới per-hash lock theo năm bước: build ở thư mục staging, dời entry hỏng sang
+  `.broken-<hash>-*`, chuyển stage vào đường dẫn chuẩn và kiểm tra độ sẵn sàng
+  tại đó, hoàn tất `~/.agentkit/skills/<kit>/<skill>/.manifest.json`, rồi xoá
+  `.broken-*` và dọn `.staging-<hash>-*`/`.broken-<hash>-*` cũ theo hash. Lỗi
+  trước khi hoàn tất sẽ rollback entry cũ và giữ nguyên record corrupt.
+- **Symlink cache (mọi nền tảng) hoặc cache hỏng trên Windows:** Repair từ chối
+  và thoát `1`, không thay đổi gì. Thông báo nêu đường dẫn cần xử lý; với
+  `--json`, error envelope dùng error code `conflict` và remediation reason
+  `skill_env.broken_cache`. Gỡ symlink (mọi nền tảng) hoặc xoá thư mục cache
+  được nêu (Windows), rồi chạy repair lại:
 
 ```bash
-rm -rf <cache-dir-from-message>
+rm <symlink-path-from-message>   # Cache hỏng trên Windows: xoá thư mục cache được nêu
 ak skill repair <kit>/<skill>
 ```
 
-Entry này là cache có thể build lại, và đường dẫn của nó lấy từ declaration,
-không bao giờ lấy từ record, nên record bị sửa trái phép không thể trỏ hướng dẫn
-khắc phục sang thư mục khác. Các skill có declaration giống hệt dùng chung entry
-này, nên một lần repair thành công cũng khôi phục chúng. Repair không tự build
-lại cache entry bị hỏng.
+Entry này là cache có thể build lại, và đường dẫn lấy từ declaration hiện tại,
+không bao giờ lấy từ record, nên record bị sửa trái phép không thể trỏ hướng
+dẫn khắc phục sang thư mục khác. Các skill có declaration giống hệt dùng chung
+entry này, nên một lần repair thành công cũng khôi phục chúng.
 
 ## Prompt, đầu ra và mã thoát
 
@@ -69,7 +74,7 @@ object và `--quiet` không ẩn dòng này.
 | Mã | Ý nghĩa |
 | --- | --- |
 | `0` | Repair hoàn tất hoặc trạng thái verify không cần hành động. |
-| `1` | Lock đang bận, verify thất bại, cache entry dùng chung bị hỏng (không có gì thay đổi) hoặc remove/reinstall thất bại. Thiếu `uv` hay `pnpm` khi reinstall cũng dùng `1`. |
+| `1` | Lock đang bận, verify thất bại, repair từ chối symlink cache hoặc cache hỏng trên Windows (không có gì thay đổi), hay staging/hoàn tất thất bại. Thiếu `uv` hay `pnpm` cũng dùng `1`. |
 | `2` | Reference hoặc cờ không hợp lệ. |
 | `4` | Source skill không có block runtime. |
 | `5` | Không tìm thấy source kit hoặc skill. |
