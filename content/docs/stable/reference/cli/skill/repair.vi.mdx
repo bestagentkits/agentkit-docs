@@ -1,6 +1,6 @@
 ---
 title: ak skill repair
-description: Sửa runtime của skill đã được xác minh là corrupt bằng lock theo skill và ranh giới khôi phục shared cache rõ ràng.
+description: Sửa runtime của skill đã được xác minh là corrupt bằng lock theo skill, và khôi phục khi chính shared env cache bị hỏng.
 ---
 
 Chỉ dùng `ak skill repair` sau khi `ak skill verify` trả về `corrupt`.
@@ -22,7 +22,7 @@ môi trường và chỉ hành động với `corrupt`:
 
 | Trạng thái verify | Hành vi |
 | --- | --- |
-| `corrupt` | Xoá record theo skill, rồi chạy primitive install. |
+| `corrupt` | Xoá record theo skill, rồi chạy primitive install. Nếu cache entry dùng chung bị hỏng, lệnh không thay đổi gì và thoát `1`. |
 | `ok` | No-op. |
 | `missing` | No-op; hãy dùng `ak skill install`. |
 | `unknown` | No-op, kể cả khi có `AGENTKIT_SKILL_RUNTIME=0`. |
@@ -32,10 +32,33 @@ biệt repair thật với no-op.
 
 Repair không xoá content-addressed cache, không tạo snapshot và không rollback
 record đã xoá nếu reinstall thất bại. Lệnh có thể sửa manifest sai bằng cách trỏ
-record đến cache sẵn sàng. Cache directory bị hỏng vẫn được giữ và có thể làm
-reinstall thất bại; family này chưa có lệnh cache-prune. Trước khi chuyển một
-cache hash được báo cáo sang nơi khác, hãy kiểm tra không còn manifest nào tham
-chiếu nó.
+record đến cache sẵn sàng.
+
+## Shared cache bị hỏng
+
+Reinstall build vào cache entry ứng với declaration `runtime:` hiện tại của
+skill, `~/.agentkit/cache/<runtime-hash>/`, và không thể build đè lên một entry
+hỏng. Khi entry đó tồn tại nhưng không dùng được, ví dụ do thiếu
+`venv/pyvenv.cfg`, `node_modules` hoặc venv interpreter, repair từ chối trước khi
+xoá bất cứ thứ gì:
+
+- Record theo skill vẫn còn, nên `ak skill verify` tiếp tục trả về `corrupt` và
+  chạy repair lại sẽ thất bại theo cùng cách.
+- Lệnh thoát `1`. Thông báo nêu thư mục cache; với `--json`, error envelope dùng
+  error code `conflict` và remediation reason `skill_env.broken_cache`.
+
+Xoá thư mục mà thông báo nêu, rồi chạy repair lại. Trên macOS hoặc Linux:
+
+```bash
+rm -rf <cache-dir-from-message>
+ak skill repair <kit>/<skill>
+```
+
+Entry này là cache có thể build lại, và đường dẫn của nó lấy từ declaration,
+không bao giờ lấy từ record, nên record bị sửa trái phép không thể trỏ hướng dẫn
+khắc phục sang thư mục khác. Các skill có declaration giống hệt dùng chung entry
+này, nên một lần repair thành công cũng khôi phục chúng. Repair không tự build
+lại cache entry bị hỏng.
 
 ## Prompt, đầu ra và mã thoát
 
@@ -46,7 +69,7 @@ object và `--quiet` không ẩn dòng này.
 | Mã | Ý nghĩa |
 | --- | --- |
 | `0` | Repair hoàn tất hoặc trạng thái verify không cần hành động. |
-| `1` | Lock đang bận, verify thất bại hoặc remove/reinstall thất bại. Thiếu `uv` hay `pnpm` khi reinstall cũng dùng `1`. |
+| `1` | Lock đang bận, verify thất bại, cache entry dùng chung bị hỏng (không có gì thay đổi) hoặc remove/reinstall thất bại. Thiếu `uv` hay `pnpm` khi reinstall cũng dùng `1`. |
 | `2` | Reference hoặc cờ không hợp lệ. |
 | `4` | Source skill không có block runtime. |
 | `5` | Không tìm thấy source kit hoặc skill. |

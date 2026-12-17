@@ -1,0 +1,291 @@
+---
+title: Đánh giá bảo mật Skill
+description: Audit các Skill bên thứ ba trước khi cài hoặc chạy, chọn chế độ policy, tin cậy đúng nội dung đã xem, và hiểu security guard đang áp dụng ở đâu.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Skill security engine của AgentKit đánh giá một gói Skill mà không chạy nó.
+Engine đọc mọi file, báo các phát hiện kèm file và dòng, rồi ánh xạ kết quả sang
+một hành động theo chế độ policy của bạn. Cùng một engine đứng sau
+[`ak skills audit`](../reference/cli/skills/audit), các lệnh
+[`ak skills security`](../reference/cli/skills/security/index), guard khi cài và
+sync SkillX, guard của `ak skills exec`, MCP server `ak-skills`, và panel
+**Bảo mật skill** trong Desktop app.
+
+Một lần đánh giá chỉ báo cáo. Nó không bao giờ cấp capability, trust hay quyền
+exec, và câu trả lời của model không bao giờ ghi đè một phát hiện tĩnh.
+
+## Audit một Skill
+
+Audit một thư mục Skill trước khi copy nó vào một skills root hoặc cài nó:
+
+```bash
+ak skills audit ./my-skill
+```
+
+Audit các Skill đã cài trong các thư mục runtime do AgentKit quản lý ở phạm vi người dùng và dự án, các thư mục plugin AgentKit của Claude Code và Antigravity, cùng các Kit cá nhân:
+
+```bash
+ak skills audit --all
+```
+
+Lệnh bỏ qua thư mục gốc dạng link và quét tối đa 2.000 Skill. Chỉ rõ đường
+dẫn nếu muốn audit một Skill nằm ngoài các thư mục được tự phát hiện. Mỗi kết quả hiển thị:
+
+- **risk**: mức rủi ro tổng, kèm rủi ro tĩnh và trạng thái đánh giá ngữ nghĩa.
+- **action**: chế độ đã chọn làm gì với mức rủi ro đó.
+- **tier**: trust tier (xem [Trust tier](#trust-tier)).
+- **digest**: SHA-256 của các file đã quét. Bất kỳ thay đổi file nào cũng đổi
+  digest.
+- **coverage**: số file đã quét. Nội dung vượt giới hạn kích thước hoặc độ sâu
+  được liệt kê là chưa quét kèm lý do, không bao giờ bị bỏ qua âm thầm.
+- **findings**: từng phát hiện tĩnh với mức độ, file và dòng.
+
+Audit không bao giờ thực thi, nạp hay tải về bất cứ thứ gì. Symbolic link và
+Windows junction được báo là phát hiện và không bao giờ được đi theo.
+
+**Quét tĩnh tìm gì**
+
+File script đi qua cùng bộ quy tắc với script audit của exec broker, ví dụ một
+lệnh tải về được pipe vào shell. Văn bản dạng chỉ dẫn (`.md`, `.txt`, `.json`,
+`.yaml`, `.toml`) được kiểm tra ký tự điều khiển vô hình hoặc hai chiều, câu cố
+ghi đè chỉ dẫn của Agent, lệnh tải về được pipe vào interpreter, và các khối mã
+hoá dài.
+
+Mức độ tĩnh chưa được hiệu chỉnh. Các quy tắc gắn cờ một capability vốn có, như
+spawn process, báo `HIGH` và có thể báo quá mức với công cụ hợp lệ. Hãy đọc các
+phát hiện trước khi hành động chỉ dựa trên mức rủi ro.
+
+**Vì sao Skill sạch vẫn hiện UNKNOWN**
+
+Riêng phân tích tĩnh không bao giờ báo `LOW`. Khi chưa có đánh giá ngữ nghĩa
+hoàn chỉnh, một Skill không có phát hiện `HIGH` hoặc `CRITICAL` đã chứng minh sẽ
+báo `UNKNOWN`. Coverage không đầy đủ cũng nâng rủi ro tĩnh lên `UNKNOWN`.
+
+Để có kết quả `LOW`, hãy để đánh giá ngữ nghĩa chạy (phần tiếp theo) hoặc tin
+cậy đúng nội dung bạn đã xem (xem [Tin cậy nội dung bạn đã
+xem](#tin-cậy-nội-dung-bạn-đã-xem)).
+
+## Thêm đánh giá ngữ nghĩa
+
+Đánh giá ngữ nghĩa hỏi provider [semantic decision](./semantic-decision-experiments)
+của bạn, như Jev hoặc Clef, một mức rủi ro và năm câu có hoặc không: prompt
+injection, đánh cắp credential, rò rỉ dữ liệu, hành động phá huỷ, và duy trì
+hoặc leo thang quyền. Nó coi gói là dữ liệu không tin cậy và hỏi về ý định, không
+phải capability vốn có.
+
+Đánh giá chỉ chạy khi semantic decision đã được bật với một provider và key, và
+bạn đồng ý cho consumer `skill-security`, cả hai ở user scope:
+
+```bash
+ak config prefs set semantic_decision.enabled true --scope user
+ak config prefs set semantic_decision.consumers.skill-security true --scope user
+```
+
+Cấu hình project có thể giới hạn nhưng không bao giờ cấp consumer này. Xem
+[Dùng Jev và Clef với AgentKit](./jev-clef) để thiết lập provider.
+
+<Callout type="warning" title="Đánh giá ngữ nghĩa gửi trích đoạn tới provider">
+  Khi đã đồng ý, mỗi lần audit gửi phần tóm tắt phát hiện tĩnh và phần đầu của
+  mỗi file chỉ dẫn hoặc script, tối đa 2 KiB mỗi file và 10 KiB tổng cộng, tới
+  provider. Secret, địa chỉ email và đường dẫn được che trước khi gọi. Dùng
+  `--no-semantic` để giữ một lần chạy cục bộ.
+</Callout>
+
+Model có thể nâng mức rủi ro nhưng không bao giờ hạ một phát hiện tĩnh. Kết quả
+vẫn là `UNKNOWN` trừ khi câu trả lời ngữ nghĩa hoàn chỉnh và các trích đoạn đã
+bao phủ toàn bộ gói: thiếu grant, key hoặc provider, timeout, câu trả lời không
+hợp lệ, hoặc trích đoạn bị cắt đều giữ nó ở `UNKNOWN`.
+
+**Câu trả lời được cache**
+
+Một câu trả lời hoàn chỉnh được cache dưới `<AGENTKIT_HOME>/cache/skill-security/`
+trong 30 ngày, tối đa 512 mục, để gói không đổi không bị gửi lại. Khoá cache là
+content digest, revision của scanner, phiên bản profile, cùng provider, model và
+endpoint; bất kỳ thay đổi nào cũng trượt cache. Lỗi và từ chối không bao giờ được
+cache. `--refresh` hỏi lại và thay mục cache.
+
+Cache chỉ chứa lời khuyên. Chế độ, trust, attestation và phát hiện tĩnh được
+đánh giá lại ở mỗi lần chạy, nên thay đổi policy hoặc thu hồi có hiệu lực ngay.
+
+## Chọn chế độ policy
+
+Chế độ quyết định mỗi mức rủi ro dẫn tới hành động gì:
+
+| Rủi ro | `advisory` | `guarded` | `strict` |
+| --- | --- | --- | --- |
+| `LOW` | allow | allow | allow |
+| `MEDIUM` | warn | confirm | confirm |
+| `HIGH` | warn | block | block |
+| `CRITICAL` | warn | block | block |
+| `UNKNOWN` | warn | hold | hold |
+
+Một phát hiện toàn vẹn cứng, như release SkillX đã bị thu hồi, dẫn tới block ở
+mọi chế độ, kể cả `advisory`. Guard khi cài và khi chạy chỉ từ chối nó với
+`AGENTKIT_SKILL_SECURITY_GUARD=enforce`; ở chế độ guard mặc định `shadow` nó chỉ
+cảnh báo (xem [Guard khi cài và khi chạy](#guard-khi-cài-và-khi-chạy)).
+
+Chế độ mặc định là `advisory`. Xem hoặc đổi chế độ đã lưu bằng
+[`ak skills security policy`](../reference/cli/skills/security/policy):
+
+```bash
+ak skills security policy guarded
+```
+
+Policy chỉ ở user scope, lưu tại `<AGENTKIT_HOME>/skill-security/policy.json`;
+không file project nào đổi được nó. Mọi thay đổi được ghi thêm vào `audit.jsonl`
+bên cạnh, kèm người thực hiện, thời điểm và giá trị trước đó.
+
+- Nâng chế độ có hiệu lực ngay.
+- Hạ chế độ cần bạn ở terminal tương tác. `--yes` không bao giờ bỏ qua
+  bước xác nhận, còn `--json`, pipe và Agent bị từ chối với mã thoát `7` cùng
+  lệnh để bạn tự chạy.
+- Policy không đọc được hoặc không hợp lệ sẽ fail closed: `strict` được áp dụng
+  và không mục trust nào được tính.
+
+Để thử chế độ khác mà không lưu, hãy xem trước cho một lần audit:
+
+```bash
+ak skills audit ./my-skill --mode strict
+```
+
+`ak skills audit` thoát với mã `6` khi bất kỳ kết quả nào cần xác nhận, hold
+hoặc block theo chế độ đã chọn, nên bạn có thể dùng nó làm cổng cho script hoặc
+job CI. `--yes` không bao giờ đổi kết quả.
+
+## Trust tier
+
+Mỗi kết quả báo một tier. `ak skills audit`, các tool MCP và panel Desktop báo
+`T2` hoặc `T3`; `T1` và `T4` đến từ attestation của SkillX, mà chỉ guard khi cài,
+sync và exec mới áp dụng.
+
+| Tier | Ý nghĩa |
+| --- | --- |
+| `T1-skillx-trusted` | Release SkillX có security attestation hợp lệ, đã ký, gắn với đúng phiên bản với verdict `trusted`, và có trạng thái published. Tự động tin cậy mà không gọi model cục bộ. |
+| `T2-user-trusted` | Nội dung mà digest chính xác của nó đã được bạn tin cậy bằng `ak skills security trust add`. |
+| `T3-unverified` | Mọi thứ khác: Skill bên thứ ba hoặc mã nguồn mở, Skill cá nhân hoặc đã sửa, và release SkillX chưa có attestation hoặc có attestation `untrusted` hay đang chờ. |
+| `T4-revoked` | Release SkillX có attestation đã bị thu hồi. Nó thêm một phát hiện cứng `CRITICAL`, nên mọi chế độ policy đều dẫn tới block; guard từ chối nó khi ở `enforce`. |
+
+Cả `T1` lẫn `T2` đều không hạ một mức rủi ro đã quyết định, một phát hiện tĩnh
+hay một phát hiện cứng. Mỗi tier chỉ thay thế cho đánh giá ngữ nghĩa bị thiếu
+hoặc chưa đầy đủ, chỉ áp dụng khi coverage đầy đủ, và bị bỏ qua ở chế độ
+`strict`. Không tier nào cấp capability. Nội dung chính thức của AgentKit (`T0`)
+chưa được tạo ra.
+
+**Attestation của SkillX**
+
+AgentKit xác minh tài liệu `skillx.security-attestation/v1` của một release so
+với manifest đã xác minh: chữ ký bằng key tin cậy chưa bị thu hồi, digest của
+release và manifest, thời điểm phát hành và hết hạn, và chống rollback so với
+attestation được chấp nhận gần nhất. Một lần thu hồi là vĩnh viễn. Tự động tin
+cậy còn cần trạng thái `published` đã xác minh, chưa hết hạn của cùng release.
+
+Release không có attestation là `T3-unverified`, không phải lỗi. Cho đến khi
+SkillX bật endpoint attestation và ngưỡng uy tín, mọi release vẫn là
+`T3-unverified`.
+
+### Tin cậy nội dung bạn đã xem
+
+Sau khi tự xem một Skill, hãy tin cậy đúng digest hiện tại của nó:
+
+```bash
+ak skills security trust add ./my-skill --reason "reviewed the scripts" --expires 720h
+```
+
+Lệnh đánh giá Skill, hiển thị digest, rủi ro tĩnh và số phát hiện, rồi yêu cầu
+bạn xác nhận ở terminal tương tác. `--yes` không bao giờ bỏ qua bước xác nhận,
+còn `--json`, pipe và Agent không thể thêm trust.
+Skill có phát hiện cứng không thể được tin cậy. Trust của user chỉ thay thế cho
+đánh giá ngữ nghĩa khi rủi ro tĩnh là `LOW` hoặc `MEDIUM` với coverage đầy đủ.
+Bất kỳ thay đổi file nào cũng làm mất trust.
+
+Liệt kê và thu hồi trust bằng
+[`ak skills security trust`](../reference/cli/skills/security/trust):
+
+```bash
+ak skills security trust list
+ak skills security trust revoke sha256:<digest>
+```
+
+## Guard khi cài và khi chạy
+
+Guard đánh giá nội dung đã xác minh trong bộ nhớ, với cùng quy tắc và digest như
+audit, ngay trước khi nội dung được kích hoạt hoặc chạy. Guard không bao giờ gọi
+provider, nên đánh giá ngữ nghĩa không chạy ở đây và coverage không đầy đủ vẫn
+là `UNKNOWN`. Trust của user và attestation SkillX vẫn áp dụng.
+
+| Điểm áp dụng | Có guard |
+| --- | --- |
+| SkillX `ak skills install` và `ak skills sync`, kể cả cập nhật lên release mới hơn, trước khi nội dung staged được kích hoạt | Có |
+| `ak skills exec` và MCP `skills_execute`, trước khi broker spawn | Có |
+| Cài và refresh Kit native | Không |
+| Runtime của Agent nạp Skill (Claude Code, Codex và các runtime khác) | Không |
+
+Dùng `ak skills audit` cho các Skill mà guard không bao phủ, như Skill của Kit và
+Skill bạn tự copy vào một skills root.
+
+`AGENTKIT_SKILL_SECURITY_GUARD` chọn chế độ guard:
+
+- `shadow`, mặc định và cũng là giá trị dự phòng cho mọi giá trị lạ, cảnh báo
+  với mọi kết quả không phải allow và không bao giờ từ chối. Cảnh báo CLI ra
+  stderr; với `--json` và qua MCP chúng nằm trong kết quả.
+- `enforce` từ chối kết quả mà chế độ đã lưu sẽ confirm, hold hoặc block, với mã
+  thoát `7`, và không gì được kích hoạt hay spawn. Phát hiện cứng chặn ở mọi chế
+  độ. Thông báo lỗi nêu cách khắc phục: tin cậy đúng digest, hoặc đặt `shadow`.
+- `off` bỏ qua guard.
+
+Guard không bao giờ chờ người. Sự chấp thuận được đặt trước qua chế độ policy,
+các digest đã tin cậy và tự động tin cậy của SkillX. Mọi quyết định khác allow
+được ghi thêm vào `<AGENTKIT_HOME>/skill-security/guard.jsonl`, giữ 500 sự kiện
+mới nhất, và `ak skills security status` tóm tắt 24 giờ gần nhất.
+
+### Từ chối theo từng release
+
+Cài và sync SkillX đánh giá mọi release trước khi ghi bất cứ thứ gì, rồi áp dụng
+các release guard cho phép. Release bị từ chối giữ nguyên phiên bản trước, mục
+lock và receipt. Lệnh liệt kê nó trong `skipped[]` (identity, version, release
+digest, lý do) ở output thường, `--json` và qua MCP, rồi thoát với mã `7`.
+
+Truyền `--all-or-nothing` cho `ak skills install` hoặc `ak skills sync` để không
+áp dụng gì khi bất kỳ release nào bị từ chối. Các chuyển đổi remove, migrate và
+personal Kit luôn từ chối cả lô.
+
+Nếu guard không đọc được release đã xác minh hoặc bản ghi attestation của nó,
+`enforce` từ chối với mã thoát `7` còn `shadow` thì cảnh báo.
+
+**Trạng thái triển khai hiện tại**
+
+Mặc định hiện nay được cố ý để thoáng trong lúc các quy tắc tĩnh được hiệu
+chỉnh:
+
+- Chế độ policy mặc định là `advisory`, nên audit cảnh báo chứ không chặn. Chưa
+  có gì đặt `guarded` làm mặc định.
+- Guard mặc định là `shadow`, nên cài, sync và exec chỉ cảnh báo và không bao giờ
+  bị từ chối trừ khi bạn đặt `AGENTKIT_SKILL_SECURITY_GUARD=enforce`.
+- Cài Kit native và việc runtime của Agent nạp Skill không có guard.
+- Đánh giá ngữ nghĩa tắt cho đến khi bạn đồng ý ở user scope.
+
+Kiểm tra trạng thái hiện tại bất cứ lúc nào:
+
+```bash
+ak skills security status
+```
+
+**Các bề mặt chỉ đọc**
+
+`ak skills mcp serve` cung cấp hai tool chỉ đọc `skills_security_status` và
+`skills_security_audit`. Trong Desktop app, mở trang **Bảo mật** và tìm panel
+**Bảo mật skill**. Cả hai dùng engine và envelope của CLI, audit các Skill đã
+cài trong cùng các thư mục theo chế độ đã lưu, chỉ quét tĩnh và không đổi policy
+hay trust. Desktop app audit các Skill user cùng Skill project của mọi project
+đã đăng ký còn tồn tại.
+
+Thay đổi policy và trust vẫn nằm trong terminal, sau bước xác nhận tương tác.
+
+**Liên quan**
+
+- [`ak skills audit`](../reference/cli/skills/audit)
+- [`ak skills security`](../reference/cli/skills/security/index)
+- [Chạy thử nghiệm semantic decision](./semantic-decision-experiments)
+- [`ak skills exec`](../reference/cli/skills/exec)

@@ -53,6 +53,18 @@ các server đó trong `kept` và trả danh sách `removes` rỗng để giữ 
 Giá trị môi trường không được copy. Plan cảnh báo khi source có environment key
 hoặc known server yêu cầu key. Hãy cấu hình môi trường Codex tương ứng riêng.
 
+### Server bị tắt ở nguồn
+
+Lệnh link bỏ qua server nguồn bị tắt, gồm server Codex có `enabled = false`, server project Claude trong `disabledMcpjsonServers` và server bị chính sách MCP của Claude Code chặn. Plan cảnh báo kèm
+tên server và thiết lập đã tắt nó; preview trong desktop app và dashboard hiện
+cùng cảnh báo đó. Link không bao giờ ghi hay sửa mục Codex cùng tên: nếu
+`config.toml` đã định nghĩa server đó, mục ấy giữ nguyên trạng thái `enabled`
+của nó, và cảnh báo hướng dẫn đặt `enabled = false` trong bảng
+`[mcp_servers.<name>]` nếu Codex cũng không nên khởi động nó. Khi có nguồn khác cùng tên đang bật và
+có thể link, lệnh dùng nguồn đó. Nếu hai cấu hình khác nhau, cảnh báo trùng
+tên nêu cả hai nguồn và nguồn được chọn. Lệnh không in cảnh báo bỏ qua riêng
+cho nguồn bị tắt.
+
 ## Ranh giới path, ownership và backup
 
 Target phải resolve bên trong user home, kể cả qua symlink. Target bên ngoài bị
@@ -61,17 +73,24 @@ sau đó thêm hoặc refresh section cùng tên source.
 
 Trước changed apply, AgentKit ghi bản copy mode `0600` dưới
 `~/.agentkit/backups/mcp-link/` (`AGENTKIT_HOME` đổi backup root). Kết quả in
-backup path. Target mới nhận một backup rỗng. Ghi target không dùng atomic rename
-và không có concurrent fingerprint check, vì vậy tránh chạy writer Codex config
-khác cùng lúc.
+backup path. Target mới nhận một backup rỗng. Trước khi ghi,
+AgentKit kiểm tra nội dung tệp đích còn khớp với lúc lập kế hoạch. Lệnh ghi
+trực tiếp vào tệp, nên tránh chỉnh sửa tệp đích cùng lúc.
 
 Không có prompt, stdin read, yêu cầu `--yes` hay `--force`.
 
 ## Output
 
-Human và JSON success dùng stdout. JSON là một envelope `kind=mcp.link`; dưới
-`data` có `dryRun`, `changed`, `target`, `backupPath` và `plan`. Entry đã
-redaction giá trị môi trường, nhưng command, argument và path vẫn hiện.
+Khi thành công, lệnh ghi kết quả ra stdout ở cả chế độ văn bản và JSON. JSON
+dùng một envelope với `kind=mcp.link`. Đối tượng `data` có các trường sau:
+
+```text
+dryRun, changed, target, backupPath, plan
+```
+
+`plan` gồm `source`, `target`, `adds`, `updates`, `removes`, `warnings`,
+`backupPath` và `changed`. Kết quả chỉ hiện tên biến môi trường. Lệnh, tham số
+và đường dẫn vẫn hiển thị.
 
 ## Mã thoát
 

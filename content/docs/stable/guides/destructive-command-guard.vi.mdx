@@ -1,0 +1,135 @@
+---
+title: Chặn lệnh phá huỷ
+description: Hiểu Hook destructive-command-guard chặn những lệnh shell nào, bỏ qua những lệnh nào, và cách cho một lệnh bị chặn chạy.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+`destructive-command-guard` là một Hook của core Kit. Trước khi coding agent
+chạy một lệnh gọi tool `Bash` hoặc `PowerShell`, Hook đọc lệnh và dừng lệnh gọi
+đó khi lệnh sẽ xoá sạch thư mục home, gốc filesystem hoặc gốc ổ đĩa, thư mục
+hệ thống, hoặc cả một ổ đĩa. Dọn dẹp thông thường bên trong project, như
+`rm -rf ./dist` hoặc `Remove-Item -Recurse .\build`, không bị ảnh hưởng.
+
+<Callout type="warning" title="Phạm vi kiểm tra của Hook">
+  Hook chỉ đọc nội dung lệnh mà agent gửi. Nó không thấy script, công cụ
+  build, chương trình hay máy từ xa làm gì sau khi lệnh bắt đầu chạy. Bạn vẫn
+  cần xem lại những gì agent xin chạy.
+</Callout>
+
+## Những gì bị chặn
+
+Mỗi lần chặn nêu tên một luật, hiển thị dạng `destructive-command-guard/<rule>`.
+
+| Luật | Chặn |
+| --- | --- |
+| `rm-protected-path` | `rm -r`, `-R` hoặc `--recursive` trên một path được bảo vệ (bên dưới) |
+| `rm-unguarded-variable` | Như trên, khi một biến chưa đặt hoặc rỗng biến path thành path được bảo vệ, như `rm -rf "$DIR"/*` |
+| `remove-item-protected-path` | `Remove-Item -Recurse` và các alias của nó, `cmd /c rd /s` và `del /s` trên một path được bảo vệ. `-WhatIf` vẫn được phép |
+| `git-clean-protected-path` | `git clean` có `-f`, `-d` và `-x` hoặc `-X` (và không có `-n`) chạy trong một thư mục được bảo vệ |
+| `find-delete-protected-path` | `find <path được bảo vệ> -delete` hoặc `-exec rm`, và `find` hoặc `ls` liệt kê nội dung ở đường dẫn được bảo vệ rồi chuyển kết quả sang `xargs rm` |
+| `recursive-permission-protected-path` | `chmod`, `chown` hoặc `chgrp` với `-R` hoặc `--recursive` trên đường dẫn được bảo vệ |
+| `format-disk` | `mkfs*`, `mke2fs`, `wipefs`, `Format-Volume`, `Clear-Disk` |
+| `disk-write` | `dd of=` hoặc chuyển hướng `>` vào thiết bị ổ đĩa như `/dev/sda` hoặc `/dev/nvme0n1` |
+| `wsl-unregister` | `wsl --unregister`, lệnh xoá một bản phân phối WSL cùng các file của nó |
+| `wsl-inline-shell` | Lệnh shell viết trực tiếp như `bash -c` khi gửi vào WSL và nội dung có dấu hiệu xoá, ghi đè tệp hoặc đổi quyền đệ quy |
+
+**Path được bảo vệ** gồm:
+
+- thư mục home của bạn;
+- gốc filesystem hoặc gốc ổ đĩa: `/`, `C:\` hoặc `/c` của Git Bash;
+- home của người dùng khác: `/home/x`, `/Users/x`, `C:\Users\x` hoặc `/mnt/c/Users/x`;
+- thư mục hệ thống cấp cao nhất như `/etc`, `/usr` hoặc `/var`;
+- trên Windows: `C:\Windows`, `C:\Program Files` và `C:\ProgramData`.
+
+Đuôi `/*` hoặc `/.` được tính như chính thư mục đó, nên `rm -rf ~/*` được xem
+như `rm -rf ~`.
+
+Hook theo dõi `cd`, `pushd` và `Set-Location` xuất hiện trước đó trong cùng
+lệnh, các biến được gán trước đó trong cùng lệnh, và môi trường mà agent đang
+chạy. Hook cũng kiểm tra lệnh lồng trong `bash -c`, `eval`, `pwsh -Command`,
+`-EncodedCommand`, `Invoke-Expression` và `cmd /c`.
+
+## Những gì không bị chặn
+
+- Xoá đệ quy một thư mục trong project hoặc thư mục tạm, như `rm -rf ./dist`
+  hoặc `Remove-Item -Recurse .\build`.
+- Lệnh chỉ in ra, tìm kiếm hoặc trích dẫn một lệnh phá huỷ, như
+  `echo "rm -rf ~"` hoặc commit message có nhắc tới lệnh đó.
+- Biến được chặn bằng `${VAR:?}`, như `rm -rf "${DIR:?}"/*`. Shell dừng trước
+  khi xoá bất cứ thứ gì nếu `DIR` rỗng.
+- `Remove-Item -Recurse … -WhatIf` và bản xem trước `git clean -n`.
+
+## Khi agent báo một lệnh bị BLOCKED
+
+Một lệnh gọi bị chặn trả về cho agent thông báo dạng như sau:
+
+```text
+BLOCKED: It recursively deletes '~', your home directory.
+  Command: rm -rf ~
+  Rule:    destructive-command-guard/rm-protected-path
+  Next:    delete only the folder you mean with a full literal path inside the project or a temp directory (for example ./build or "$(mktemp -d)"), and guard variables as "${DIR:?}".
+  Only the user can allow it: they start the agent session with AK_ALLOW_DESTRUCTIVE=1 in its environment. The same text inside a command does not count, and an agent never sets it.
+```
+
+Dòng `Rule` nêu tên luật trong bảng trên, còn dòng `Next` đưa ra cách viết lệnh
+an toàn hơn. Trên Codex, lần chặn là câu trả lời deny dạng JSON của runtime;
+trên các runtime khác, Hook thoát với mã `2`.
+
+Xử lý theo thứ tự sau:
+
+1. **Đọc xem lệnh định xoá gì.** Dòng đầu nêu lý do chặn và chỉ rõ đường dẫn nếu đường dẫn đó được bảo vệ. Với `rm-unguarded-variable`, dòng này còn cho thấy path mà lệnh sẽ trở
+   thành khi biến rỗng.
+2. **Ưu tiên cách viết an toàn hơn.** Yêu cầu agent ghi đúng thư mục trong
+   project hoặc thư mục tạm, chặn biến bằng `"${DIR:?}"`, hoặc xem trước
+   (`git clean -nxd`, `find …` không có `-delete`, `-WhatIf`).
+3. **Tự chạy lệnh** khi thao tác thật sự cần đụng tới home, gốc ổ đĩa hoặc cả
+   ổ đĩa của máy, như format một ổ. Hook chỉ đọc lệnh gọi tool của agent, không
+   đọc lệnh bạn tự gõ trong terminal của mình.
+4. **Cho phép trong một session** chỉ khi agent bắt buộc phải chạy lệnh đó,
+   như mô tả bên dưới.
+
+## Cho một lệnh bị chặn chạy
+
+Chỉ bạn mới cho được một lệnh bị chặn chạy: khởi động session agent với
+`AK_ALLOW_DESTRUCTIVE=1` trong môi trường của nó. Giá trị phải đúng là `1`.
+
+```bash
+AK_ALLOW_DESTRUCTIVE=1 claude
+```
+
+Trong PowerShell, đặt biến cho terminal hiện tại, khởi động agent, rồi xoá biến
+khi xong:
+
+```powershell
+$env:AK_ALLOW_DESTRUCTIVE = '1'
+claude
+Remove-Item Env:AK_ALLOW_DESTRUCTIVE
+```
+
+Mở session mới không có biến này ngay khi bạn không còn cần nó. Trong lúc biến
+còn đặt, mọi lệnh mà Hook lẽ ra sẽ chặn đều được phép trong session đó.
+
+Những cách sau **không** cho lệnh chạy:
+
+- `AK_ALLOW_DESTRUCTIVE=1` viết bên trong lệnh, như
+  `AK_ALLOW_DESTRUCTIVE=1 rm -rf ~`. Agent là bên viết lệnh, nên cách này không
+  được tính.
+- Một thiết lập `ak config prefs`. Không có preference
+  `hooks.destructive-command-guard` ở scope user hay project, vì agent có thể tự
+  chạy `ak config prefs set`. Xem [Quản lý preference của
+  Hook](./managing-hook-preferences) cho các Hook có đọc preference.
+
+## Giới hạn
+
+- Lệnh mà Hook không đọc được một cách chắc chắn, hoặc lỗi trong chính Hook
+  trước khi một luật khớp, sẽ được cho phép (fail-open). Điều này giống nhau
+  trên Claude Code, Codex và Pi. Khi một luật đã khớp, lệnh gọi luôn bị từ
+  chối, kể cả khi ghi Hook log thất bại.
+- `~` nằm trong dấu nháy (`rm -rf "~"`) được hiểu là thư mục home của bạn, vì
+  Hook không phân biệt được nó với `~/"x"`. Dùng `./~` để chỉ một thư mục tên
+  là `~`.
+- Việc xoá do một file script, công cụ build hoặc chương trình mà lệnh khởi
+  động thực hiện thì Hook không thấy.
+- Hook ghi các lần chặn vào nhật ký của Kit (mặc định là `hooks/.logs/hook-log.jsonl`).
+  `ak activity` chưa liệt kê các lần chặn.
