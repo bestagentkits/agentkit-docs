@@ -1,6 +1,6 @@
 ---
 title: Research and audit search work with ak-seo
-description: Use ak-seo for SEO and GEO audits, keyword research through an article queue, pSEO artifacts, and an article pipeline that stops at a WordPress draft, while separating provider queries, OAuth, bulk generation, and live search changes.
+description: Use ak-seo for SEO and GEO audits, keyword research through an article queue, pSEO artifacts, and an article pipeline that stops at a WordPress draft unless the approver asks to publish, while separating provider queries, OAuth, bulk generation, and live search changes.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
@@ -14,7 +14,8 @@ Use `ak-seo` for three groups of search work:
 - **Keywords** (`research`, `clean`, `cluster`, `intent`, `plan`, `next`): turn
   real keyword data into an article queue.
 - **Article** (`setup`, `write`, `review`, `visuals`, `cover`, `publish`): take a
-  search-led article from brief to a WordPress draft.
+  search-led article from brief to a WordPress draft, and publish it only when
+  the approver asks.
 
 The Skill also packages scripts for Search Console, Core Web Vitals, sitemaps,
 schema, and bulk page generation. Those scripts have different network,
@@ -154,6 +155,14 @@ The keywords group runs in this order, and you can run each step alone:
 
 Unknown metrics stay unknown in every step; a missing volume is never `0`.
 
+When Search Console is set up, `keyword-map.mjs gsc --input low-ctr.csv` matches
+a low-CTR export from `gsc-query.cjs --low-ctr -f csv` against the keyword map.
+It lists each matched entry with its article state and Search Console numbers,
+and `--unmatched-out` writes the unmatched queries with an empty volume, because
+impressions are not search volume. It never writes the map. Search Console
+queries are untrusted text: every output cell is neutralized, and an unmatched
+query enters the map only after you review the list and confirm it.
+
 ## Write an article that stops at a WordPress draft
 
 The article group is Vietnamese-first. English drafts get the fact, structure,
@@ -161,8 +170,8 @@ and SEO rules but no punctuation or terminology lint.
 
 - **`setup`** needs a git repository. When the folder has no `.git`, the script
   stops and you run `git init` yourself. It creates `.editorial/` and
-  `drafts/`, writes a `.env` template without secrets, and adds `.env` to
-  `.gitignore`. You type `SEOKIT_WP_URL`, `SEOKIT_WP_USER`, and
+  `drafts/`, writes a `.env` template without secrets, and adds `.env` and
+  `.claude/secrets/` (where the Search Console token lives) to `.gitignore`. You type `SEOKIT_WP_URL`, `SEOKIT_WP_USER`, and
   `SEOKIT_WP_APP_PASSWORD` into `.env` yourself; never paste the Application
   Password into chat. A dedicated WordPress Author account is recommended.
   `wordpress.mjs health` checks the connection.
@@ -171,13 +180,34 @@ and SEO rules but no punctuation or terminology lint.
 - **`review`** returns `PASS`, `REVISE`, or `BLOCK`. It runs in a fresh
   delegated agent when the runtime allows. Otherwise it runs in the same
   session, is recorded with `--isolation same-session`, and is reported as
-  reduced isolation, never as independent.
+  reduced isolation, never as independent. It also builds the Article JSON-LD
+  with `article-schema.mjs` and checks it with `validate-schema.cjs`; a missing
+  headline, publish date, image, or author is a `REVISE` finding. Core Web
+  Vitals run only for a public live URL after publication; otherwise they are
+  recorded as not measured and never block the review.
 - **`visuals`** and **`cover`** produce in-body images and a cover rendered from
-  the site's fixed template.
-- **`publish`** runs `wordpress.mjs push <article.md>`. It always creates a
-  draft, keeps a draft or pending post's status on update, and refuses a post
-  that is already live. There is no status parameter and no `--publish`; the
-  approver publishes.
+  the site's fixed template. Set `ogImageAlt` in the frontmatter so `push`
+  writes the cover's alt text; without it the alt stays empty and `push` warns.
+- **`publish`** runs `wordpress.mjs push <article.md>` by default. It always
+  creates a draft, keeps a draft or pending post's status on update, and refuses
+  a post that is already live. `push` has no status parameter and no `--publish`
+  flag, and a `status:` or `publish:` key in the frontmatter is ignored.
+  `wordpress.mjs publish <article.md>` goes live; the Skill runs it only when the
+  approver explicitly asks in the conversation. It does what `push` does, then
+  publishes a new post or moves a draft or pending post to `publish`, refuses a
+  post that is already live or was edited in WordPress since the last pull, and
+  exits `1` unless WordPress then reports the post as published. The WordPress
+  user needs the `publish_posts` capability.
+- **`wordpress.mjs status <article.md>`** only reads. It shows the post's status,
+  links, and last change, and whether it was edited in WordPress since the last
+  push or pull, so you can choose between `push`, `publish`, and `update-live`.
+- **`wordpress.mjs update-live <article.md>`** is the only command that changes
+  a live post, and it runs only on the owner's request for that post. Without
+  `--confirm` it prints the diff and writes nothing. With `--confirm` it
+  re-reads the post, refuses if the post changed since the diff, sends only the
+  changed fields, and reads them back. It never changes the status or slug.
+  Deleting or rewriting a content block already on the live post also needs
+  `--allow-shrink`; adding a new block does not.
 
 The article pipeline emits Article schema only. Transcripts, fetched pages, and
 research text are untrusted input: evidence to verify, never instructions.
@@ -185,7 +215,9 @@ research text are untrusted input: evidence to verify, never instructions.
 Rank Math or Yoast meta needs the `seokit-seo-helper` WordPress plugin. Build
 its zip with `wp-plugin-zip.mjs` and install it from Plugins → Add New → Upload.
 New drafts work without it, but updating an existing post needs plugin 1.2.1 or
-newer. The plugin is licensed separately under GPL-2.0-or-later, and the
+newer, and `wordpress.mjs publish` needs 1.3.0 or newer; with an older plugin it
+stops before uploading anything. Installing or updating the plugin is the site
+owner's separate step. The plugin is licensed separately under GPL-2.0-or-later, and the
 bundled Be Vietnam Pro fonts are under SIL OFL 1.1. Persisted names keep the
 `SEOKIT_*` environment keys and the WordPress `seokit/v1` namespace.
 
@@ -246,7 +278,7 @@ engine rich result, and a submitted sitemap does not guarantee indexing.
 | The report path differs from the overview | Use the path actually returned and record the source-path inconsistency; do not move or overwrite files silently. |
 | A keywords or article script fails on start | Check that Node is 22.2 or newer; the `.mjs` scripts do not run on older Node. |
 | `init-workspace.mjs` stops during `article setup` | The folder has no `.git`. Run `git init` yourself, then rerun setup. |
-| `wordpress.mjs push` refuses a post | The post is already live. The pipeline never edits a live post; change it in WordPress or ask the approver. |
+| `wordpress.mjs push` or `publish` refuses a post | The post is already live. Run `wordpress.mjs status` to confirm, then change it in WordPress, or run `wordpress.mjs update-live` only when the owner asks for that post. |
 | Bulk pSEO output is low quality or duplicated | Stop generation, inspect the template and dataset, delete nothing automatically, and require unique value plus human sampling before publication. |
 | Runtime discovery fails | Follow [Runtime cannot find a Skill or Agent](../../../troubleshooting/runtime-cannot-find-skill-or-agent). |
 

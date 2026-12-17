@@ -46,6 +46,8 @@ Trước khi bắt đầu:
 - Bảo đảm instruction của project cùng test command liên quan khả dụng.
 - Với pull-request mode, cài và xác thực `gh`, đồng thời bảo đảm repository hiện
   tại truy cập được pull request đích.
+- Với diff `parallel` mode, cần có Node.js 20 trở lên; shard planner chạy trên
+  Node.js.
 
 | Runtime | Cách gọi | Ranh giới khả dụng |
 | --- | --- | --- |
@@ -66,10 +68,12 @@ thay đổi gần đây đã có trong context; nếu không có, Skill hỏi b�
 | Không có argument nhưng có context gần đây | Mặc định | Thay đổi gần đây đã được xác lập trong session |
 | `codebase` | Codebase | Full-codebase scan với research, review, verification và improvement plan |
 | `codebase parallel` | Parallel codebase audit | Edge case được nhóm thành reviewer scope độc lập, sau đó aggregate và verify |
+| `#123 parallel`, `abc1234 parallel` hoặc `--pending parallel` | Parallel diff review | Diff đã resolve được chia thành shard cho các reviewer song song, sau đó seam pass qua ranh giới giữa các shard và một report gộp |
 
 `--ultra` kết hợp được với target `#PR`, commit, `--pending` và `codebase`
-không parallel. Flag này hard-conflict với `codebase parallel` vì cả hai đều sở
-hữu chiến lược nhiều reviewer. Với `--ultra`, Stage 2 quality review fan out tới
+không parallel. Flag này hard-conflict với `codebase parallel` và với diff
+`parallel` vì cả hai đều sở hữu chiến lược nhiều reviewer; truyền cả hai sẽ dừng
+với lỗi nêu tên cả hai mode. Với `--ultra`, Stage 2 quality review fan out tới
 năm reviewer read-only độc lập trên cùng evidence packet; verifier cuối xác minh
 bằng chứng và deduplicate union của finding đã xác nhận thay vì chọn nguyên một
 review. Runtime phải dispatch cả năm candidate trong một parallel wave ban đầu.
@@ -77,10 +81,10 @@ Slot thất bại hoặc unusable được retry một lần; nếu vẫn chưa 
 lần chạy fail closed trước verification thay vì dùng partial pool, chạy tuần tự
 hoặc fallback một reviewer.
 
-`--advice` kết hợp được với input mode và `--ultra`. Flag này chạy Skill dưới
+`--advice` kết hợp được với input mode, diff `parallel` và `--ultra`. Flag này chạy Skill dưới
 sự giám sát của `kongming` sau Stage 1 và Stage 2, khi review bị bế tắc và trước
 high-stakes verdict. Giám sát advisory không bỏ qua rule về bằng chứng hay hard
-conflict giữa `codebase parallel` / `--ultra`.
+conflict giữa `parallel` / `--ultra`.
 
 `--yagni` kết hợp được với mọi target. Khi không có flag, scope được yêu cầu là
 ràng buộc của review: Skill flag code suy đoán hoặc ngoài yêu cầu nhưng không
@@ -155,6 +159,17 @@ Công việc nhiều tệp có thể theo dõi dependency chain
 case candidate, giao khu vực độc lập, join mọi kết quả và kiểm tra lại blocking
 finding với full scope.
 
+Parallel diff mode chỉ chạy khi bạn truyền `parallel` cùng target pull request,
+commit hoặc `--pending` và runtime dispatch được subagent. Planner chia diff đã
+resolve thành shard (mặc định 4, tối đa 6) khi diff đổi ít nhất 300 dòng hoặc ít
+nhất 8 tệp, trên ít nhất 2 tệp. Dưới ngưỡng đó, hoặc khi không có subagent,
+Node.js hay planner, Skill chạy pass một reviewer tiêu chuẩn và nói rõ lý do. Mỗi
+shard reviewer thấy diff slice của shard mình, danh sách đầy đủ tệp đã đổi và các
+invariant chung viết từ intent. Sau đó seam pass luôn chạy, kể cả khi mọi shard
+sạch: pass này kiểm tra ranh giới giữa các shard, đánh dấu mỗi finding của shard
+là confirmed, suspected hoặc rejected, và thêm lỗi xuyên ranh giới. Report gộp
+liệt kê finding bị rejected kèm bằng chứng và nêu tên shard nào thất bại.
+
 ## Thử nghiệm finding triage tùy chọn
 
 Review thông thường không đổi và không gọi provider nào. Chỉ khi bạn chủ động
@@ -215,7 +230,7 @@ lẫn verification command mới liên quan.
 
 | Triệu chứng | Bước tiếp theo an toàn |
 | --- | --- |
-| Không suy ra được target | Chọn pending change, pull request, commit, `codebase` hoặc `codebase parallel`. |
+| Không suy ra được target | Chọn pending change, pull request, commit, `codebase`, `codebase parallel` hoặc diff target kèm `parallel`. |
 | Không lấy được pull request | Xác nhận repository context, xác thực `gh` và visibility của pull request. |
 | Không tìm thấy commit | Xác minh SHA tồn tại local và chỉ fetch khi có quyền network phù hợp. |
 | Pending mode báo không có thay đổi | Kiểm tra repository status và chọn commit hoặc pull request khác. |
