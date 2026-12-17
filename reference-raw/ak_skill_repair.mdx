@@ -10,14 +10,14 @@ Rebuild a corrupted per-skill runtime env
 
 ### Synopsis
 
-When `ak skill verify` reports `corrupt`, this command tears down the per-skill record and re-installs from the live runtime block. Other states (ok / missing / unknown) are no-ops so this is safe to drive from a reconciliation loop. When the shared env cache itself is broken (an artifact or the venv interpreter is missing), repair changes nothing and exits 1 naming the cache directory to delete first.
+When `ak skill verify` reports `corrupt`, this command repairs the per-skill record and runtime env from the kit source's skill.yaml. Other states (ok / missing / unknown) are no-ops. On POSIX, when the shared env cache itself is broken (an artifact or the venv interpreter is missing), repair rebuilds it in a staging directory, swaps it into place with rollback on failure, verifies readiness at the canonical path, finalizes the record, and only then removes the broken entry. Healthy caches are never replaced, and symlinked cache entries are refused. On Windows, broken caches change nothing and exit 1 naming the cache directory to delete first.
 
 Effects:
-  Removes ~/.agentkit/skills/&lt;kit&gt;/&lt;skill&gt;/, then re-runs install. Holds an exclusive advisory lock at ~/.agentkit/skills/&lt;kit&gt;/&lt;skill&gt;.lock for the duration; concurrent repairs of the same skill conflict.
+  Rewrites the shared ~/.agentkit/skills/&lt;kit&gt;/&lt;skill&gt;/.manifest.json record and, on POSIX when the canonical cache entry is broken, rebuilds ~/.agentkit/cache/&lt;hash&gt; via staging and swap, sweeping stale hash-owned .staging-&lt;hash&gt;-* and .broken-&lt;hash&gt;-* siblings only after a validated env is in place. Holds an exclusive per-skill lock at ~/.agentkit/skills/&lt;kit&gt;/&lt;skill&gt;.lock (same-skill concurrent repair conflicts) and a per-hash cache lock at ~/.agentkit/cache/.lock-&lt;hash&gt;.
 
 Exit status:
   0   success
-  1   repair failed, including a broken env cache that must be deleted first
+  1   repair failed, including a refused symlinked cache entry or a broken cache on Windows
   2   invalid flags or arguments
   4   skill has no runtime block
   5   kit or skill not found
