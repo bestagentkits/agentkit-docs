@@ -1,0 +1,128 @@
+---
+title: Truy vết số liệu từ research tới slide và workbook
+description: Yêu cầu các Skill research, slide, PowerPoint và spreadsheet giữ một claim ID cho mỗi số liệu để có thể đối chiếu mọi con số trong deck với nguồn của nó.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Một deck chỉ đáng tin bằng các con số trong đó. Khi bạn yêu cầu, các Skill
+research, slide và document có thể giữ một **claim ID ổn định** cho mỗi số liệu
+quan trọng, từ bảng bằng chứng của research tới slide HTML, biểu đồ PowerPoint
+chỉnh sửa được và workbook đi kèm. Nhờ đó bạn có thể đối chiếu bất kỳ con số nào
+trên slide với nguồn mà nó được lấy ra.
+
+Workflow này là tùy chọn (opt-in). Một yêu cầu tạo deck thông thường không thay
+đổi gì: bạn chỉ nhận số liệu truy vết được khi yêu cầu, và chỉ ở các định dạng
+bạn yêu cầu.
+
+<Callout type="info" title="Phiên bản">
+  Tính năng truy vết số liệu có trong các Skill của Kit Marketing và Engineer đi
+  kèm AgentKit `v3.5.0-beta.3` trở lên. Cập nhật Kit bằng
+  [`ak update`](./updating) để nhận tính năng này.
+</Callout>
+
+## Claim ID kết nối những gì
+
+Research tạo một bảng bằng chứng cục bộ, mỗi số liệu quan trọng là một dòng. Mọi
+định dạng sau đó dùng lại cùng ID, nên có thể lần theo một số liệu theo cả hai
+chiều.
+
+| Trường | Nội dung ghi lại |
+| --- | --- |
+| Claim ID | Mã ổn định như `C-03`, dùng lại trên giá trị ở slide, series của biểu đồ và dòng trong workbook |
+| Vị trí | Slide và biểu đồ, hoặc ô trong workbook, hiển thị số liệu |
+| Nguồn | URL công khai hoặc alias an toàn cho file bạn cung cấp, kèm locator (trang, bảng, mục) |
+| Ngày truy xuất | Thời điểm đọc nguồn |
+| Kỳ và đơn vị | Kỳ báo cáo và đơn vị của giá trị hiển thị |
+| Cách tính | Đầu vào gốc, các phép biến đổi và cách làm tròn |
+| Giả định | Bắt buộc với mọi ước tính; ước tính được gắn nhãn tách khỏi số liệu quan sát |
+
+Số liệu thiếu bằng chứng hoặc có bằng chứng mâu thuẫn sẽ bị gắn cờ và không được
+trình bày như sự thật. Đường dẫn file riêng tư, ghi chú thô và credential bị loại
+khỏi mọi thứ bạn chia sẻ.
+
+## Ví dụ nhỏ với dữ liệu giả lập
+
+Giả sử bạn yêu cầu một deck tổng quan thị trường gồm ba slide với số liệu truy
+vết được. Bảng bằng chứng có thể gồm:
+
+| ID | Vị trí | Nguồn | Kỳ | Giá trị | Cách tính | Trạng thái |
+| --- | --- | --- | --- | --- | --- | --- |
+| `C-01` | Slide 2, biểu đồ doanh thu, điểm 2025 | Báo cáo thường niên mẫu, tr. 14 | FY2025 | 4,2 triệu USD | Số báo cáo 4.180.000, làm tròn tới 0,1 triệu | Quan sát |
+| `C-02` | Slide 2, biểu đồ doanh thu, điểm 2026 | `C-01` và tốc độ tăng trưởng ở `C-04` | FY2026 | 4,6 triệu USD | 4,18 triệu × 1,10, làm tròn tới 0,1 triệu | Ước tính: giả định tăng trưởng 10% tiếp diễn |
+| `C-03` | Slide 3, callout thị phần | Hai khảo sát ngành cho kết quả khác nhau | 2025 | (không hiển thị) | n/a | Mâu thuẫn, đã gắn cờ |
+| `C-04` | Slide 3, callout tăng trưởng | Báo cáo thường niên mẫu, tr. 15 | FY2024 → FY2025 | 10% | Tăng trưởng được báo cáo | Quan sát |
+
+Trên slide, `C-02` được đánh dấu là ước tính kèm giả định, còn `C-03` không được
+hiển thị thành con số. Phụ lục liên kết mỗi ID với nguồn đọc được.
+
+Bước kiểm tra sau đó tính lại từng giá trị từ nguồn và so sánh giá trị, kỳ và
+series hiển thị theo ID. Sai lệch được báo theo slide và ID, ví dụ: *"Slide 2,
+`C-01`: biểu đồ hiển thị 4,3 triệu, bằng chứng tính ra 4,2 triệu."*
+
+## Chọn định dạng đầu ra
+
+### Slide HTML (Kit Marketing)
+
+Khi bạn yêu cầu [`ak-slides`](../kits/marketing/skills/slides) dùng số liệu truy
+vết được, Skill trước hết tìm các workflow research và đầu ra đang có, yêu cầu
+research tạo bảng bằng chứng, rồi giữ mỗi ID trên giá trị HTML hoặc điểm biểu đồ
+kèm phụ lục nguồn cục bộ. Với deck chỉ có HTML, không có workbook nào được tạo.
+
+Slide được kiểm tra offline với asset cục bộ và preview có giới hạn: điều hướng
+bằng bàn phím, tràn nội dung, lỗi console và các bản export bạn yêu cầu. CDN của
+template không được tải khi chưa có sự đồng ý của bạn, và renderer nào không chạy
+được sẽ được nêu tên thay vì báo là đạt.
+
+### PowerPoint và workbook chỉnh sửa được (Kit Engineer)
+
+Workflow PowerPoint và spreadsheet nằm bên trong
+[`ak-document-skills`](../kits/engineer/skills/document-skills):
+
+- **PowerPoint** dùng biểu đồ native với dữ liệu nhúng chỉnh sửa được. Claim ID
+  xuất hiện trong tên series và trong ghi chú cho người đọc hoặc phụ lục.
+- **Spreadsheet** dùng cùng claim ID làm khóa cho các dòng bằng chứng, tách riêng
+  số liệu quan sát, ước tính và claim chưa giải quyết, và tính tỷ lệ, quy đổi,
+  làm tròn từ các ô đầu vào. Sau khi tính lại, mỗi biểu đồ được so với workbook
+  theo ID.
+
+[`ak-research`](../kits/engineer/skills/research) và
+[`ak-marketing-research`](../kits/marketing/skills/marketing-research) tạo bảng
+bằng chứng mà cả hai định dạng dùng lại.
+
+### Dùng cả hai Kit cùng lúc
+
+Khi cài cả hai Kit, hãy yêu cầu đúng các định dạng bạn cần, ví dụ slide HTML kèm
+PowerPoint chỉnh sửa được và workbook bằng chứng. Mọi định dạng dùng lại cùng ID,
+nên sai lệch phát hiện ở một định dạng có thể lần ra ở các định dạng khác. Đầu ra
+Office vẫn là tùy chọn: nếu chưa cài khả năng PowerPoint hoặc spreadsheet, Skill
+báo điều đó trước khi hứa tạo file thay vì âm thầm bỏ qua.
+
+## Đọc kết quả kiểm tra
+
+- **Đã kiểm tra và khớp**: giá trị, kỳ và series hiển thị khớp với bằng chứng của
+  ID đó.
+- **Sai lệch**: được báo theo slide và ID. Sửa deck hoặc bằng chứng rồi chạy lại bước kiểm tra.
+- **Không có preview**: renderer hoặc preview không chạy được trên máy này. Đây
+  không phải là kiểm tra đạt; Skill nêu rõ phần chưa được xác minh.
+- **Chưa xác minh việc tính lại**: không có spreadsheet engine nào khả dụng, nên
+  workbook giữ nguyên công thức và kiểm tra tham chiếu, nhưng các giá trị được
+  báo là chưa xác minh thay vì là kết quả đã tính.
+- **Không hiển thị hoặc đã gắn cờ**: bằng chứng bị thiếu hoặc mâu thuẫn, nên số
+  liệu không được trình bày như sự thật.
+
+<Callout type="warn" title="Những gì tính năng này không làm">
+  Không có Skill mặc định mới, không tự động xác minh mọi deck và không bắt buộc
+  dùng nhà cung cấp bên ngoài. Việc kiểm tra chỉ chạy khi bạn yêu cầu số liệu
+  truy vết được. Bảng bằng chứng, phụ lục và preview nằm trên máy của bạn, và bản
+  chia sẻ loại bỏ đường dẫn riêng tư, ghi chú thô và credential.
+</Callout>
+
+## Ví dụ yêu cầu
+
+```text
+Build a 3-slide market overview for Example Co. Use traceable figures: give every
+number a claim ID, label estimates with their assumptions, and deliver HTML slides
+plus an editable PowerPoint and an evidence workbook. Report any mismatch by
+slide and ID.
+```
