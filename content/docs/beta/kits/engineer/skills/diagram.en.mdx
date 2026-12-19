@@ -109,7 +109,9 @@ also writes:
   extracted.
 
 Its `--no-png` and `--no-svg` controls suppress those outputs. `--dry-run`
-writes HTML without launching the browser. HTML is the animated surface; PNG is
+writes HTML without launching the browser, and `.mmd` input with `--no-png`
+also stays browser-free (for typed-IR SVG without a browser, use the compiler's
+`--format svg`). HTML is the animated surface; PNG is
 a frozen static frame. SVG extraction serializes the first SVG found in the rendered DOM; it does not
 promise that every input contains an SVG or that page-level CSS, fonts, assets,
 or animation context remain standalone. Inspect the extracted static artifact.
@@ -125,21 +127,51 @@ eight bundled CSS connector effects. Those effects freeze when
 
 ## Probe dependencies without installing them
 
-Ask the Skill to run its bundled dependency probe before rendering. The probe
-reports readiness and never installs anything. It checks:
+Ask the Skill to run its bundled dependency probe (`doctor.py`, with optional
+`--json`) before rendering. The probe reports compiler and browser readiness
+separately, never installs anything, and exits `0` whenever compiler
+dependencies are present (`1` only if a compiler dependency is missing). It
+reports video recording ready only when browser readiness passes and `ffmpeg` is
+also found. It checks:
 
 | Probe | Role |
 | --- | --- |
-| Playwright | Drives the browser render and frame capture |
-| Chromium | Produces PNG and extractable SVG output and captures video frames |
-| Vendored Mermaid asset | Renders Tier 1 source without a CDN |
+| Node.js and vendored Pele asset | Run the typed-IR compiler and `.mmd` rendering without a browser or CDN |
+| Playwright | Resolved from the AgentKit-managed environment; drives browser rendering and frame capture |
+| Chromium | Produces PNG and extractable DOM-SVG output and captures video frames |
 | `ffmpeg` | Assembles MP4 or GIF; required only for video |
 | `mmdc` | Optional fast-path availability report; the editorial renderer still uses its shared HTML pipeline |
 
-HTML-only composition can avoid the browser with the helper's `--dry-run`.
-Browser-rendered PNG or SVG needs Playwright and Chromium. Video additionally
-needs `ffmpeg`. Treat installation of any missing dependency as a separate
-approved action.
+The typed-IR compiler (`--format svg`, `fragment`, or `html`),
+`render.py --dry-run`, and `.mmd` input with `--no-png` stay browser-free.
+Browser-backed PNG or DOM-SVG capture (`render.py`) and MP4 or GIF recording
+(`record.py`) need Playwright and Chromium; video recording additionally needs
+`ffmpeg`.
+
+### Provision Playwright and Chromium for browser exports
+
+Run [`ak skill install`](../../../reference/cli/skill/install) once to provision
+the pinned Playwright package declared by the Skill in an AgentKit-managed
+environment:
+
+```bash
+ak skill install engineer/ak-diagram
+```
+
+`render.py` and `record.py` use only that managed environment, resolved through
+[`ak skill env`](../../../reference/cli/skill/env) (locating `ak` via
+`AGENTKIT_BIN`, `~/.local/bin`, then `PATH`) and re-run isolated (`python -I`,
+ignoring `PYTHONPATH` and user site-packages). A Playwright installed in another
+Python environment is never used.
+
+| Condition | Exit | Next step |
+| --- | --- | --- |
+| Managed environment missing | `4` | Run `ak skill install engineer/ak-diagram` |
+| Managed environment broken or shadowed | `4` | Run [`ak skill repair`](../../../reference/cli/skill/repair) (`ak skill repair engineer/ak-diagram`) |
+| `ak` absent or too old for `ak skill env` | `4` | Install or upgrade `ak`, or set `AGENTKIT_BIN` to an absolute `ak` path |
+| Expected Chromium build missing | `4` | Run the printed command: `<managed python> -I -m playwright install chromium` |
+
+Treat installation of any missing dependency as a separate approved action.
 
 ## Understand determinism and visible effects
 
