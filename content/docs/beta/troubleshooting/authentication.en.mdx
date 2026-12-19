@@ -18,11 +18,11 @@ the active account; `ak licenses` presents the same per-Kit grants with
 Kit-focused wording. Account identity and a Kit grant are still distinct facts
 to verify.
 
-An unauthenticated `ak whoami --json` result is not a command failure: it reports
-`data.authenticated: false` and exits `0`. Read the payload instead of relying only
-on the exit code. If the account is correct but the Kit is absent from
-`ak licenses`, reinstalling cannot add the entitlement; use the account that
-received the Kit or contact support.
+When no account is signed in, `ak whoami --json` fails: it exits `1` and the JSON
+error carries `auth.reason: "not_logged_in"`. Run `ak login`, then check again.
+In scripts, branch on `auth.reason` instead of the message text. If the account
+is correct but the Kit is absent from `ak licenses`, reinstalling cannot add the
+entitlement; use the account that received the Kit or contact support.
 
 ## Sign in again
 
@@ -46,8 +46,12 @@ If the code email never arrives, check these before you retry:
 For a user API key from your web profile:
 
 ```bash
-ak login --api-key ak_live_... --no-interactive
+printf '%s' "$AK_KEY" | ak login --api-key-stdin
 ```
+
+You can also set `AGENTKIT_API_KEY` and run plain `ak login`. Both forms keep
+the key out of the process argument list. `--api-key <key>` still works, but
+other local users can read it there, so the CLI prints a warning.
 
 Never put a real API key in shell history, source control, screenshots, or a
 support bundle. API-key login stores the private key locally for
@@ -76,14 +80,14 @@ alongside that guidance instead of being hidden.
 
 ## API key rejected, or account has no Kit
 
-`ak login --api-key` and API-key creation in your web profile return a
-specific error for each rejection reason. Match the response before changing
-anything.
+API-key login (`ak login --api-key-stdin`) and API-key creation in your web
+profile return a specific error for each rejection reason. Match the response
+before changing anything.
 
 | Response | Meaning | Fix |
 | --- | --- | --- |
 | `403 no_kit_entitlement` | The key is valid, but the account has no Engineer or Marketing Kit (for example, only an AgentKit App license). | Sign in with the license key instead: `ak login --license-key ak_license_... --no-interactive`. Find the key on the licenses page of your web profile. |
-| `401 invalid_api_key` | The key is unknown, revoked, or expired. | Create or rotate a key on the API-keys page of your web profile, then retry `ak login --api-key`. |
+| `401 invalid_api_key` | The key is unknown, revoked, or expired. | Create or rotate a key on the API-keys page of your web profile, then retry `ak login --api-key-stdin`. |
 | `500` | A server-side lookup failed. | Retry the command. This is not a credential problem; do not rotate the key. |
 
 Creating a key in your web profile can also be refused: only Kit owners — a
