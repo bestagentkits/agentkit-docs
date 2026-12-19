@@ -216,10 +216,43 @@ credential sources.
 
 | Provider | Endpoint | Token lookup order |
 | --- | --- | --- |
-| Claude Code | `GET https://api.anthropic.com/api/oauth/usage` | `ANTHROPIC_OAUTH_TOKEN`; on macOS, then the `Claude Code-credentials` keychain item (for a `CLAUDE_CONFIG_DIR` profile, that item suffixed with `-` and the first 8 hex digits of the SHA-256 of the directory), then `.credentials.json` in `CLAUDE_CONFIG_DIR` or `~/.claude`; on other platforms, then the credentials file. The first unexpired token wins, so a fresh `claude auth login` is used over a stale file |
+| Claude Code | `GET https://api.anthropic.com/api/oauth/usage` | `ANTHROPIC_OAUTH_TOKEN`; on macOS, then the profile's `Claude Code-credentials` keychain item; then `.credentials.json` in the profile directory (see [Claude Code profiles](#claude-code-profiles)). The first unexpired token wins, so a fresh `claude auth login` is used over a stale file |
 | Codex | `GET https://chatgpt.com/backend-api/wham/usage` | `OPENAI_SESSION_TOKEN`, then `auth.json` in `CODEX_HOME`, `~/.codex`, or (outside Windows) `codex` under `XDG_CONFIG_HOME` or `~/.config` |
 | Cursor | `POST https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage` (monthly window) | `CURSOR_ACCESS_TOKEN`, then a private copy of Cursor's `state.vscdb`, then the macOS keychain item |
 | Grok | `GET https://cli-chat-proxy.grok.com/v1/billing` (weekly window) | `GROK_ACCESS_TOKEN`, then `~/.grok/auth.json` |
+
+#### Claude Code profiles
+
+AgentKit finds the Claude Code sign-in of the profile in its environment, the
+same way Claude Code does:
+
+- The profile directory is `CLAUDE_SECURESTORAGE_CONFIG_DIR` when set, then
+  `CLAUDE_CONFIG_DIR`, then `~/.claude`. The value is used as written: it is
+  Unicode-normalized (NFC) but not trimmed.
+- On macOS, the default profile uses the `Claude Code-credentials` keychain
+  item. A profile chosen by either variable uses that name followed by `-` and
+  the first 8 hex digits of the SHA-256 of the directory, so one profile never
+  reads another profile's sign-in.
+- The credential file is `.credentials.json` in the profile directory.
+
+When the profile records a signed-in account (`oauthAccount.accountUuid` in
+`.claude.json` inside `CLAUDE_CONFIG_DIR`, or in `~/.claude.json` for the
+default profile; a legacy `.config.json` in that directory takes precedence),
+AgentKit first asks `GET https://api.anthropic.com/api/oauth/profile` which
+account the token belongs to. It asks once per token and reuses the answer
+until the token changes. If the token belongs to another account, or the
+lookup fails, AgentKit sends no usage request and the Claude Code rows keep
+their local counts; another account's token shows the reason `no_credential`.
+A profile that records no account, and a token from `ANTHROPIC_OAUTH_TOKEN`,
+skip this check. An expired token sends no request at all, and AgentKit never
+refreshes it: sign in again with `claude auth login`.
+
+The desktop app and `ak` read the profile of the environment they started in.
+On macOS, an app opened from Finder or the Dock does not inherit variables set
+in your shell profile, so it reads the default profile. Run
+`ak usage doctor --provider claude` to see the profile directory, the variable
+that selected it, and the keychain service a poll uses (see
+[`ak usage doctor`](../reference/cli/usage/doctor)).
 
 On macOS, the first Claude Code or Cursor fetch may show the system's one-time
 prompt to allow access to that provider's keychain item. If you deny it,
