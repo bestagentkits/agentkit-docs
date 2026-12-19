@@ -1,0 +1,63 @@
+---
+title: "ak subscriptions sync"
+description: "Read connected accounts now and keep or report their snapshots"
+generated: true
+---
+
+## ak subscriptions sync
+
+Read connected accounts now and keep or report their snapshots
+
+### Synopsis
+
+Reads each connected account (or the named provider) once through the `ak usage limits` reader and builds its snapshot. A local connection keeps it in the state file. A gateway connection first reads its grant: while the pairing waits for approval, or the gateway is unreachable or asks to slow down, the snapshot waits, and only the newest one is kept (one more than a day old is dropped). An active grant gets the snapshot at the binding's current generation; after a generation change it is re-read and sent again, and an account switch moves the registration first. The gateway counts the refused attempt against its pacing of one submission per grant every 5 seconds, so the resend waits out the rest of that interval first (and, should the gateway still answer 429, its Retry-After, at most 5 seconds). A stale or refused snapshot is dropped. A provider that could not be read reports status error, which keeps the gateway's last good figures. A denied, expired or revoked grant stops and names the reconnect command. A missing or refused gateway sign-in reports sign_in_required with the connect command that signs in again and pairs again. A grant the gateway does not find for the current sign-in (a new sign-in starts a new gateway session) reports grant_unknown: it is not revoked, and the result names the connect command that pairs again under the current sign-in. Every result other than accepted, duplicate and stored_locally names its next step in next. The whole run stops after 90 seconds and records what it did. `ak usage limits` runs the same sync for connected providers at most every 5 minutes, within 10 seconds, and never changes its own output.
+
+Effects:
+  Polls each connected provider once as `ak usage limits` does. Writes AGENTKIT_HOME/state/subscriptions.json (0600). For gateway connections: reads the grant status and, for Codex, your identity salt once per run (kept in memory only; while the gateway cannot answer it the snapshot waits), may update the registration, and sends one snapshot per connection, at most three submissions after a generation or registration change; may renew the sign-in in AGENTKIT_HOME/state/mcp-gateway-subscriptions.json (0600).
+
+Output:
+  Exits 0 when every connection was handled, even when a snapshot waits or was dropped; read data.results[].result.
+
+Exit status:
+  0   success
+  1   command failure, or the provider returned no figures
+  2   invalid flags or arguments, an unsupported provider, or several accounts and no --account
+  4   no usable gateway sign-in, or the sign-in was denied or expired
+  5   the provider is not connected, or the gateway does not serve subscriptions
+  6   the provider is already connected differently, or too many pairings wait for a decision
+  7   the authorization server granted a scope this sign-in must not hold, or the gateway refused the request
+  9   rate limited; retry after the time named
+  10  the gateway or the authorization server could not be reached or is unavailable
+
+```
+ak subscriptions sync [provider] [flags]
+```
+
+### Examples
+
+```
+  ak subscriptions sync
+  ak subscriptions sync codex --json
+```
+
+### Options
+
+```
+  -h, --help             help for sync
+      --json             Emit machine-readable JSON (implies --no-interactive)
+      --no-interactive   Disable interactive prompts (CI-safe)
+  -q, --quiet            Suppress non-error output on stderr
+  -V, --verbose          Extra diagnostic output on stderr (loses to --quiet)
+  -y, --yes              Assume yes for all prompts
+```
+
+### Options inherited from parent commands
+
+```
+      --no-telemetry   Suppress product telemetry for this invocation
+      --url string     Gateway MCP endpoint (default https://mcp.agentkit.best/mcp, or AK_MCP_GATEWAY_URL)
+```
+
+### SEE ALSO
+
+* [ak subscriptions](./ak_subscriptions)	 - Share a coding subscription's quota windows with your AgentKit MCP gateway, one account at a time

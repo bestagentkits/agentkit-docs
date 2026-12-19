@@ -1,0 +1,50 @@
+---
+title: "ak subscriptions connect"
+description: "Opt one provider account in, local-only or reported to your gateway"
+generated: true
+---
+
+Opts one account of a supported provider (codex, agy, opencode-go) in. It reads the provider once through the `ak usage limits` reader and keeps the first snapshot; an unknown, unsupported or unreadable provider fails before any sign-in. Without --gateway the connection is local-only: nothing is sent anywhere. With --gateway it signs this device in to the gateway first when needed (a device code you confirm in a browser, scope subscriptions:report only; the link and code go to stderr) and asks the gateway to pair it; the pairing waits 10 minutes for your approval in the AgentKit console. When the provider reports several accounts (OpenCode Go keys), pass --account with one of the labels `discover` lists.
+
+With --gateway, Codex sends a keyed digest of the account id (akd1_ and an HMAC-SHA-256 under your identity salt, which the gateway issues to your subscriptions:report sign-in and this device keeps in memory for one run only), so every device of yours reports one key per account and the gateway follows an account switch. A local connection, agy and OpenCode Go send no account key. Connecting the same account again changes nothing, except with --gateway after a new sign-in, or when the last sync reported sign_in_required or grant_unknown: it then pairs this device again under the current sign-in (signing in again when the gateway refused the stored sign-in), and approving that pairing replaces the earlier grant. A different account or mode needs `disconnect` first.
+
+**Effects:** Polls the provider once as `ak usage limits` does. Writes AGENTKIT_HOME/state/subscriptions.json (0600); creates the device id on first use. With --gateway: may sign in (writes AGENTKIT_HOME/state/mcp-gateway-subscriptions.json (0600)), reads your identity salt (Codex) and sends one pairing request (device id, provider, integration, account key) to the gateway; when another ak process connected the provider first, it gives its own pending pairing up again.
+
+### Usage
+
+```bash
+ak subscriptions connect <provider> [flags]
+```
+
+Global flags, output modes, and the base exit codes (`0`–`2`) are shared by every command — see [CLI conventions](../cli-conventions). The sections below list only what is specific to this command.
+
+### Flags
+
+| Flag | Description |
+| --- | --- |
+| `--account ak subscriptions discover` | Account label when the provider reports several (see ak subscriptions discover) |
+| `--gateway` | Report this account to the gateway (pairs this device); default keeps it local-only |
+
+### Inherited flags
+
+| Flag | Description |
+| --- | --- |
+| `--no-telemetry` | Suppress product telemetry for this invocation |
+| `--url string` | Gateway MCP endpoint (default https://mcp.agentkit.best/mcp, or AK_MCP_GATEWAY_URL) |
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `1` | command failure, or the provider returned no figures |
+| `2` | invalid flags or arguments, an unsupported provider, or several accounts and no --account |
+| `4` | no usable gateway sign-in, or the sign-in was denied or expired |
+| `5` | the provider is not connected, or the gateway does not serve subscriptions |
+| `6` | the provider is already connected differently, or too many pairings wait for a decision |
+| `7` | the authorization server granted a scope this sign-in must not hold, or the gateway refused the request |
+| `9` | rate limited; retry after the time named |
+| `10` | the gateway or the authorization server could not be reached or is unavailable |
+
+### Related commands
+
+- [`ak subscriptions`](./ak_subscriptions) — Share a coding subscription's quota windows with your AgentKit MCP gateway, one account at a time

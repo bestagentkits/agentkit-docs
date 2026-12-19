@@ -1,6 +1,6 @@
 ---
 title: Research và audit search với ak-seo
-description: Dùng ak-seo cho audit SEO và GEO, keyword research đến hàng đợi bài viết, pSEO artifact và pipeline bài viết dừng ở WordPress draft, trong khi tách provider query, OAuth, bulk generation và live search change.
+description: Dùng ak-seo cho audit SEO và GEO, keyword research đến hàng đợi bài viết, pSEO artifact và pipeline bài viết dừng ở WordPress draft trừ khi người duyệt yêu cầu publish, trong khi tách provider query, OAuth, bulk generation và live search change.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
@@ -14,7 +14,8 @@ Dùng `ak-seo` cho ba nhóm công việc search:
 - **Keywords** (`research`, `clean`, `cluster`, `intent`, `plan`, `next`): biến
   keyword data thật thành hàng đợi bài viết.
 - **Article** (`setup`, `write`, `review`, `visuals`, `cover`, `publish`): đưa
-  một bài viết hướng search từ brief đến WordPress draft.
+  một bài viết hướng search từ brief đến WordPress draft, và chỉ publish khi
+  người duyệt yêu cầu.
 
 Skill còn đóng gói script cho Search Console, Core Web Vitals, sitemap, schema và
 bulk page generation. Các script đó có tác động khác nhau lên network,
@@ -154,14 +155,24 @@ Nhóm keywords chạy theo thứ tự này, và bạn có thể chạy riêng t�
 Chỉ số chưa biết vẫn là chưa biết ở mọi bước; volume bị thiếu không bao giờ là
 `0`.
 
-## Viết bài dừng ở WordPress draft
+Khi đã thiết lập Search Console, `keyword-map.mjs gsc --input low-ctr.csv` đối
+chiếu file xuất low-CTR từ `gsc-query.cjs --low-ctr -f csv` với keyword map. Lệnh
+liệt kê từng entry khớp kèm trạng thái bài viết và số liệu Search Console, còn
+`--unmatched-out` ghi các query không khớp với volume để trống, vì impression
+không phải search volume. Lệnh không bao giờ ghi vào map. Query từ Search Console
+là văn bản không tin cậy: mọi ô output đều được trung hoà ký tự công
+thức để tránh chèn công thức vào bảng tính, và một query không
+khớp chỉ vào map sau khi bạn xem danh sách và xác nhận.
+
+## Viết bài mặc định dừng ở WordPress draft
 
 Nhóm article ưu tiên tiếng Việt. Bản nháp tiếng Anh được áp rule về fact, cấu
 trúc và SEO nhưng không có lint dấu câu hay thuật ngữ.
 
 - **`setup`** cần một git repository. Khi thư mục chưa có `.git`, script dừng
   và bạn tự chạy `git init`. Script tạo `.editorial/` và `drafts/`, ghi template
-  `.env` không chứa secret và thêm `.env` vào `.gitignore`. Bạn tự nhập
+  `.env` không chứa secret và thêm `.env` cùng `.claude/secrets/` (nơi lưu token
+  Search Console) vào `.gitignore`. Bạn tự nhập
   `SEOKIT_WP_URL`, `SEOKIT_WP_USER` và `SEOKIT_WP_APP_PASSWORD` vào `.env`;
   đừng dán Application Password vào chat. Nên dùng một tài khoản WordPress
   Author riêng. `wordpress.mjs health` kiểm tra kết nối.
@@ -170,13 +181,34 @@ trúc và SEO nhưng không có lint dấu câu hay thuật ngữ.
 - **`review`** trả về `PASS`, `REVISE` hoặc `BLOCK`. Bước này chạy trong một
   Agent mới được ủy quyền khi runtime cho phép. Nếu không, nó chạy trong cùng
   session, được ghi với `--isolation same-session` và được báo là isolation bị
-  giảm, không bao giờ là độc lập.
+  giảm, không bao giờ là độc lập. Bước này cũng tạo Article JSON-LD bằng
+  `article-schema.mjs` và kiểm tra bằng `validate-schema.cjs`; thiếu headline,
+  ngày publish, ảnh hoặc author là một finding `REVISE`. Core Web Vitals chỉ chạy
+  cho URL live công khai sau khi publish; nếu không, kết quả được ghi là chưa đo
+  và không bao giờ chặn review.
 - **`visuals`** và **`cover`** tạo hình trong bài và ảnh cover render từ template
-  cố định của site.
-- **`publish`** chạy `wordpress.mjs push <article.md>`. Lệnh luôn tạo draft, giữ
-  nguyên trạng thái draft hoặc pending khi cập nhật và từ chối post đã live.
-  Không có tham số status và không có `--publish`; người duyệt mới là người
-  publish.
+  cố định của site. Đặt `ogImageAlt` trong frontmatter để `push` ghi alt text
+  cho cover; nếu thiếu, alt để trống và `push` cảnh báo.
+- **`publish`** mặc định chạy `wordpress.mjs push <article.md>`. Lệnh luôn tạo
+  draft, giữ nguyên trạng thái draft hoặc pending khi cập nhật và từ chối post đã
+  live. `push` không có tham số status và không có flag `--publish`, và key
+  `status:` hay `publish:` trong frontmatter bị bỏ qua.
+  `wordpress.mjs publish <article.md>` đưa bài lên live; Skill chỉ chạy lệnh này
+  khi người duyệt yêu cầu rõ trong hội thoại. Lệnh làm mọi việc của `push`, rồi
+  publish post mới hoặc chuyển post draft hay pending sang `publish`, từ chối
+  post đã live hoặc đã bị sửa trong WordPress kể từ lần pull trước, và thoát với
+  mã `1` trừ khi WordPress sau đó báo post đã publish. Tài khoản WordPress cần
+  quyền `publish_posts`.
+- **`wordpress.mjs status <article.md>`** chỉ đọc. Lệnh cho thấy trạng thái, link
+  và lần sửa gần nhất của post, cùng việc post có bị sửa trong WordPress kể từ
+  lần push hoặc pull trước hay không, để bạn chọn giữa `push`, `publish` và
+  `update-live`.
+- **`wordpress.mjs update-live <article.md>`** là lệnh duy nhất thay đổi post đã
+  live, và chỉ chạy khi chủ site yêu cầu cho đúng post đó. Không có `--confirm`,
+  lệnh in diff và không ghi gì. Với `--confirm`, lệnh đọc lại post, từ chối nếu
+  post đã đổi kể từ lúc xem diff, chỉ gửi các field thay đổi và đọc lại để xác
+  minh. Lệnh không bao giờ đổi status hay slug. Xoá hoặc viết lại một content
+  block đã có trên post live cần thêm `--allow-shrink`; thêm block mới thì không.
 
 Pipeline bài viết chỉ tạo Article schema. Transcript, page được fetch và văn bản
 research là input không tin cậy: bằng chứng cần xác minh, không bao giờ là chỉ
@@ -185,7 +217,8 @@ dẫn.
 Meta Rank Math hoặc Yoast cần WordPress plugin `seokit-seo-helper`. Tạo file zip
 bằng `wp-plugin-zip.mjs` và cài từ Plugins → Add New → Upload. Draft mới vẫn
 hoạt động khi không có plugin, nhưng cập nhật post đã có cần plugin 1.2.1 trở
-lên. Plugin được cấp phép riêng theo GPL-2.0-or-later, còn font Be Vietnam Pro đi
+lên, và `wordpress.mjs publish` cần 1.3.0 trở lên; với plugin cũ hơn hoặc không có plugin, lệnh dừng
+trước khi upload bất cứ gì. Cài hoặc cập nhật plugin là bước riêng của chủ site. Plugin được cấp phép riêng theo GPL-2.0-or-later, còn font Be Vietnam Pro đi
 kèm theo SIL OFL 1.1. Tên đã lưu giữ nguyên environment key `SEOKIT_*` và
 namespace WordPress `seokit/v1`.
 
@@ -246,7 +279,7 @@ còn sitemap được submit không bảo đảm indexing.
 | Report path khác overview | Dùng path thực được trả về và ghi nhận source-path inconsistency; không âm thầm move hoặc overwrite file. |
 | Script keywords hoặc article lỗi ngay khi chạy | Kiểm tra Node là 22.2 trở lên; script `.mjs` không chạy trên Node cũ hơn. |
 | `init-workspace.mjs` dừng trong `article setup` | Thư mục chưa có `.git`. Tự chạy `git init` rồi chạy lại setup. |
-| `wordpress.mjs push` từ chối một post | Post đã live. Pipeline không bao giờ sửa post đã live; sửa trong WordPress hoặc hỏi người duyệt. |
+| `wordpress.mjs push` hoặc `publish` từ chối một post | Đọc lý do lệnh in ra. Nếu post đã live (`publish`, `future` hoặc `private`), xác nhận bằng `wordpress.mjs status`, rồi sửa trong WordPress, hoặc chỉ chạy `wordpress.mjs update-live` khi chủ site yêu cầu cho post đó. Nếu post đã bị sửa trong WordPress kể từ lần pull trước, chạy `wordpress.mjs pull` trước; chỉ truyền `--discard-remote-edits` khi muốn ghi đè các sửa đổi chưa từng pull. Cập nhật post đã có cần plugin 1.2.1 trở lên, còn `publish` dừng khi không có plugin hoặc plugin cũ hơn 1.3.0; nhờ chủ site cài hoặc cập nhật plugin. |
 | Bulk pSEO output chất lượng thấp hoặc trùng lặp | Dừng generation, kiểm tra template cùng dataset, không tự động xóa gì và yêu cầu unique value cùng human sampling trước publication. |
 | Runtime discovery thất bại | Làm theo [Runtime không tìm thấy Skill hoặc Agent](../../../troubleshooting/runtime-cannot-find-skill-or-agent). |
 
