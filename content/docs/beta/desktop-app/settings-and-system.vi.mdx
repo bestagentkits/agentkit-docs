@@ -217,10 +217,44 @@ ghi token. Xem [hạn mức Antigravity và OpenCode Go](../reference/cli/usage/
 
 | Provider | Endpoint | Thứ tự tìm token |
 | --- | --- | --- |
-| Claude Code | `GET https://api.anthropic.com/api/oauth/usage` | `ANTHROPIC_OAUTH_TOKEN`; trên macOS, rồi mục `Claude Code-credentials` trong keychain (với profile `CLAUDE_CONFIG_DIR`, là mục đó thêm hậu tố `-` và 8 chữ số hex đầu của SHA-256 của thư mục), rồi `.credentials.json` trong `CLAUDE_CONFIG_DIR` hoặc `~/.claude`; trên nền tảng khác thì đến ngay tệp thông tin đăng nhập. Token đầu tiên còn hạn được dùng, nên lần `claude auth login` mới sẽ thắng một tệp cũ |
+| Claude Code | `GET https://api.anthropic.com/api/oauth/usage` | `ANTHROPIC_OAUTH_TOKEN`; trên macOS, rồi mục `Claude Code-credentials` trong keychain của profile; rồi `.credentials.json` trong thư mục profile (xem [Profile Claude Code](#profile-claude-code)). Token đầu tiên còn hạn được dùng, nên lần `claude auth login` mới sẽ thắng một tệp cũ |
 | Codex | `GET https://chatgpt.com/backend-api/wham/usage` | `OPENAI_SESSION_TOKEN`, rồi `auth.json` trong `CODEX_HOME`, `~/.codex`, hoặc (ngoài Windows) `codex` dưới `XDG_CONFIG_HOME` hoặc `~/.config` |
 | Cursor | `POST https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage` (cửa sổ monthly) | `CURSOR_ACCESS_TOKEN`, rồi một bản sao riêng của `state.vscdb` của Cursor, rồi mục trong macOS keychain |
 | Grok | `GET https://cli-chat-proxy.grok.com/v1/billing` (cửa sổ week) | `GROK_ACCESS_TOKEN`, rồi `~/.grok/auth.json` |
+
+#### Profile Claude Code
+
+AgentKit tìm thông tin đăng nhập Claude Code của profile trong môi trường của nó,
+giống cách Claude Code làm:
+
+- Thư mục profile là `CLAUDE_SECURESTORAGE_CONFIG_DIR` khi được đặt, rồi
+  `CLAUDE_CONFIG_DIR`, rồi `~/.claude`. Giá trị được dùng đúng như đã viết: được
+  chuẩn hoá Unicode (NFC) nhưng không cắt khoảng trắng.
+- Trên macOS, profile mặc định dùng mục keychain `Claude Code-credentials`.
+  Profile do một trong hai biến chọn dùng tên đó, thêm `-` và 8 chữ số hex đầu
+  của SHA-256 của thư mục, nên một profile không bao giờ đọc thông tin đăng nhập
+  của profile khác.
+- Tệp thông tin đăng nhập là `.credentials.json` trong thư mục profile.
+
+Khi profile ghi nhận một tài khoản đã đăng nhập (`oauthAccount.accountUuid` trong
+`.claude.json` bên trong `CLAUDE_CONFIG_DIR`, hoặc trong `~/.claude.json` với
+profile mặc định; tệp `.config.json` legacy trong thư mục đó được ưu tiên),
+AgentKit hỏi `GET https://api.anthropic.com/api/oauth/profile` xem token thuộc
+tài khoản nào. AgentKit hỏi một lần cho mỗi token và dùng lại câu trả lời cho đến
+khi token thay đổi. Nếu token thuộc tài khoản khác, hoặc việc tra cứu thất bại,
+AgentKit không gửi request usage và các hàng Claude Code giữ số đếm cục bộ; token
+của tài khoản khác hiện lý do `no_credential`. Với profile không ghi nhận tài
+khoản nào, hoặc token từ `ANTHROPIC_OAUTH_TOKEN`, AgentKit vẫn hỏi token thuộc
+tài khoản nào nhưng không từ chối token: tra cứu thất bại chỉ khiến số liệu không
+gắn với tài khoản, và chỉ tra cứu bị giới hạn tần suất mới giữ lại request usage.
+Token đã hết hạn không gửi request nào, và AgentKit không bao giờ làm mới token:
+hãy đăng nhập lại bằng `claude auth login`.
+
+Ứng dụng desktop và `ak` đọc profile của môi trường mà chúng được khởi động. Trên
+macOS, ứng dụng mở từ Finder hoặc Dock không kế thừa các biến đặt trong shell
+profile, nên nó đọc profile mặc định. Chạy `ak usage doctor --provider claude` để
+xem thư mục profile, biến đã chọn nó và keychain service mà một lần poll dùng (xem
+[`ak usage doctor`](../reference/cli/usage/doctor)).
 
 Trên macOS, lần fetch đầu tiên của Claude Code hoặc Cursor có thể hiện hộp thoại
 một lần của hệ thống, hỏi bạn cho phép truy cập mục keychain của provider đó.

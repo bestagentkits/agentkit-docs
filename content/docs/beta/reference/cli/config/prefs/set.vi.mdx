@@ -1,6 +1,6 @@
 ---
 title: ak config prefs set
-description: Đặt một boolean Hook có giới hạn, preference journal.auto, mặc định worktree.root, một agent model theo capability tier của runtime, hoặc một thiết lập semantic_decision với hành vi chính xác về scope, schema, backup, atomic write, đầu ra và khôi phục thủ công.
+description: Đặt một boolean Hook có giới hạn, journal.auto, worktree.root, secret_store.choice, updates.channel, skill_routing.cloud_discovery, một tính năng preview, một mặc định của ak host, một preference OMP hoặc orchestrate, một agent model theo capability tier của runtime, hoặc một thiết lập semantic_decision với hành vi chính xác về scope, schema, backup, atomic write, đầu ra và khôi phục thủ công.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
@@ -53,6 +53,27 @@ Các dạng key sau được chấp nhận:
   `false`. Key này đồng ý gửi một truy vấn routing đã được ẩn dữ liệu nhạy cảm
   tới catalog skill trên cloud. Project scope chỉ chấp nhận `false`, vì config
   của project có thể đến từ một clone không đáng tin.
+- `features.<name>` — `<name>` là một tính năng preview mà `ak features list`
+  liệt kê; value là `true` hoặc `false`. Chỉ user scope: `--scope project` thoát
+  với mã `1`, vì config của project có thể đến từ một clone không đáng tin. Biến
+  môi trường tương ứng vẫn thắng khi được đặt.
+- `host.<setting>` — `<setting>` là `min_free_gb`, `paths`, `thresholds`,
+  `low_priority`, `max_wait`, hoặc `gate`. Key này đặt mặc định cho
+  [`ak host`](../../host), được kiểm tra giống cách `ak host` kiểm tra;
+  `host.paths` nhận các đường dẫn tuyệt đối phân tách như `PATH` và được lưu
+  thành danh sách. Cả hai scope đều được, và theo từng setting, giá trị project
+  thắng giá trị user. Biến môi trường `AK_HOST_*` đã đặt vẫn thắng. Watcher toàn
+  máy chỉ đọc user scope. `host.gate` nhận `on` hoặc `off` (cũng nhận `true`,
+  `yes`, `enabled`, `1` và `false`, `no`, `disabled`, `0`) và được lưu dạng `on`
+  hoặc `off`; `off` khiến [`ak host gate`](../../host/gate) chạy lệnh ngay và làm
+  Hook nhắc tải máy của Engineer Kit im lặng.
+- `omp.rules_always_apply` — literal chính xác; value là `selective` (mặc định)
+  hoặc `all`, chọn những kit rule nào OMP thêm vào mọi request. Cả hai scope
+  đều được, và project thắng user. Lần `ak kit refresh` kế tiếp sẽ áp dụng.
+- `orchestrate.disabled_runtimes` — literal chính xác; value là danh sách
+  runtime ID đã biết, phân tách bằng dấu phẩy, ví dụ `agy,codex`. `ak run` và
+  `ak orchestrate` từ chối dispatch tới các runtime đó; giá trị ở user scope và
+  project scope đều được áp dụng.
 - `agent_models.<runtime>.<tier>` — `<runtime>` là một trong `claude-code`,
   `codex`, `cursor`, `omp`, hoặc `pi`, và `<tier>` là một trong `inherit`,
   `sonnet`, `opus`, `fable`, hoặc `haiku`.
@@ -91,6 +112,7 @@ ak config prefs set semantic_decision.provider typesafe --scope user
 ak config prefs set semantic_decision.enabled true --scope user
 ak config prefs set skill_routing.cloud_discovery true
 ak config prefs set updates.channel stable
+ak config prefs set host.gate off
 ak config prefs set agent_models.codex.agents.kongming.reasoning_effort low --scope project
 ```
 
@@ -171,14 +193,17 @@ ak config prefs set semantic_decision.consumers.test-impact true --scope user
 | `project` | `<project-directory>/.agentkit/config.yaml`, trong đó thư mục project là thư mục gần nhất tính từ working directory trở lên có `.agentkit/config.yaml` hoặc `.git`, nếu không có thì là working directory | Bị từ chối với mã thoát `1` khi chạy từ thư mục home hoặc thư mục nằm trên home (không có project scope), hoặc khi config đích không được tin cậy (`error_code` là `conflict`). Nếu thiếu, AgentKit scaffold project template và `.agentkit/.gitignore` trước. Project config được thiết kế để commit, vì vậy không đặt credential vào đó. |
 
 Writer chỉ thay leaf `hooks.<name>`, `journal.auto`, `worktree.root`,
-`secret_store.choice`, `updates.channel`, `agent_models.<runtime>.<tier>`, hoặc
+`secret_store.choice`, `updates.channel`, `host.<setting>`, `agent_models.<runtime>.<tier>`, hoặc
 `semantic_decision.*` đã chọn. Các section khác, YAML chưa được model, comment, thứ tự key và schema
 editor directive được giữ lại. Nếu `hooks`, `journal`, hoặc `worktree` đã
 tồn tại nhưng không phải mapping, lệnh từ chối ghi.
 
 Trước khi ghi, AgentKit validate toàn bộ candidate bằng schema nhúng trong
 binary. Cách viết cũ có thể tạo warning nhưng không tự làm validation thất bại;
-schema error giữ nguyên target hiện có.
+schema error giữ nguyên target hiện có. Lần ghi khiến một mapping chứa hai cách
+viết của cùng một setting bị từ chối; một cặp đã có sẵn trong tệp không chặn
+việc ghi. Đặt một cách viết sẽ đổi giá trị của nó nhưng không xoá cách viết
+kia; hãy xoá cách đó bằng tay (xem [`ak config prefs validate`](./validate)).
 
 ## Backup, atomicity và khôi phục
 

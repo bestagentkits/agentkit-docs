@@ -68,7 +68,7 @@ Kiểm tra destination khớp delivery đã chọn:
 | DeepSeek Harness | `<project>/.dsh/skills/` cùng `<project>/.agentkit/adapters/dsh/<kit>/` | `${DSH_HOME:-~/.dsh}/skills/` cùng `${AGENTKIT_HOME:-~/.agentkit}/adapters/dsh/<kit>/` |
 | Grok Build | `<project>/.grok/` cùng `.agentkit/adapters/grok/<kit>/` | `${GROK_HOME:-~/.grok}/` cùng `${AGENTKIT_HOME:-~/.agentkit}/adapters/grok/<kit>/` |
 | Pi | `<project>/.pi/{skills,agents,rules,extensions}` cùng metadata vòng đời Pi | Profile Pi coding-agent đang hoạt động (`PI_CODING_AGENT_DIR` hoặc `~/.pi/agent`) không có đoạn `.pi/` bổ sung |
-| Oh My Pi | `<project>/.omp/{skills,agents,rules}`, `<project>/AGENTS.md` và `<project>/.agentkit/adapters/omp/<kit>/` | `{skills,agents,rules}` và `AGENTS.md` dưới root OMP đã phân giải, cùng metadata vòng đời ở user scope |
+| Oh My Pi | `<project>/.omp/{skills,agents,rules}`, `<project>/.omp/extensions/agentkit-<kit>/` với Kit có Hook, `<project>/AGENTS.md` và `<project>/.agentkit/adapters/omp/<kit>/` | `{skills,agents,rules}`, `extensions/agentkit-<kit>/` và `AGENTS.md` dưới root OMP đã phân giải, cùng metadata vòng đời ở user scope |
 
 Với bản cài OMP global, phân giải root theo cùng thứ tự như AgentKit:
 `AGENTKIT_OMP_HOME`, `OMP_HOME`, profile OMP đang hoạt động (`OMP_PROFILE`, hoặc
@@ -106,16 +106,17 @@ hình runtime hợp lệ. Kiểm tra các adapter check và `data.healthy`; doct
 doctor như tín hiệu về sức khỏe adapter, không phải bằng chứng duy nhất cho Skill
 inventory đã cài; hãy xác minh discovery ngay trong runtime.
 
-Bản phát hành này chưa có nhóm check doctor với prefix `pi_` hoặc `omp_`. Với
+Doctor không có check với prefix `pi_` và không có filter `--adapter` cho Pi. Với
 Pi, hãy xác minh đúng path `.pi/` trong project hoặc path dưới profile global ở
 trên rồi mở session Pi mới; đừng xem output doctor chung là bằng chứng Pi đã tải
 projection.
 
-Bản phát hành này chưa có nhóm check doctor với prefix `omp_`. Với OMP, chạy
-`ak doctor --json` không filter để kiểm tra sức khỏe AgentKit dùng chung, đọc
-`data.healthy`, sau đó xác minh đúng path project hoặc global ở trên và mở một
-session OMP mới. Không xem kết quả rỗng từ `ak doctor --adapter omp` là bằng
-chứng projection OMP khỏe mạnh.
+Với OMP, chạy `ak doctor --json` không filter để kiểm tra sức khỏe AgentKit dùng
+chung và đọc `data.healthy`. Lần chạy không filter, hoặc
+`ak doctor --check omp_hook_bridge`, có check `omp_hook_bridge`, cho biết Hook của từng Kit có chạy qua extension AgentKit hay
+không; check này không kiểm tra Skill discovery. Sau đó xác minh đúng path project hoặc global ở trên và mở một
+session OMP mới. Đừng chạy `ak doctor --adapter omp`: `--adapter` chỉ nhận
+`claude-code`, `codex` và `cursor`, nên lệnh đó thất bại với mã thoát `1`.
 
 Hãy đọc `codex_install_provenance` như phân loại toàn bộ home, không phải check
 inventory Kit. `${CODEX_HOME:-~/.codex}` là root dùng chung do người dùng sở
@@ -302,6 +303,33 @@ Nếu `Agent` báo `Unknown subagent_type` hoặc `Ambiguous subagent_type`:
   báo lỗi (truyền `ak-<kit>-<name>` khi bị trùng), rồi mở session Pi mới để nạp
   đúng runner hiện tại. Khi lệnh chạy phân giải được một Agent, trường
   `details.agentDir` của tool cho biết scope nào đã xử lý.
+
+## Claude Code đọc một profile khác
+
+AgentKit ghi vào Claude home do `AGENTKIT_CLAUDE_HOME` chỉ định, nếu không có thì
+`~/.claude`. Claude Code đọc profile do `CLAUDE_CONFIG_DIR` chỉ định khi biến
+này được đặt. Khi hai biến trỏ tới hai thư mục khác nhau, một bản cài có thể
+thành công mà Claude Code không bao giờ thấy nó.
+
+Từ `v3.5.0-beta.5`, AgentKit cảnh báo khi hai thư mục này lệch nhau. Cảnh báo
+không chặn lệnh và không thay đổi nơi AgentKit ghi.
+
+- Các lệnh ghi vào Claude home của user in cảnh báo ra stderr khi chúng có thể
+  nhắm tới Claude Code: `ak kit init`, `ak kit install`, `ak kit refresh`,
+  `ak kit uninstall` và `ak onboard` với `--global`, `ak update` với
+  `--global` hoặc khi lệnh chạy wizard thiết lập, cùng `ak migrate` và
+  `ak sessions redact`. `--quiet` ẩn dòng stderr. Với `--json`, cảnh báo là một
+  notice trong envelope có code `claude_home_profile_mismatch` và các trường
+  chi tiết `claude_config_dir`, `write_target`, `file` và `remedy`.
+- Ứng dụng desktop và dashboard hiện cùng thông điệp dưới dạng banner trong
+  Settings khi bạn sửa cài đặt Claude Code ở scope user, trong kết quả của một
+  lần cài Kit Claude Code ở scope global, và trên trang Security sau khi
+  redact session.
+
+Để sửa, hãy cho hai thư mục khớp nhau. Đặt `AGENTKIT_CLAUDE_HOME` bằng giá trị
+của `CLAUDE_CONFIG_DIR`, hoặc trỏ `CLAUDE_CONFIG_DIR` tới thư mục AgentKit ghi;
+khi thư mục đó là `~/.claude`, bạn có thể bỏ đặt `CLAUDE_CONFIG_DIR`. Sau đó chạy
+lại lệnh.
 
 ## Kiểm tra scope cấu hình
 
