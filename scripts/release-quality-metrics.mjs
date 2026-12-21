@@ -49,7 +49,10 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Six Beta `ak subscriptions` reference pages per locale (621 -> 627 Beta
     // routes); the Linux fresh build is 5_449_979_729 bytes, rounded up to the
     // next 10 MB.
-    outputBudgetBytes: 5_450_000_000,
+    // The host-pressure guide and the reviewed contributions that land with it
+    // (628 Beta routes); the Linux fresh build is 5_471_780_801 bytes, rounded
+    // up to the next 10 MB.
+    outputBudgetBytes: 5_480_000_000,
     fileCount: 23_584,
     // Grows with the same per-route file allowance as the 485 -> 517 step.
     // After the v3.2.0 promotion the Linux CI fresh build has 31_727 files; the
