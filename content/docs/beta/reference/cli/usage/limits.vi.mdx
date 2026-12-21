@@ -59,6 +59,35 @@ một dòng ghi chú. Thêm `--verbose` hoặc chỉ định rõ `--window` đ�
   nhau thành một dòng `account N` riêng; một key dùng chung cho nhiều runtime chỉ
   được truy vấn một lần và dòng của nó liệt kê các runtime đó.
 
+## Reset credit của Codex
+
+Codex có thể cấp reset credit cho hạn mức, và các credit này có hạn dùng. Khi
+bật provider polling, `ak usage limits` đọc số credit bạn có. Khi còn ít nhất một
+credit dùng được, lệnh gửi thêm một request chỉ đọc để lấy danh sách credit và
+biết hạn của từng credit. AgentKit không bao giờ dùng (redeem) credit. Reset
+credit được hiển thị từ AgentKit `v3.4.0-beta.7`.
+
+Kết quả là một dòng sau bảng:
+
+```text
+[!] codex reset credits: 2 available, next expires 2026-12-04 09:00 UTC (in 18h); use it before it expires
+```
+
+- Dòng là cảnh báo (`[!]`) khi credit dùng được gần hết hạn nhất còn dưới 24 giờ,
+  và là ghi chú (`[i]`) trong các trường hợp khác.
+- `none expire` nghĩa là không credit dùng được nào có hạn.
+- `expiry unknown` nghĩa là chỉ đọc được số lượng vì request lấy danh sách credit
+  thất bại. Các dòng quota không bị ảnh hưởng.
+- Credit đã quá hạn không được đếm. Khi số lượng và danh sách không khớp, số
+  lượng không bao giờ thấp hơn số credit dùng được mà danh sách cho thấy.
+- `(cached since …)` xuất hiện khi số liệu lấy từ một lần poll đã cache sau một
+  lần poll thất bại.
+
+Khi bản tóm tắt báo không có credit nào, dòng vẫn hiện là
+`[i] codex reset credits: 0 available`, và không có request lấy danh sách credit.
+Dòng chỉ bị bỏ khi Codex không trả về bản tóm tắt reset credit đọc được, ví dụ khi
+tắt polling hoặc phản hồi usage không có bản tóm tắt.
+
 ## Khi một provider không hiện số liệu
 
 Khi một provider phải dùng giá trị cục bộ hoặc giá trị trong cache, cuối đầu ra
@@ -103,6 +132,27 @@ limit_status, account, runtimes, fetched_at
   dòng không có số liệu đó.
 
 Các dòng inapplicable luôn có mặt trong JSON.
+
+Khi Codex trả về bản tóm tắt reset credit, `data.reset_credits` có một mục cho
+provider đó, kể cả khi `available_count` là `0`; key này vắng mặt khi không có
+bản tóm tắt:
+
+```text
+provider, available_count, next_expires_at, expiring_soon, details_known,
+credits, stale_since
+```
+
+- `available_count` là số credit bạn dùng được ngay, không tính credit đã hết hạn.
+- `next_expires_at` là hạn gần nhất của một credit dùng được (epoch giây), vắng
+  mặt khi không credit nào có hạn hoặc chưa biết hạn.
+- `expiring_soon` là `true` khi hạn đó còn dưới 24 giờ.
+- `details_known` là `false` khi chỉ đọc được số lượng, kể cả khi số lượng là `0`
+  và danh sách credit không được yêu cầu.
+- `credits` liệt kê `status` của từng credit (`available`, `redeeming`,
+  `redeemed` hoặc `unknown`) và `expires_at` (epoch giây, vắng mặt khi credit
+  không có hạn).
+- `stale_since` là thời điểm lấy số liệu đã cache (epoch giây), chỉ có khi số
+  liệu đến từ một lần poll đã cache.
 
 ## Contract và help của lệnh
 
