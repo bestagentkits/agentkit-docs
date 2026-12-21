@@ -2,8 +2,9 @@
 // Drift guard for the AgentKit setup-target claims in the docs.
 //
 // The fixture records the seven setup targets, their adapter stage, the
-// export-only and distribution-only names that are not setup targets, and the
-// restricted lists that intentionally show fewer runtimes. This script checks:
+// export-only and distribution-only names that are not setup targets, the
+// export-only targets that `ak run` still dispatches to, and the restricted
+// lists that intentionally show fewer runtimes. This script checks:
 //   1. the fixture against the released Kit catalog (release-bound packages),
 //   2. the fixture against the AgentKit source matrix when --source is given,
 //   3. the Beta prose in both locales against the fixture.
@@ -28,6 +29,9 @@ export function checkFixtureShape(fixture) {
   }
   for (const id of [...fixture.exportOnly, ...fixture.distributionOnly]) {
     if (ids.includes(id)) errors.push(`${id} is export-only or distribution-only and must not be a setup target`);
+  }
+  for (const id of fixture.exportOnlyRunDispatch ?? []) {
+    if (!fixture.exportOnly.includes(id)) errors.push(`${id}: exportOnlyRunDispatch lists only export-only targets`);
   }
   const names = fixture.setupTargets.map((t) => t.name);
   if (JSON.stringify(names) !== JSON.stringify(fixture.restrictedLists.quickstartTabs)) {
@@ -85,9 +89,12 @@ export function checkSourceMatrix(fixture, matrix) {
     if (row.adapter_stage !== t.adapterStage) errors.push(`${t.id}: source adapter_stage ${row.adapter_stage} != fixture ${t.adapterStage}`);
     if (t.runDispatch !== (row.dispatch !== 'none')) errors.push(`${t.id}: fixture runDispatch ${t.runDispatch} disagrees with source dispatch ${row.dispatch}`);
   }
+  const runDispatch = fixture.exportOnlyRunDispatch ?? [];
   for (const id of fixture.exportOnly) {
     if (!matrix[id]) errors.push(`source matrix has no row for export-only ${id}`);
-    else if (matrix[id].dispatch !== 'none') errors.push(`${id}: export-only target must not have dispatch`);
+    else if (runDispatch.includes(id) !== (matrix[id].dispatch !== 'none')) {
+      errors.push(`${id}: fixture exportOnlyRunDispatch disagrees with source dispatch ${matrix[id].dispatch}`);
+    }
   }
   return errors;
 }

@@ -47,7 +47,7 @@ test('catalog check rejects an export-only runtime in released packages', () => 
 test('source matrix check compares adapter stage and pi dispatch', () => {
   const yaml = fixture.setupTargets
     .map((t) => `  ${t.id}:\n    dispatch: ${t.runDispatch ? 'native' : 'none'}\n    adapter_stage: ${t.adapterStage}`)
-    .concat(fixture.exportOnly.map((id) => `  ${id}:\n    dispatch: none\n    adapter_stage: spike`))
+    .concat(fixture.exportOnly.map((id) => `  ${id}:\n    dispatch: ${fixture.exportOnlyRunDispatch.includes(id) ? 'native' : 'none'}\n    adapter_stage: spike`))
     .join('\n');
   const matrix = parseMatrix(`schema_version: 1\nruntimes:\n${yaml}\n`);
   assert.deepEqual(checkSourceMatrix(fixture, matrix), []);
@@ -56,6 +56,21 @@ test('source matrix check compares adapter stage and pi dispatch', () => {
   const errors = checkSourceMatrix(fixture, matrix).join('\n');
   assert.match(errors, /grok: source adapter_stage production != fixture spike/);
   assert.match(errors, /pi: fixture runDispatch false disagrees/);
+});
+
+test('source matrix check allows ak run dispatch only for listed export-only targets', () => {
+  const matrix = parseMatrix('schema_version: 1\nruntimes:\n  agy:\n    dispatch: native\n  portable:\n    dispatch: native\n');
+  const errors = checkSourceMatrix({ ...fixture, setupTargets: [] }, matrix).join('\n');
+  assert.doesNotMatch(errors, /agy:/);
+  assert.match(errors, /portable: fixture exportOnlyRunDispatch disagrees with source dispatch native/);
+  matrix.agy.dispatch = 'none';
+  assert.match(checkSourceMatrix({ ...fixture, setupTargets: [] }, matrix).join('\n'), /agy: fixture exportOnlyRunDispatch disagrees with source dispatch none/);
+});
+
+test('fixture rejects a run-dispatch entry that is not export-only', () => {
+  const bad = clone(fixture);
+  bad.exportOnlyRunDispatch = ['codex'];
+  assert.match(checkFixtureShape(bad).join('\n'), /codex: exportOnlyRunDispatch lists only export-only targets/);
 });
 
 test('source matrix parser reads a pre-rename runtime status as the adapter stage', () => {
