@@ -40,6 +40,64 @@ các event id.
 JSON dùng `kind=skills.self_improve.review.inspect`. `data` là một mục với các
 trường mà [`review list`](./list) mô tả.
 
+## Đọc bằng chứng so sánh theo cặp
+
+Từ AgentKit CLI `v3.5.0-beta.3`, mỗi candidate đã ghi còn cho biết đã có ai so
+sánh nó với Skill hiện tại trên cùng các tác vụ hay chưa. Việc đọc kết quả này
+không khởi động lần so sánh nào và không tốn chi phí. Ví dụ:
+
+```text
+offline lexical improved | task quality regressed | blind inconclusive
+    baseline: routing 1, passed 2/2, cost/success 1200 micros
+    candidate: routing 2, passed 1/2, cost/success 2600 micros
+    without_skill: routing 0, passed 1/2, cost/success unavailable
+```
+
+Trong ví dụ này, candidate được chọn đúng nhiều hơn nhưng hoàn thành ít tác vụ
+hơn. **Offline lexical** chỉ xét nội dung Skill có khớp đúng yêu cầu hay không.
+**Task quality** xét chính công việc, nên kết quả đầu tốt hơn không bù được cho sự
+suy giảm ở kết quả sau.
+
+| Dòng | Chạy với |
+| --- | --- |
+| `baseline` | Skill hiện tại |
+| `candidate` | Thay đổi được đề xuất |
+| `without_skill` | Không có Skill. Nhóm đối chứng tùy chọn này cho biết Skill có thật sự giúp ích không. |
+
+`routing` là số lần chọn đúng, còn `passed` là số tác vụ hoàn thành.
+`cost/success` tính cả các lần thất bại, theo đơn vị phần triệu của đơn vị tiền
+trong báo cáo. `unavailable` nghĩa là chưa biết giá hoặc không có tác vụ nào đạt,
+không có nghĩa là miễn phí.
+
+| Task quality | Ý nghĩa |
+| --- | --- |
+| `unmeasured` | Chưa ghi lần so sánh nào. |
+| `inconclusive` | Đã có so sánh và không thấy suy giảm. Kết quả này không chứng minh có cải thiện. |
+| `regressed` | Candidate đạt ít tác vụ hơn baseline, hoặc đánh giá mù nghiêng về baseline. |
+| `stale` | Báo cáo không khớp với file pin, Skill hiện tại hoặc candidate này. Điểm số không được hiển thị. |
+| `invalid` | Báo cáo thiếu dữ liệu hoặc sai định dạng. |
+
+`synthetic; live unmeasured` nghĩa là lần so sánh dùng dữ liệu mô phỏng, nên không
+nói lên điều gì về tác vụ thật. Giá trị `blind` là `inconclusive` nghĩa là người
+đánh giá không đưa ra lựa chọn đáng tin, ví dụ vì lựa chọn thay đổi theo thứ tự.
+
+### Bằng chứng được lưu ở đâu
+
+Lần so sánh gồm hai file cục bộ trong thư mục của candidate,
+`$AGENTKIT_HOME/state/skill-evolve/candidates/<candidate-hex>/`:
+
+- `paired.json`: các số đếm và chi phí, không có prompt, đường dẫn hay transcript.
+- `paired-pins.json`: model và dữ liệu kiểm thử mà bạn mong đợi, để báo cáo của
+  lần chạy khác không bị dùng lại.
+
+Xóa cả hai file để trở về `unmeasured`. Chúng không đi kèm khi bạn publish một Kit
+riêng tư.
+
+Bằng chứng này không bao giờ tự duyệt, áp dụng hay publish candidate. Hãy xem diff
+bằng [`ak skills evolution show`](../cli/ak_skills_evolution_show), rồi
+[duyệt](./approve) hoặc để nguyên. Bạn có thể hoàn tác một candidate đã áp dụng
+bằng `ak skills evolution rollback`.
+
 ## Kết quả và mã thoát
 
 | Mã | Ý nghĩa |
