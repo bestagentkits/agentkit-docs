@@ -1,0 +1,214 @@
+---
+title: Windows problems
+description: Fix AgentKit problems that are specific to Windows, including locked files during updates, antivirus blocks, a damaged sign-in file after a power loss, and shell differences.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Find your symptom below. Every command on this page is for PowerShell unless it
+says otherwise.
+
+| Symptom | Go to |
+| --- | --- |
+| An update fails with `sharing_violation`, `access_denied`, or a locked file | [A file is locked during an update](#file-locked) |
+| `ak.exe` disappears, or a scan reports it as malware | [Antivirus removes ak.exe](#antivirus-cli) |
+| The Desktop app flashes in Task Manager and never opens | [Antivirus closes the Desktop app](#antivirus-desktop) |
+| Commands ask you to sign in again after a crash or power loss | [The sign-in file is damaged](#damaged-session) |
+| A copied command does not run | [The command is for another shell](#shells) |
+
+<a id="file-locked" />
+
+## A file is locked during an update
+
+**Symptom.** `ak update`, or a Kit install with `--force`, stops with an error
+class such as `sharing_violation (op: unlinkat, code: ERROR_SHARING_VIOLATION)`.
+
+**Cause.** Windows does not let AgentKit replace or remove a file while another
+program holds it open. Common holders are Claude Code, the Codex app, an editor
+open on the Skills folder, and an antivirus scan. AgentKit retries for a few
+seconds, so an error means that the lock lasted longer.
+
+**Fix.**
+
+1. Close Claude Code, Codex, and editors that have the runtime folder open. Let a
+   running antivirus scan finish.
+2. Run the update again with details, which names the locked file:
+
+   ```powershell
+   ak update -V
+   ```
+
+   Add the scope and target flags from your first command, such as `--global`.
+3. Check the result:
+
+   ```powershell
+   ak doctor
+   ```
+
+If `ak doctor` reports missing files after a successful update, restore them from
+the snapshot ID that the failed update printed. Preview first:
+
+```powershell
+ak backups restore <snapshot-id> --dry-run
+ak backups restore <snapshot-id>
+```
+
+If `ak.exe` itself is locked, follow
+[Recover a locked Windows CLI self-update](./updates#recover-a-locked-windows-cli-self-update).
+For other error classes, see
+[Fix the exact cause](./updates#fix-the-exact-cause-then-retry-only-claude-code).
+
+<Callout type="warning">
+  Do not use `--no-backup` to get past a lock. It removes the snapshot you would
+  need to recover, and the file stays locked.
+</Callout>
+
+<a id="antivirus-cli" />
+
+## Antivirus removes ak.exe
+
+**Symptom.** `ak` stops being recognized after an install, or your antivirus
+quarantines `ak.exe` with a generic name such as `Trojan.Win64.Loader`.
+
+**Cause.** Security products judge new programs by signature and reputation.
+Beta builds are normally not signed, and a new stable build may not have a
+reputation yet. A detection can also be right, so check the file first.
+
+**Fix.** Check the version, signature, and hash:
+
+```powershell
+ak --version
+(Get-Command ak).Source
+Get-AuthenticodeSignature (Get-Command ak).Source | Format-List Status, SignerCertificate
+Get-FileHash (Get-Command ak).Source -Algorithm SHA256
+```
+
+- **Stable, and `Status` is `Valid`:** report a false positive to your antivirus
+  vendor, and let your administrator decide about the quarantined file.
+- **Stable, and `Status` is not `Valid`, or the version is not the one you
+  installed:** delete the file and
+  [install again](../getting-started/installation) with the official installer.
+  If it happens again, send AgentKit support the version, hash, and detection
+  name.
+- **Beta:** `NotSigned` is expected. Use the stable channel on a computer with
+  strict endpoint protection.
+
+If the file is already in quarantine, these commands cannot read it. Install
+again, then run them before the next scan. Do not turn off your antivirus or
+exclude a whole folder. See
+[Antivirus reports `ak.exe` as malware](./installation#antivirus-reports-akexe-as-malware)
+for more about the signature.
+
+<a id="antivirus-desktop" />
+
+## Antivirus closes the Desktop app
+
+**Symptom.** You double-click `ak-gui.exe`. It appears in Task Manager for a few
+seconds, then disappears without a window.
+
+**Cause.** An antivirus product can stop an unsigned app that File Explorer
+starts, while allowing the same file from a terminal. This was seen with
+Kaspersky and an unsigned build.
+
+**Fix.**
+
+1. Go to the folder that contains `ak-gui.exe`, then check its signature and
+   start it from PowerShell:
+
+   ```powershell
+   Get-AuthenticodeSignature .\ak-gui.exe | Format-List Status
+   .\ak-gui.exe
+   ```
+
+2. If it opens this way but not with a double-click, a security product is the
+   likely cause. Look for `ak-gui.exe` in its history.
+3. If the file is not signed, install the current stable Desktop app. If it is
+   signed, report a false positive to the vendor.
+4. If it does not open from PowerShell either, read the launch log:
+
+   ```powershell
+   Get-Content "$env:LOCALAPPDATA\agentkit\logs\ak-gui.log" -Tail 20
+   ```
+
+   Then continue with [Desktop app troubleshooting](../desktop-app/troubleshooting).
+
+<a id="damaged-session" />
+
+## The sign-in file is damaged
+
+**Symptom.** After a crash or power loss, commands that need your account fail.
+Current versions print this warning once:
+
+```text
+warning: the saved sign-in at ...\auth\session.json was unreadable (invalid character '\x00' looking for beginning of value), likely damaged by an interrupted write; moved it to ...\session.json.corrupt-<time>. Run `ak login` to sign in again.
+```
+
+Older versions repeat this error for every Kit, and `ak login` cannot repair it:
+
+```text
+remote install requires login: auth: parse session: invalid character '\x00' looking for beginning of value
+```
+
+**Cause.** The computer lost power before Windows wrote the file's contents to
+disk. The file keeps its size but contains only empty bytes.
+
+**Fix in current versions.** AgentKit has already moved the damaged file aside.
+Sign in again:
+
+```powershell
+ak login
+ak whoami
+```
+
+**Fix in older versions.** Move the file aside yourself, sign in, then update the
+CLI:
+
+```powershell
+$auth = if ($env:AGENTKIT_HOME) { "$env:AGENTKIT_HOME\auth" } else { "$env:USERPROFILE\.agentkit\auth" }
+Rename-Item "$auth\session.json" "session.json.damaged"
+ak login
+ak self-update
+```
+
+Your installed Kits and projects are not affected. When you can sign in again,
+delete the damaged copy. Never share either file, because a sign-in file can
+contain tokens.
+
+<a id="shells" />
+
+## The command is for another shell
+
+**Symptom.** A command that you copied fails to parse, or only its first line
+runs.
+
+**Cause.** PowerShell, Git Bash, and Command Prompt use different syntax. An
+AgentKit error on Windows prints its fix for PowerShell, while many examples in
+these docs use Bash.
+
+**Fix.** Run the command in the shell it was written for, or change these parts:
+
+| Task | PowerShell | Git Bash | Command Prompt |
+| --- | --- | --- | --- |
+| Continue on the next line | `` ` `` at the end of the line | `\` at the end of the line | `^` at the end of the line |
+| Set a variable for later commands | `$env:NAME = 'value'` | `export NAME='value'` | `set "NAME=value"` |
+| Your home folder | `$env:USERPROFILE` | `~` | `%USERPROFILE%` |
+| Run a second command only if the first one works | `cmd1; if ($?) { cmd2 }` | `cmd1 && cmd2` | `cmd1 && cmd2` |
+
+Windows PowerShell 5.1, which comes with Windows, does not support `&&`.
+PowerShell 7 does.
+
+If `python3` opens the Microsoft Store or does nothing, Windows is running a
+placeholder instead of Python. Install Python, then use `python`.
+
+## If it still fails
+
+Collect these results, which do not change anything:
+
+```powershell
+ak --version
+ak doctor --json --offline
+```
+
+Remove your user name, project paths, and email address before you share the
+output. Then follow
+[Share diagnostics safely](./index#share-diagnostics-safely).

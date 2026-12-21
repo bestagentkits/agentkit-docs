@@ -52,7 +52,8 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // The host-pressure guide and the reviewed contributions that land with it
     // (628 Beta routes); the Linux fresh build is 5_471_780_801 bytes, rounded
     // up to the next 10 MB.
-    outputBudgetBytes: 5_480_000_000,
+    // troubleshooting/windows adds one Beta route per locale.
+    outputBudgetBytes: 5_490_000_000,
     fileCount: 23_584,
     // Grows with the same per-route file allowance as the 485 -> 517 step.
     // After the v3.2.0 promotion the Linux CI fresh build has 31_727 files; the
@@ -69,8 +70,8 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // promotion.
     // Beta also indexes guides/subscription-quota.
     // Beta also indexes the six `ak subscriptions` reference pages.
-    // Beta also indexes guides/host-pressure.
-    searchPagesPerLocaleChannel: { stable: 607, beta: 627 },
+    // Beta also indexes guides/host-pressure and troubleshooting/windows.
+    searchPagesPerLocaleChannel: { stable: 607, beta: 628 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.
