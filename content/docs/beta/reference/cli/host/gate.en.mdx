@@ -18,8 +18,21 @@ daemon it starts, such as a Gradle daemon. Its exit status is passed on. From Ag
 host stays on `hold`. `--min-free-gb` sets the free-space floor, and the gate
 uses the watcher's snapshot only when the watcher runs with the same floor and
 volumes. An invalid `AK_HOST_MIN_FREE_GB` only prints a warning, and the gate
-uses the default floor; an invalid `--min-free-gb` exits `2`. See
-[`ak host`](./index) for the verdicts and the environment variables.
+uses the default floor; an invalid `--min-free-gb` exits `2`. Each default
+can also live in `config.yaml` as `host.<setting>` (`min_free_gb`, `paths`,
+`thresholds`, `low_priority`, `max_wait`, `gate`), set with
+`ak config prefs set` in the project or user scope: a flag beats the
+environment variable, which beats the project config, which beats the user
+config, and an invalid config value warns and falls through to the next one.
+To turn the gate off, run `ak config prefs set host.gate off` (add
+`--scope project` for one project) or set `AK_HOST_GATE=off` for one run; the
+command then runs at once at normal priority (unless `--low-priority`) with one
+warning, and the Engineer
+Kit's machine-pressure reminder stays silent. `ak config prefs unset host.gate`
+removes the user value; add `--scope project` to remove a project value. The
+gate is on again only when neither config scope still holds `off` and
+`AK_HOST_GATE=off` is not set. See [`ak host`](./index) for the verdicts and the environment
+variables.
 
 ## Command contract
 
@@ -27,14 +40,16 @@ Wait out a saturated host, then run a heavy command, at low priority while the h
 
 ### Synopsis
 
-Checks host status (the watcher's snapshot when fresh, else a 3-second sample). While the verdict is hold, or clean (a watched volume is low on space), it waits with backoff 15 s, 30 s, then 60 s, printing one stderr line per wait with the verdict, its reasons and the top I/O process (its write rate; on Windows the rate counts all I/O, network and pipes included, and says so). A volume is low when its free space is under its floor: --min-free-gb (default AK_HOST_MIN_FREE_GB or 25 GB), lowered to a quarter of the volume's size when that is smaller, so a small tmpfs /tmp does not block while it is mostly empty; a per-volume entry such as `25,/tmp=5` applies exactly. The snapshot is used only when the watcher was built with the same floor and volumes (AK_HOST_PATHS); otherwise the gate samples. throttle, go and unknown never block. --max-wait 0 skips the check entirely. After --max-wait it runs anyway with a warning, so a gate never hangs a script. A watcher notice for the current worktree is printed once and deleted.
+Checks host status (the watcher's snapshot when fresh, else a 3-second sample). While the verdict is hold, or clean (a watched volume is low on space), it waits with backoff 15 s, 30 s, then 60 s, printing one stderr line per wait with the verdict, its reasons and the top I/O process (its write rate; on Windows the rate counts all I/O, network and pipes included, and says so). A volume is low when its free space is under its floor: --min-free-gb (default AK_HOST_MIN_FREE_GB, else host.min_free_gb in the project, else the user config.yaml, else 25 GB), lowered to a quarter of the volume's size when that is smaller, so a small tmpfs /tmp does not block while it is mostly empty; a per-volume entry such as `25,/tmp=5` applies exactly. The snapshot is used only when the watcher was built with the same floor, volumes (AK_HOST_PATHS or host.paths) and thresholds; the watcher reads only the user config, so project settings that differ make the gate sample. throttle, go and unknown never block. --max-wait (default AK_HOST_MAX_WAIT, else host.max_wait, else 30m; an invalid env value warns and uses 30m) bounds the wait; 0 skips the check entirely. After it runs out the command runs anyway with a warning, so a gate never hangs a script. A watcher notice for the current worktree is printed once and deleted.
 
-The command then runs with this terminal's stdin, stdout and stderr. By default it runs at low priority only when the host was under pressure before it started (the gate waited on hold or clean, or the verdict is throttle); at go or unknown, and with --max-wait 0, it runs at normal priority. --low-priority or --low-priority=false always decides; otherwise AK_HOST_LOW_PRIORITY=on or off replaces the rule (auto is the default). Low priority is, on Windows, a suspended start in the below-normal priority class, inherited by its children, with low I/O priority, then a resume; on Linux nice 10 plus the idle I/O class, both inherited; on macOS `taskpolicy -b`, which on Apple Silicon confines the command to the efficiency cores (several times slower for parallel CPU work) and stays on any daemon it starts, such as a Gradle or Kotlin daemon, after the gate exits. It is started directly, never through a shell. ak forwards Ctrl-C, SIGTERM and SIGHUP to it (on Linux it also gets SIGTERM if ak dies), waits, and passes its exit status on.
+The command then runs with this terminal's stdin, stdout and stderr. By default it runs at low priority only when the host was under pressure before it started (the gate waited on hold or clean, or the verdict is throttle); at go or unknown, and with --max-wait 0, it runs at normal priority. --low-priority or --low-priority=false always decides; otherwise AK_HOST_LOW_PRIORITY=on or off, else host.low_priority, replaces the rule (auto is the default). Each host.&lt;setting&gt; is read from the project's .agentkit/config.yaml (`ak config prefs set host.<setting> <value> --scope project`), else from &lt;AgentKit home&gt;/config.yaml (`ak config prefs set host.<setting> <value>`), setting by setting: a flag beats the environment variable, which beats the project config, which beats the user config; an invalid config value warns, naming its file, and the next one applies. Low priority is, on Windows, a suspended start in the below-normal priority class, inherited by its children, with low I/O priority, then a resume; on Linux nice 10 plus the idle I/O class, both inherited; on macOS `taskpolicy -b`, which on Apple Silicon confines the command to the efficiency cores (several times slower for parallel CPU work) and stays on any daemon it starts, such as a Gradle or Kotlin daemon, after the gate exits. It is started directly, never through a shell. ak forwards Ctrl-C, SIGTERM and SIGHUP to it (on Linux it also gets SIGTERM if ak dies), waits, and passes its exit status on.
 
 --pause-on-hold also pauses the running command and its child processes when two checks 30 s apart both read hold (SIGSTOP on Linux and macOS, NtSuspendProcess on Windows), and resumes them when the hold ends, after --max-pause, or before ak forwards a signal or exits. After a pause that reached --max-pause it does not pause again for the same length of time. Suits builds and installs; a test with timeouts may count paused time.
 
+To turn the gate off, run `ak config prefs set host.gate off` (add `--scope project` for one project), or set AK_HOST_GATE=off for one run; AK_HOST_GATE=on turns it back on for one run over a config value. While off, the command runs at once at normal priority (unless --low-priority), with one stderr warning naming where the setting came from; --max-wait, --min-free-gb and --pause-on-hold are ignored, and the engineer kit's machine-pressure reminder stays silent. `ak config prefs unset host.gate` restores the default (on).
+
 Effects:
-  Runs the given command, which may change anything that command changes. Reads host status and deletes the current worktree's inbox notice; never reaches the network itself.
+  Runs the given command, which may change anything that command changes. Reads host status, reads the host section of &lt;AgentKit home&gt;/config.yaml and of the project's .agentkit/config.yaml, and deletes the current worktree's inbox notice; never reaches the network itself.
 
 Exit status:
   0   the command exited 0; any other status it exits with is passed on (128 plus the signal number if a signal ended it)
@@ -59,15 +74,21 @@ ak host gate [flags] -- <cmd> [args...]
 ```
   -h, --help                    help for gate
       --json                    Emit machine-readable JSON (implies --no-interactive)
-      --low-priority            Run the command at low CPU and I/O priority (default: only when the host is busy; see AK_HOST_LOW_PRIORITY)
+      --low-priority            Run the command at low CPU and I/O priority (default: only when the host is busy; see AK_HOST_LOW_PRIORITY or host.low_priority)
       --max-pause duration      Longest single pause with --pause-on-hold (default 10m0s)
-      --max-wait duration       Longest time to wait for the host before running anyway (0 runs at once) (default 30m0s)
-      --min-free-gb 25,/tmp=5   Free-space floor in GB below which the verdict is clean, optionally per volume: 25,/tmp=5 (default from AK_HOST_MIN_FREE_GB) (default "25")
+      --max-wait duration       Longest time to wait for the host before running anyway (0 runs at once; default from AK_HOST_MAX_WAIT or host.max_wait) (default 30m0s)
+      --min-free-gb 25,/tmp=5   Free-space floor in GB below which the verdict is clean, optionally per volume: 25,/tmp=5 (default from AK_HOST_MIN_FREE_GB or host.min_free_gb) (default "25")
       --no-interactive          Disable interactive prompts (CI-safe)
       --pause-on-hold           Pause the running command while the host stays on hold
   -q, --quiet                   Suppress non-error output on stderr
   -V, --verbose                 Extra diagnostic output on stderr (loses to --quiet)
   -y, --yes                     Assume yes for all prompts
+```
+
+### Options inherited from parent commands
+
+```
+      --no-telemetry   Suppress product telemetry for this invocation
 ```
 
 ### SEE ALSO
