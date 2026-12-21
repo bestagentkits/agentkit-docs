@@ -49,6 +49,8 @@ Before you start:
 - Make project instructions and relevant test commands available.
 - For pull-request mode, install and authenticate `gh`, and ensure the current
   repository can access the target pull request.
+- For diff `parallel` mode, make Node.js 20 or later available; the shard planner
+  runs on it.
 
 | Runtime | Invocation | Availability boundary |
 | --- | --- | --- |
@@ -70,10 +72,12 @@ target.
 | No argument with recent context | Default | The recent change already established in the session |
 | `codebase` | Codebase | A full-codebase scan with research, review, verification, and an improvement plan |
 | `codebase parallel` | Parallel codebase audit | Edge cases grouped into independent reviewer scopes, then aggregated and verified |
+| `#123 parallel`, `abc1234 parallel`, or `--pending parallel` | Parallel diff review | The resolved diff split into shards for parallel reviewers, then a seam pass across shard boundaries and one merged report |
 
-`--ultra` composes with `#PR`, commit, `--pending`, and non-parallel
-`codebase` targets. It hard-conflicts with `codebase parallel` because both own
-the multi-reviewer strategy. With `--ultra`, Stage 2 quality review fans out to
+`--ultra` composes with non-parallel `#PR`, commit, `--pending`, and
+`codebase` targets. It hard-conflicts with `codebase parallel` and with diff
+`parallel`, because both own the multi-reviewer strategy; passing both stops
+with an error that names both modes. With `--ultra`, Stage 2 quality review fans out to
 five independent read-only reviewers over one evidence packet; a final verifier
 evidence-validates and deduplicates the union of confirmed findings rather than
 choosing one review wholesale. The runtime must dispatch all five candidates in
@@ -81,10 +85,10 @@ one initial parallel wave. Failed or unusable slots are retried once; if five us
 results are still unavailable, the run fails closed before verification rather
 than using a partial, sequential, or single-reviewer fallback.
 
-`--advice` composes with input modes and `--ultra`. It runs the Skill under
+`--advice` composes with input modes, diff `parallel`, and `--ultra`. It runs the Skill under
 `kongming` supervision after Stage 1 and Stage 2, when the review is stuck, and
 before a high-stakes verdict. Advisory supervision does not bypass evidence
-rules or the `codebase parallel` / `--ultra` hard conflict.
+rules or the `parallel` / `--ultra` hard conflict.
 
 `--yagni` composes with any target. Without it, requested scope is a review
 constraint: the Skill flags speculative or unrequested code but does not
@@ -159,6 +163,19 @@ Parallel codebase mode first lists candidate edge cases, assigns independent
 areas, joins every result, and re-checks blocking findings against the complete
 scope.
 
+Parallel diff mode runs only when you pass `parallel` with a pull request,
+commit, or `--pending` target and the runtime can dispatch subagents. A planner
+splits the resolved diff into shards (about one per 400 changed lines, at
+least 2 and up to 4 by default; the cap is configurable up to 6) when it changes
+at least 300 lines or at least 8 files across at least 2 files. Below that
+size, or when subagents, Node.js, or the planner are unavailable, the Skill runs
+the standard single-reviewer pass and says why. Each shard reviewer sees its
+own diff slices, the full changed-file list, and shared invariants written from
+the intent. A seam pass then runs even when every shard is clean: it checks the
+boundaries between shards, marks each shard finding confirmed, suspected, or
+rejected, and adds cross-boundary defects. The merged report lists the
+rejected findings with their evidence and names any shard that failed.
+
 ## Optional finding-triage experiment
 
 Ordinary review is unchanged and makes no provider call. Only when you
@@ -221,7 +238,7 @@ the review gates and the relevant fresh verification commands.
 
 | Symptom | Safe next step |
 | --- | --- |
-| No target can be inferred | Choose pending changes, a pull request, a commit, `codebase`, or `codebase parallel`. |
+| No target can be inferred | Choose pending changes, a pull request, a commit, `codebase`, `codebase parallel`, or a diff target with `parallel`. |
 | The pull request cannot be fetched | Confirm repository context, `gh` authentication, and pull-request visibility. |
 | The commit is not found | Verify the SHA exists locally and fetch it only with appropriate network authority. |
 | Pending mode reports no changes | Check repository status and select a commit or pull request instead. |
