@@ -105,7 +105,9 @@ Static rendering helper luôn ghi `<basename>.html` và mặc định còn ghi:
 - `<basename>.svg` — chỉ khi trang đã render có SVG và có thể extract.
 
 Control `--no-png` và `--no-svg` bỏ các output tương ứng. `--dry-run` ghi HTML
-mà không khởi động browser. HTML là animated surface; PNG là static frame đã
+mà không khởi động browser, và đầu vào `.mmd` kèm `--no-png` cũng không dùng
+browser (để xuất SVG từ typed IR không cần browser, dùng `--format svg` của
+compiler). HTML là animated surface; PNG là static frame đã
 freeze. SVG extraction serialize SVG đầu tiên được tìm thấy trong rendered DOM; bước này
 không bảo đảm mọi input đều có SVG hoặc page-level CSS, font, asset hay animation
 context vẫn hoạt động độc lập. Hãy kiểm tra static artifact đã extract.
@@ -120,20 +122,49 @@ effect. Các effect này freeze khi `prefers-reduced-motion: reduce` hoạt đ�
 
 ## Probe dependency mà không cài đặt
 
-Yêu cầu Skill chạy bundled dependency probe trước rendering. Probe báo readiness
-và không bao giờ tự cài đặt. Probe kiểm tra:
+Yêu cầu Skill chạy bundled dependency probe (`doctor.py`, hỗ trợ `--json`) trước
+khi render. Probe báo cáo mức sẵn sàng của compiler và browser tách biệt, không
+bao giờ tự cài đặt, và thoát `0` khi compiler dependency đã sẵn sàng (chỉ thoát
+`1` khi thiếu compiler dependency). Probe chỉ báo quay video sẵn sàng khi phần
+browser đã sẵn sàng và tìm thấy thêm `ffmpeg`. Probe kiểm tra:
 
 | Probe | Vai trò |
 | --- | --- |
-| Playwright | Điều khiển browser render và frame capture |
-| Chromium | Tạo PNG cùng SVG có thể extract và capture video frame |
-| Vendored Mermaid asset | Render Tier 1 source mà không cần CDN |
+| Node.js và vendored Pele asset | Chạy typed-IR compiler và render `.mmd` không cần browser hay CDN |
+| Playwright | Lấy từ môi trường do AgentKit quản lý; điều khiển browser render và chụp frame |
+| Chromium | Tạo PNG cùng DOM-SVG có thể trích xuất và chụp video frame |
 | `ffmpeg` | Ghép MP4 hoặc GIF; chỉ bắt buộc cho video |
 | `mmdc` | Báo optional fast-path availability; editorial renderer vẫn dùng shared HTML pipeline |
 
-HTML-only composition có thể tránh browser bằng `--dry-run` của helper. PNG hoặc
-SVG render qua browser cần Playwright và Chromium. Video cần thêm `ffmpeg`. Hãy
-coi cài đặt dependency còn thiếu là action riêng cần được duyệt.
+Typed-IR compiler (`--format svg`, `fragment` hoặc `html`),
+`render.py --dry-run` và đầu vào `.mmd` kèm `--no-png` không dùng browser. Xuất
+PNG hoặc DOM-SVG qua browser (`render.py`) và quay MP4 hoặc GIF (`record.py`)
+cần Playwright và Chromium; quay video cần thêm `ffmpeg`.
+
+### Cấp phát Playwright và Chromium cho export qua browser
+
+Chạy [`ak skill install`](../../../reference/cli/skill/install) một lần để cấp
+phát gói Playwright đã ghim theo khai báo của Skill trong môi trường do AgentKit
+quản lý:
+
+```bash
+ak skill install engineer/ak-diagram
+```
+
+`render.py` và `record.py` chỉ sử dụng môi trường được quản lý đó, truy vấn qua
+[`ak skill env`](../../../reference/cli/skill/env) (tìm `ak` theo thứ tự
+`AGENTKIT_BIN`, `~/.local/bin`, rồi `PATH`) và chạy lại ở chế độ cô lập
+(`python -I`, bỏ qua `PYTHONPATH` và user site-packages). Playwright cài ở một
+môi trường Python khác không bao giờ được sử dụng.
+
+| Tình huống | Mã thoát | Bước tiếp theo |
+| --- | --- | --- |
+| Thiếu môi trường được quản lý | `4` | Chạy `ak skill install engineer/ak-diagram` |
+| Môi trường hỏng hoặc bị ghi đè ngoài venv | `4` | Chạy [`ak skill repair`](../../../reference/cli/skill/repair) (`ak skill repair engineer/ak-diagram`) |
+| Thiếu `ak` hoặc `ak` quá cũ không có `ak skill env` | `4` | Cài hoặc nâng cấp `ak`, hoặc đặt `AGENTKIT_BIN` tới đường dẫn tuyệt đối của `ak` |
+| Thiếu bản dựng Chromium tương ứng | `4` | Chạy đúng lệnh in ra: `<managed python> -I -m playwright install chromium` |
+
+Hãy coi cài đặt dependency còn thiếu là action riêng cần được duyệt.
 
 ## Hiểu determinism và visible effect
 
