@@ -1,0 +1,448 @@
+---
+title: Phân phối plugin theo runtime
+description: Chọn phân phối Kit qua hệ thống plugin của chính runtime, chuyển lại phân phối native, và biết mỗi route đã và chưa được kiểm chứng những gì.
+---
+
+Phân phối native là mặc định cho mọi runtime và vẫn là chế độ được khuyên dùng.
+Một số runtime có thêm route plugin tùy chọn: AgentKit dựng Kit thành một plugin
+rồi cài, làm mới và gỡ nó cho bạn, gọi công cụ plugin của chính runtime khi
+runtime có công cụ đó. Bạn không cần tự chạy lệnh plugin của runtime cho một Kit
+AgentKit.
+
+Trang này nói về các route plugin ngoài Claude Code. Với phân phối plugin cho
+Claude Code, xem
+[Chọn cách phân phối cho Claude Code](./installing-kits#chọn-cách-phân-phối-cho-claude-code).
+
+## Trước khi chọn plugin
+
+- **Phân phối plugin phải chọn rõ.** Bạn chọn bằng `--switch-to-plugin` cùng
+  `--target` của runtime. Không có cờ này, AgentKit cài native.
+- **Scope tùy runtime.** Một số route chỉ có scope người dùng và từ chối bản
+  cài theo project, kèm lệnh cần chạy lại.
+- **Mỗi scope một chế độ.** Phân phối native và plugin của cùng một Kit không
+  chạy song song trong một scope. Mỗi mục bên dưới nói điều gì xảy ra khi bạn
+  cài chế độ còn lại và cách chuyển lại.
+- **Mức kiểm chứng khác nhau theo runtime.** Mỗi mục liệt kê những gì chưa được
+  quan sát trên runtime thật. Hãy kiểm tra runtime của bạn tải plugin trước khi
+  dựa vào nó.
+- **Gỡ luôn xem trước.** `ak kit uninstall` chỉ chạy thử cho đến khi bạn thêm
+  `--yes`.
+
+Để biết cờ và cú pháp chính xác, dùng help trực tiếp: `ak kit init --help`,
+`ak kit refresh --help` và `ak kit uninstall --help`, hoặc tài liệu tham khảo
+[`ak kit init`](../reference/cli/kit/init),
+[`ak kit refresh`](../reference/cli/kit/refresh) và
+[`ak kit uninstall`](../reference/cli/kit/uninstall). Để biết AgentKit hỗ trợ
+runtime nào và ở giai đoạn nào, xem
+[bảng capability theo runtime](../concepts/runtime-adapters#runtime-capability-matrix).
+
+<a id="antigravity" />
+
+## Antigravity (`agy`)
+
+Antigravity là target projection, không phải target setup. Route plugin của nó
+hoạt động ở scope project hoặc người dùng:
+
+```bash
+ak kit init <kit> --target agy --switch-to-plugin
+```
+
+- **Scope project:** từ AgentKit CLI `v3.5.0-beta.14`, AgentKit tự ghi
+  workspace plugin
+  `<project>/.agents/plugins/agentkit-<kit>`, vì agy không có lệnh cài cho loại
+  plugin này. Việc này không chạy agy và không sửa `.agents/plugins.json`. File
+  bạn đã sửa cần `--force`, khi đó thư mục được snapshot trước; file bạn thêm
+  được giữ lại.
+- **Scope người dùng:** thêm `--global` (từ AgentKit CLI `v3.4.0-beta.9`).
+  AgentKit cài plugin qua `agy plugin install`. Lần cài hoặc cập nhật thất bại được hoàn tác qua agy.
+- **Làm mới:** `ak kit refresh <kit> --target agy` giữ chế độ plugin ở cả hai
+  scope; thêm `--global` cho plugin người dùng. `ak kit refresh` không chỉ định
+  target làm mới plugin trong một lượt riêng và bỏ qua nó kèm cảnh báo khi agy
+  không khởi động được. `ak update` không làm mới plugin agy: lệnh liệt kê nó là
+  bị bỏ qua và nêu lệnh làm mới.
+- **Gỡ:** `ak kit uninstall <kit> --target agy`, thêm `--global` cho plugin
+  người dùng. Gỡ ở scope project chỉ xóa các file AgentKit đã ghi và chưa ai
+  sửa. Khi agy không khởi động được, lần gỡ vẫn hoàn tất, cảnh báo rằng agy vẫn
+  giữ plugin và nêu lệnh gỡ chỉ cho agy để chạy sau. Cho đến lúc đó, các lần làm
+  mới và cài native để nguyên plugin đó.
+- **Chuyển lại:** phân phối native và plugin của một Kit loại trừ nhau trong một
+  scope. Lần cài thứ hai bị bỏ qua kèm cảnh báo nêu lệnh gỡ và cài để chuyển.
+  Plugin project và plugin người dùng của cùng Kit có thể cùng tồn tại; doctor
+  cảnh báo agy tải Kit hai lần.
+- **Quyền sở hữu:** AgentKit chỉ gỡ plugin do chính nó dựng. Plugin cùng tên do
+  bạn tự cài được giữ nguyên.
+
+Bật và tắt plugin vẫn là thiết lập riêng của agy. AgentKit báo trạng thái này
+và không bao giờ thay đổi nó.
+
+`ak doctor --check agy_plugin` báo scope của từng plugin, phiên bản Kit của bản
+đã cài so với bản ghi của AgentKit, phiên bản Kit mới hơn từ một mục còn mới
+trong cache registry cục bộ, và trạng thái bật của agy cho plugin người dùng.
+Check cũng báo lần cài dừng giữa chừng khi agy đang chạy, lần gỡ mà agy chưa
+hoàn tất, plugin do AgentKit dựng nhưng không có bản ghi cài đặt kèm lệnh nhận
+lại nó, và Kit bị agy tải hai lần. Check nêu lệnh sửa cho từng trường hợp.
+Trạng thái bật của workspace plugin được báo là chưa biết.
+
+Đã quan sát với agy 1.5.31 trên Linux: cài, hoàn tác khi lỗi, làm mới và gỡ
+plugin người dùng, cùng việc cài lại bỏ các file bản build mới không còn và giữ
+plugin đang tắt ở trạng thái tắt. Workspace plugin vượt qua
+`agy plugin validate --strict`. Chưa được quan sát:
+
+- agy chỉ tải workspace plugin trong project của nó, có cần workspace được tin
+  cậy hay không, và các Skill có được gỡ khỏi bộ nhớ sau khi gỡ ở scope project
+  hay không. `agy plugin list` không báo workspace plugin.
+- Bản nào được ưu tiên khi plugin và một bản khác của cùng Skill hoặc Agent cùng
+  tồn tại.
+- Skill được gỡ khỏi phiên đang chạy sau khi gỡ ở scope người dùng.
+- macOS và Windows.
+
+<a id="codex" />
+
+## Codex
+
+Route plugin của Codex chỉ có scope người dùng. Codex cài mọi plugin cho người
+dùng và tải nó trong mọi project, nên plugin theo project sẽ không chỉ nằm trong
+project đó; bản cài theo project bị từ chối kèm lệnh cho scope người dùng và lệnh
+cài native theo project. AgentKit đưa Kit thành một plugin Codex, `ak-<kit>`, từ
+marketplace riêng của nó, `agentkit-<kit>`, và cài qua chính lệnh plugin của
+Codex.
+Route này có từ AgentKit CLI `v3.5.0-beta.14`.
+
+```bash
+ak kit init <kit> --target codex --global --switch-to-plugin
+```
+
+- **Nội dung:** Skill và MCP server chỉ nằm trong plugin, nên Codex không tải một
+  Skill hai lần. Agent, rule và Hook vẫn ở dạng native trong Codex home của người
+  dùng.
+- **`config.toml`:** AgentKit không bao giờ ghi bảng bật plugin và giữ mọi bảng
+  do Codex ghi, kể cả các bảng Codex đặt bên trong khối do AgentKit quản lý.
+- **Làm mới:** plugin đã cài được làm mới ở chế độ plugin, riêng lẻ hoặc trong
+  `ak kit refresh` không chỉ định target cùng các runtime khác, và qua
+  `ak update --global`. Nếu bạn đã tắt plugin, lần làm mới dựng lại bản của
+  AgentKit nhưng giữ nguyên bản của Codex và lựa chọn của bạn, kèm thông báo.
+- **Không chạy được codex:** khi không có `codex` chạy được, lần cài hoặc làm
+  mới plugin bị từ chối trước khi ghi gì, kể cả khi `ak kit refresh` không chỉ
+  định target thấy Codex là runtime duy nhất của Kit. Lần làm mới có cả runtime
+  khác chỉ bỏ qua plugin kèm cảnh báo, và `ak update --global` báo dòng của nó
+  là bị bỏ qua.
+- **Gỡ:** `ak kit uninstall <kit> --target codex --global` để Codex gỡ plugin,
+  rồi marketplace của AgentKit, trước khi xóa bất kỳ file nào. Plugin hoặc
+  marketplace cùng tên từ nguồn khác được giữ nguyên, và file bạn thêm vào bản
+  build được giữ lại.
+- **Chuyển lại:** phân phối native và plugin của một Kit loại trừ nhau ở scope
+  người dùng. Lần cài thứ hai bị bỏ qua kèm cảnh báo nêu lệnh gỡ và cài để
+  chuyển. Để chuyển sang native, gỡ plugin rồi chạy
+  `ak kit init <kit> --target codex --global`.
+- **Build:** `--build-only` vẫn ghi package plugin, nay có thêm MCP server của
+  Kit, mà không chạy Codex. Bản build giữ phiên bản Kit, không có số đếm build.
+
+`ak doctor --check codex_plugin_state` báo chế độ, scope và phiên bản build của
+từng plugin. Check cảnh báo khi Codex chưa cài plugin, khi một lần chạy dừng
+trước khi Codex xác nhận bản build, khi plugin đang tắt, khi cache của Codex giữ
+phiên bản khác, khi bản cài native theo project của cùng Kit tải lại các Skill
+của nó, và khi không đọc được cấu hình Codex. Check nêu lệnh hoàn tất hoặc sửa
+cho từng trường hợp và tự nó không chạy lệnh nào.
+
+Đã quan sát với codex-cli 0.177.4 trên Linux, không đăng nhập: cài, làm mới và
+gỡ qua Codex, Skill của Kit được đưa cho model từ mọi thư mục, và MCP server của
+plugin được liệt kê. Chưa được quan sát:
+
+- Phiên làm việc đã đăng nhập dùng một Skill của Kit.
+- Hook của plugin. Hook vẫn ở dạng native cho đến khi có lần chạy cho thấy Hook
+  của plugin hoạt động.
+- Nền tảng khác và phiên bản Codex khác.
+
+<a id="cursor" />
+
+## Cursor
+
+Route plugin của Cursor chỉ có scope người dùng, vì Cursor không có thư mục
+plugin theo project. AgentKit ghi Kit thành một plugin, `agentkit-<kit>`, vào thư
+mục plugin cục bộ của Cursor (`~/.cursor/plugins/local`). Cursor không có lệnh
+plugin, nên AgentKit tự ghi các file.
+Route này có từ AgentKit CLI `v3.5.0-beta.15`.
+
+```bash
+ak kit init <kit> --target cursor --global --switch-to-plugin
+```
+
+- **Làm mới:** `ak kit refresh <kit> --target cursor --global` giữ chế độ
+  plugin. Lần làm mới ở scope người dùng cho nhiều runtime sẽ làm mới plugin
+  trong một lượt riêng. `--fresh` không áp dụng; hãy cài lại bằng `--force`.
+- **Gỡ:** `ak kit uninstall <kit> --global --target cursor` chỉ gỡ các file
+  AgentKit đã ghi nhận.
+- **Chuyển lại:** cài native đè lên plugin, hoặc cài plugin đè lên bản native
+  theo người dùng, đều bị bỏ qua kèm cảnh báo. Để chuyển sang native, gỡ plugin
+  rồi chạy `ak kit init <kit> --target cursor --global`.
+- **Nội dung:** command của Kit không được đưa vào và được báo là bỏ qua. Hook
+  của plugin đã cài trỏ tới script bằng đường dẫn tuyệt đối.
+- **Build:** `--build-only` chỉ với `--target cursor` ghi cấu trúc plugin cùng
+  một mục trong `marketplace.json` và cần `--out`. Build từng Kit một vào cùng
+  một `--out`, vì chúng dùng chung `marketplace.json`. Build nhiều target vẫn giữ
+  cấu trúc Cursor native.
+
+`ak doctor --check cursor_plugin` kiểm tra các file của plugin: thư mục plugin
+bị hỏng, file bị thiếu hoặc bị sửa, phiên bản `plugin.json` khác bản AgentKit đã
+cài, và bản cài native của cùng Kit mà Cursor có thể tải hai lần. Check nêu lệnh
+cài lại hoặc chuyển chế độ cho từng trường hợp. Check không kiểm tra Cursor đã
+tải plugin hay chưa và báo trạng thái tải là chưa kiểm tra.
+
+Chưa được quan sát trên Cursor thật:
+
+- Cursor tải plugin, chạy một Skill của plugin, hoặc chạy một Hook của plugin
+  gọi tới script của Kit.
+- Cursor có mở rộng biến plugin-root trong hook của bản `--build-only` hay
+  không; bản build đó dựa vào biến này.
+- Chính sách tắt plugin cục bộ. AgentKit không phát hiện được chính sách đó.
+- Bản cài native theo project nằm cạnh plugin của người dùng không được phát
+  hiện.
+
+<a id="dsh" />
+
+## DeepSeek Harness (`dsh`)
+
+DeepSeek Harness nhận các Skill của Kit dưới dạng một dsh bundle mà AgentKit thêm
+vào các profile dsh qua `dsh plugin`. Route này chỉ có scope người dùng.
+Route này có từ AgentKit CLI `v3.5.0-beta.15`.
+
+```bash
+ak kit init <kit> --target dsh --global --switch-to-plugin
+```
+
+- **Profile:** `--profile` nhận danh sách profile dsh, phân tách bằng dấu phẩy.
+  Mặc định AgentKit dùng các profile đã ghi nhận cho Kit, nếu không có thì dùng
+  `headless`, profile mà `ak run --target dsh` khởi động. Profile `desktop`
+  thuộc về ứng dụng desktop và bị từ chối. Bundle chỉ có mặt trong các profile
+  được thêm vào, còn Skill native có mặt ở mọi profile.
+- **Nội dung:** bundle chỉ mang Skill. Rule, Agent, MCP server, Hook và các bề
+  mặt khác bị bỏ ra kèm cảnh báo; phân phối native giữ chúng.
+- **Cục bộ và riêng tư:** AgentKit đóng bundle thành một tarball cục bộ và không
+  bao giờ đưa nó lên package registry. dsh cài bundle bằng `pnpm` có trên
+  `PATH` của bạn.
+- **Preview:** preview của lần cài và làm mới liệt kê từng thao tác thêm và gỡ
+  `dsh plugin` mà lần chạy sẽ thực hiện.
+- **Làm mới:** `ak kit refresh <kit> --target dsh --global` làm mới bundle ở
+  chính chế độ của nó. `ak update --global` cũng làm mới bundle. `--fresh`
+  không áp dụng; hãy cài lại bằng `--force`.
+- **Gỡ:** `ak kit uninstall <kit> --global --target dsh` gỡ bundle khỏi mọi
+  profile đã ghi nhận.
+- **Chuyển lại:** cài native đè lên bundle, hoặc cài bundle đè lên bản native
+  theo người dùng, đều bị bỏ qua kèm cảnh báo. Để chuyển sang native, gỡ bundle
+  rồi chạy `ak kit init <kit> --target dsh --global`.
+- **Không chạy được dsh:** lần làm mới có cả runtime khác sẽ bỏ qua bundle kèm
+  cảnh báo, và `ak update --global` báo dòng của nó là bị bỏ qua. Lần làm mới
+  chỉ dsh (`--target dsh`, hoặc `ak kit refresh` không chỉ định target khi dsh
+  là runtime duy nhất của Kit) thì thất bại với mã thoát `1`.
+- **Build:** `--build-only --out <dir>` với `--target dsh` ghi bundle mà không
+  chạy dsh.
+- **Inventory:** [`ak versions`](../reference/cli/versions) liệt kê từng profile
+  đang giữ bundle trong `plugin_profiles`, cùng phiên bản đã ghi nhận và phiên
+  bản đã cài.
+
+Nếu một bước thất bại sau khi dsh đã đổi một profile, các file của AgentKit được
+rollback nhưng profile vẫn giữ bundle mới. Thông báo lỗi nêu các profile đó, lệnh
+chạy lại để hoàn tất và lệnh gỡ để xóa bundle.
+
+`ak doctor --check dsh_plugin` báo Kit trong từng profile đã ghi nhận, profile
+đang giữ phiên bản khác với bản AgentKit đã thêm, Kit vừa cài native vừa cài
+dạng bundle, bản ghi cài đặt không đọc được, và các profile giữ bundle AgentKit
+mà không bản ghi nào nêu. Khi bạn tự gỡ bundle khỏi một profile đã ghi nhận,
+doctor nêu các hướng xử lý và không đưa ra bản sửa tự động.
+
+Đã quan sát trên dsh 0.3.0-rc.2 trên Linux: cài, làm mới và gỡ qua `ak`, thêm
+bundle cục bộ khi offline, và các Skill của bundle trong danh mục Skill của
+chính dsh. Chưa được quan sát:
+
+- Model thấy hoặc dùng một Skill của bundle trong phiên làm việc.
+- Nhiều profile trong một `--profile`, và việc từ chối giữa native và bundle
+  trên dsh thật.
+- macOS và Windows.
+
+Lưu ý thêm:
+
+- Một lần làm mới thông thường sẽ thêm lại bundle vào profile đã ghi nhận mà
+  bạn đã gỡ bằng `dsh plugin remove`. Hãy cài lại với `--profile` hẹp hơn, hoặc
+  gỡ Kit, để giữ bundle ngoài profile đó.
+- pnpm 12 liệt kê bundle là đang chờ phê duyệt. dsh vẫn tải các Skill mà không
+  cần phê duyệt đó.
+
+<a id="grok" />
+
+## Grok Build
+
+Route plugin của Grok Build chỉ có scope người dùng; bản cài theo project bị từ
+chối kèm lệnh `--global` để chạy lại. AgentKit dựng Kit thành một plugin,
+`agentkit-<kit>`, cùng một marketplace cục bộ chỉ có một mục, rồi cài nó qua
+chính lệnh plugin của grok.
+Route này có từ AgentKit CLI `v3.5.0-beta.14`.
+
+```bash
+ak kit init <kit> --target grok --global --switch-to-plugin
+```
+
+- **Nội dung:** command và MCP server được chuyển vào plugin, và Hook truy cập
+  file của Kit qua biến plugin-root. Rule không phải thành phần plugin của Grok,
+  nên vẫn ở dạng native trong thư mục rule của Grok và được gỡ cùng plugin.
+- **Làm mới:** lần làm mới thông thường, riêng lẻ, cùng runtime khác, hoặc qua
+  `ak update --global`, dựng lại plugin và cập nhật nó qua grok. File plugin bạn
+  đã sửa được giữ lại và được nêu trong cảnh báo; lần cài với `--force` sẽ thay
+  chúng. Sửa `plugin.json`, `hooks/hooks.json` hoặc catalog của marketplace khiến
+  lần làm mới bị từ chối và nêu lệnh cài với `--force`.
+- **Gỡ:** `ak kit uninstall <kit> --target grok --global` để grok gỡ plugin và
+  marketplace của nó trước, sau đó gỡ các file build AgentKit đã ghi mà bạn chưa
+  sửa, cùng các rule native. Lệnh này không cần nguồn Kit cục bộ.
+- **Chuyển lại:** phân phối native và plugin của một Kit loại trừ nhau ở scope
+  người dùng. Lần cài thứ hai bị bỏ qua kèm cảnh báo nêu lệnh gỡ và cài chỉ cho
+  Grok để chuyển. Để chuyển sang native, gỡ plugin rồi chạy
+  `ak kit init <kit> --target grok --global`.
+- **Lần cài bị gián đoạn:** lần cài dừng lại sau một bước của grok vẫn hiển thị
+  với doctor và chặn bản cài native. Chạy lại lệnh cài để hoàn tất, hoặc chạy
+  lệnh gỡ để xóa.
+- **Không chạy được grok:** lần làm mới hoặc gỡ có cả runtime khác sẽ bỏ qua
+  plugin Grok kèm cảnh báo và giữ nguyên nó. `ak update --global` báo dòng của
+  nó là bị bỏ qua. Lần làm mới hoặc gỡ chỉ cho Grok thì thất bại và không thay
+  đổi gì.
+- **Build:** `--build-only` với `--target grok` ghi plugin và marketplace cục bộ
+  của nó thay vì cấu trúc `.grok` native.
+
+`ak doctor --check grok_plugin_delivery` báo scope và phiên bản của từng plugin,
+lần cài chưa hoàn tất, AgentKit home đã di chuyển sau khi cài, marketplace cục
+bộ bị thiếu, plugin đã dựng khác với phiên bản grok nhận lần gần nhất, và việc
+tải hai lần cạnh bản cài Grok native hoặc bản cài Claude Code của cùng Kit.
+Doctor chỉ đọc bản ghi của AgentKit và không bao giờ chạy grok, nên plugin bị gỡ
+hoặc bị tắt bằng chính grok vẫn được báo là ổn; lần làm mới tiếp theo sẽ cài lại
+hoặc cập nhật nó.
+
+Chưa được quan sát trên binary grok thật:
+
+- Các lệnh `grok plugin` mà AgentKit chạy, output và mã thoát của chúng.
+- `grok plugin validate` trên các Kit đã phát hành, và cách grok sắp thứ tự
+  phiên bản plugin.
+- Hook truy cập file của Kit qua biến plugin-root, và command cùng MCP server
+  của plugin được kích hoạt.
+- Cách grok kiểm soát độ tin cậy của plugin người dùng. Doctor không báo độ tin
+  cậy, và AgentKit không bao giờ đọc hay thay đổi trạng thái tin cậy của Grok.
+
+<a id="omp" />
+
+## Oh My Pi (`omp`)
+
+Route plugin của Oh My Pi hoạt động ở scope project hoặc người dùng. AgentKit
+dựng Kit thành một plugin omp, `agentkit-<kit>`, trong một marketplace cục bộ và
+cài nó qua chính lệnh plugin của omp. omp giữ bản đã cài và lựa chọn bật hoặc
+tắt của bạn.
+Route này có từ AgentKit CLI `v3.5.0-beta.14`.
+
+```bash
+ak kit init <kit> --target omp --switch-to-plugin
+```
+
+Thêm `--global` cho scope người dùng.
+
+- **Làm mới:** lần làm mới giữ chế độ plugin, và `ak kit refresh` không chỉ định
+  target hoặc `ak update --global` nâng cấp plugin cùng các runtime khác của
+  Kit. `--fresh` không áp dụng; hãy cài lại bằng `--force`.
+- **Khôi phục:** trước mỗi bước, AgentKit đọc danh sách plugin và marketplace
+  của chính omp, nên chạy lại cùng lệnh sẽ hoàn tất lần cài đầu bị lỗi, đặt lại
+  plugin đã bị gỡ bằng omp, và hoàn tất lần gỡ bị gián đoạn.
+- **Gỡ:** `ak kit uninstall <kit> --target omp` với `--global`, hoặc với
+  `--project-dir <dir>` cho project, gỡ plugin và marketplace của nó qua omp và
+  giữ các file build bạn đã thêm hoặc sửa.
+- **Chuyển lại:** lần cài thứ hai ở chế độ còn lại trong cùng scope bị bỏ qua
+  kèm cảnh báo nêu lệnh gỡ và cài theo scope. Để chuyển sang native, gỡ plugin
+  rồi cài lại không có `--switch-to-plugin`.
+- **Cả hai scope:** plugin theo project dùng tên marketplace riêng, nên plugin
+  người dùng và plugin project của cùng Kit, khi cùng được bật, đều được tải.
+- **Project bị di chuyển hoặc sao chép:** lần làm mới, cài hoặc gỡ sẽ gỡ plugin
+  còn lại từ vị trí cũ qua omp. Marketplace cũ chỉ bị gỡ khi thư mục project cũ
+  không còn tồn tại.
+- **Build:** `--build-only` với `--target omp` ghi cấu trúc plugin marketplace
+  thay vì cấu trúc `.omp` native.
+- **Không chạy được omp:** lần làm mới có cả runtime khác sẽ bỏ qua plugin omp
+  kèm cảnh báo và vẫn thoát với mã `0`; lần làm mới chỉ omp (`--target omp`,
+  hoặc `ak kit refresh` không chỉ định target khi omp là runtime duy nhất của
+  Kit) thì thất bại. `ak update --global` báo dòng của nó là bị bỏ qua.
+
+Phần `AGENTS.md` của project, output style, schema, script và status line không
+có bề mặt plugin nên bị bỏ ra kèm cảnh báo.
+
+`ak doctor --check omp_plugin` báo scope và phiên bản của từng plugin, phiên bản
+omp liệt kê khác với bản AgentKit đã dựng, plugin omp không còn liệt kê, lần cài
+hoặc gỡ dừng lại trước khi omp hoàn tất, bản cài native của cùng Kit trong scope
+đó, và plugin được bật ở cả hai scope. Check nêu lệnh sửa cho từng trường hợp.
+
+Đã quan sát trên omp 19.6.1: cài, làm mới, gỡ, và khôi phục sau lần cài đầu bị
+lỗi hoặc plugin bị gỡ bằng omp. Chưa được quan sát:
+
+- omp có nhận các Skill, Agent, rule, command và MCP server của plugin trong
+  phiên làm việc hay không, ở scope nào.
+- omp có tải Hook bridge của plugin từ cache plugin của nó hay không.
+- Làm mới hoặc cập nhật từ registry từ xa.
+- macOS và Windows.
+
+Nếu một bước sau đó rollback khi omp đã cài plugin, bản ghi cài đặt mất trong
+khi omp vẫn giữ plugin. Chạy lại lệnh cài để nhận lại plugin; lệnh gỡ chạy
+trước đó sẽ không thấy gì để gỡ.
+
+<a id="opencode" />
+
+## OpenCode
+
+OpenCode 2.x có thể nhận Kit dưới dạng một plugin, ở scope project hoặc người
+dùng. AgentKit ghi thư mục plugin `plugins/agentkit-<kit>/` dưới `.opencode/`
+hoặc thư mục cấu hình OpenCode, nơi OpenCode tự tìm thấy nó. Plugin đăng ký các
+Skill, Agent, command và MCP server của Kit và tải Hook bridge. Rule vẫn nằm
+trong phần `AGENTS.md` của Kit, và `opencode.json` không bị sửa. OpenCode 1.x từ
+chối phân phối plugin và nêu lệnh cài native.
+Route này có từ AgentKit CLI `v3.5.0-beta.15`.
+
+```bash
+ak kit init <kit> --target opencode --switch-to-plugin
+```
+
+Thêm `--global` cho scope người dùng.
+
+- **Chuyển tại chỗ:** khác với các route còn lại, OpenCode chuyển chế độ tại
+  chỗ. Chạy lệnh cài plugin trên bản cài native để chuyển sang plugin, và chạy
+  `ak kit init <kit> --target opencode --force` không có `--switch-to-plugin` để
+  chuyển lại native. File chưa sửa của chế độ cũ được gỡ; file đã sửa được giữ
+  kèm cảnh báo.
+- **Làm mới:** `ak kit refresh <kit> --target opencode` giữ chế độ đã ghi nhận
+  và tăng phiên bản plugin. `--switch-to-plugin` khi làm mới chỉ áp dụng cho
+  Claude Code. `opencode plugin check` và `opencode plugin update` không thấy
+  plugin này, nên `ak kit refresh` là cách cập nhật duy nhất.
+- **Gỡ:** `ak kit uninstall <kit> --target opencode` tại scope bạn đã cài sẽ gỡ
+  plugin.
+- **Command:** command của Kit trùng tên với một command đã có, kể cả command
+  có sẵn, bị bỏ qua kèm cảnh báo. Command của plugin không áp dụng phép thay
+  thế shell `!` hay các khóa agent và subagent; lần cài cảnh báo cho từng
+  command dùng chúng.
+- **Build:** `--build-only` với `--target opencode` ghi thư mục plugin thay vì
+  Skill, Agent và command native.
+- **Thư mục plugin mất bản ghi:** trong bản clone đã commit `.opencode/` nhưng
+  không commit các file lifecycle của AgentKit, lần làm mới hoặc cài plugin bị
+  từ chối trước khi thay đổi gì. Sao chép thư mục nếu muốn giữ phần đã sửa, xóa
+  nó rồi cài lại, hoặc chuyển sang native bằng `--force`.
+
+`ak doctor --check opencode_plugin` báo entry hoặc manifest của plugin bị thiếu,
+bị sửa hoặc đã cũ, bản native còn lại trong cùng scope, cùng Kit được cài ở
+scope còn lại, và thư mục plugin đã mất bản ghi cài đặt. Với project bạn đã di
+chuyển hoặc sao chép, check nêu lệnh làm mới để gán lại bản ghi.
+
+Đã quan sát trên OpenCode 2.5.0 trên Linux: plugin được tải, và các Skill và
+Agent của Kit được đăng ký. Chưa được quan sát:
+
+- Phiên làm việc với model dùng một Skill, Agent, command hoặc công cụ MCP của
+  Kit.
+- MCP server do plugin đăng ký, file đi kèm Skill truy cập được từ phiên làm
+  việc, và quyền của Agent được áp dụng trong phiên.
+- OpenCode đang chạy có nhận plugin vừa dựng lại mà không cần khởi động lại hay
+  không.
+- macOS và Windows.
+
+## Xem thêm
+
+- [Cài đặt Kit](./installing-kits)
+- [Runtime adapter](../concepts/runtime-adapters)
+- [`ak doctor`](../reference/cli/doctor)
