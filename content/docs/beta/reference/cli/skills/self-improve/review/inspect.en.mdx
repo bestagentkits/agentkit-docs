@@ -42,6 +42,65 @@ fingerprint, signal type, error class, strength, and session count, and an
 JSON uses `kind=skills.self_improve.review.inspect`. `data` is one item with
 the fields that [`review list`](./list) documents.
 
+## Read paired evidence
+
+From AgentKit CLI `v3.5.0-beta.3`, each recorded candidate also shows whether
+someone compared it with the current Skill on the same tasks. Reading this
+result starts no comparison and costs nothing. For example:
+
+```text
+offline lexical improved | task quality regressed | blind inconclusive
+    baseline: routing 1, passed 2/2, cost/success 1200 micros
+    candidate: routing 2, passed 1/2, cost/success 2600 micros
+    without_skill: routing 0, passed 1/2, cost/success unavailable
+```
+
+In this example, the candidate is selected correctly more often but completes
+fewer tasks. **Offline lexical** covers only whether the Skill's text matches the
+right requests. **Task quality** covers the work itself, so a better first result
+does not cancel a regression in the second.
+
+| Row | What it ran with |
+| --- | --- |
+| `baseline` | The current Skill |
+| `candidate` | The proposed change |
+| `without_skill` | No Skill. This optional control shows whether the Skill helps at all. |
+
+`routing` counts correct selections, and `passed` counts completed tasks.
+`cost/success` includes failed attempts and is in millionths of the report's
+currency unit. `unavailable` means that the price is unknown or no task passed.
+It does not mean free.
+
+| Task quality | Meaning |
+| --- | --- |
+| `unmeasured` | No comparison is recorded. |
+| `inconclusive` | A comparison exists and shows no regression. It does not prove an improvement. |
+| `regressed` | The candidate passed fewer tasks than the baseline, or the blind review preferred the baseline. |
+| `stale` | The pins file is missing or unreadable, or the report does not match its pins, the current Skill, or this candidate. Its scores are not shown. |
+| `invalid` | The report is incomplete or malformed. |
+
+`synthetic; live unmeasured` means that the comparison used made-up test data, so
+it says nothing about real tasks. A `blind` value of `inconclusive` means that
+the reviewer gave no reliable preference, for example because the choice changed
+with the order.
+
+### Where the evidence is stored
+
+The comparison is two local files in the candidate's folder,
+`$AGENTKIT_HOME/state/skill-evolve/candidates/<candidate-hex>/`:
+
+- `paired.json`: the counts and costs, without prompts, paths, or transcripts.
+- `paired-pins.json`: the model and test data that you expected, so that a report
+  from another run is not reused.
+
+Delete both files to return to `unmeasured`. They are not included when you
+publish a private Kit.
+
+This evidence never approves, applies, or publishes a candidate. Review the diff
+with [`ak skills evolution show`](../cli/ak_skills_evolution_show), then
+[approve it](./approve) or leave it. You can undo an applied candidate with
+`ak skills evolution rollback`.
+
 ## Exit behavior
 
 | Exit | Meaning |

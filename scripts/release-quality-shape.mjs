@@ -16,10 +16,12 @@ export const RELEASE_SHAPE_BASELINE = Object.freeze({
   // shape guard still requires Beta to contain every Stable route; the Kit
   // catalog guard separately enforces each channel's exact inventory snapshot.
   // The v3.4.0 promotion whole-copied the docs/v3.4.0-beta.31 Beta snapshot
-  // into Stable. Beta adds guides/host-pressure, guides/traceable-figures and
-  // the six reference/cli/subscriptions pages ahead of the next promotion.
-  sourceRoutesPerLocaleChannel: { stable: 621, beta: 629 },
-  routesPerLocaleChannel: { stable: 620, beta: 628 },
+  // into Stable. Beta adds guides/host-pressure, guides/traceable-figures,
+  // guides/plugin-delivery, guides/mcp-servers, guides/mcp-gateway,
+  // guides/api-vault-credential-requests, troubleshooting/windows and the six
+  // reference/cli/subscriptions pages ahead of the next promotion.
+  sourceRoutesPerLocaleChannel: { stable: 621, beta: 634 },
+  routesPerLocaleChannel: { stable: 620, beta: 633 },
   reviewedSourceOnlyRoutes: [
     {
       route: 'changelog',

@@ -1,0 +1,213 @@
+---
+title: Sự cố trên Windows
+description: Khắc phục các sự cố AgentKit chỉ có trên Windows, gồm file bị khóa khi update, antivirus chặn, file đăng nhập hỏng sau khi mất điện và khác biệt giữa các shell.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Tìm triệu chứng của bạn bên dưới. Mọi lệnh trong trang này dành cho PowerShell,
+trừ khi có ghi chú khác.
+
+| Triệu chứng | Xem mục |
+| --- | --- |
+| Update lỗi với `sharing_violation`, `access_denied` hoặc file bị khóa | [File bị khóa khi update](#file-locked) |
+| `ak.exe` biến mất, hoặc trình quét báo là mã độc | [Antivirus xóa ak.exe](#antivirus-cli) |
+| Desktop app thoáng hiện trong Task Manager rồi không mở | [Antivirus đóng Desktop app](#antivirus-desktop) |
+| Lệnh yêu cầu đăng nhập lại sau khi máy treo hoặc mất điện | [File đăng nhập bị hỏng](#damaged-session) |
+| Lệnh sao chép về không chạy | [Lệnh dành cho shell khác](#shells) |
+
+<a id="file-locked" />
+
+## File bị khóa khi update
+
+**Triệu chứng.** `ak update` báo loại lỗi như
+`sharing_violation (op: unlinkat, code: ERROR_SHARING_VIOLATION)`, hoặc lệnh cài
+Kit với `--force` báo file đang được một tiến trình khác sử dụng.
+
+**Nguyên nhân.** Windows không cho AgentKit thay hoặc xóa file khi chương trình
+khác đang mở file đó. Thường gặp nhất là Claude Code, ứng dụng Codex, editor đang
+mở thư mục Skill và antivirus đang quét. AgentKit tự thử lại trong vài giây, nên
+khi lỗi xuất hiện nghĩa là file bị khóa lâu hơn thế.
+
+**Cách sửa.**
+
+1. Đóng Claude Code, Codex và các editor đang mở thư mục runtime. Chờ antivirus
+   quét xong.
+2. Chạy lại update ở chế độ chi tiết để biết file nào bị khóa:
+
+   ```powershell
+   ak update -V
+   ```
+
+   Thêm các flag scope và target của lệnh ban đầu, ví dụ `--global`.
+3. Kiểm tra kết quả:
+
+   ```powershell
+   ak doctor
+   ```
+
+Các bản phát hành trước đây có thể để lại Skill bị xóa dở dang. Nếu `ak doctor`
+vẫn báo thiếu file sau khi update thành công, hãy khôi phục từ snapshot ID mà lần
+update lỗi đã in ra. Thao tác này đưa các file trong snapshot về trạng thái trước
+khi update, nên hãy xem trước:
+
+```powershell
+ak backups restore <snapshot-id> --dry-run
+ak backups restore <snapshot-id>
+```
+
+Nếu chính `ak.exe` bị khóa, làm theo
+[Khôi phục khi Windows khóa CLI lúc self-update](./updates#khôi-phục-khi-windows-khóa-cli-lúc-self-update).
+Với các loại lỗi khác, xem
+[Sửa đúng nguyên nhân](./updates#sửa-đúng-nguyên-nhân-rồi-chỉ-retry-claude-code).
+
+<Callout type="warning">
+  Đừng dùng `--no-backup` để vượt qua file bị khóa. Flag này không tạo snapshot
+  mà bạn cần khi khôi phục, còn file vẫn bị khóa.
+</Callout>
+
+<a id="antivirus-cli" />
+
+## Antivirus xóa ak.exe
+
+**Triệu chứng.** Sau khi cài, hệ thống không còn nhận ra lệnh `ak`, hoặc
+antivirus cách ly `ak.exe` với tên chung chung như `Trojan.Win64.Loader`.
+
+**Nguyên nhân.** Phần mềm bảo mật đánh giá chương trình mới dựa trên chữ ký và
+độ tin cậy. Bản beta thường không được ký, còn bản stable mới phát hành có thể
+chưa có độ tin cậy. Cảnh báo cũng có thể đúng, nên hãy kiểm tra file trước.
+
+**Cách sửa.** Kiểm tra chữ ký và mã băm trước khi chạy lại file:
+
+```powershell
+$ak = (Get-Command ak).Source
+$ak
+Get-AuthenticodeSignature $ak | Format-List Status, SignerCertificate
+Get-FileHash $ak -Algorithm SHA256
+```
+
+Nếu `Status` là `Valid`, chạy `ak --version` để xác nhận phiên bản.
+
+- **Bản stable và `Status` là `Valid`:** báo phát hiện nhầm cho hãng antivirus,
+  và để quản trị viên quyết định về file đang bị cách ly.
+- **Bản stable nhưng `Status` không phải `Valid`, hoặc phiên bản không đúng bản
+  bạn đã cài:** xóa file và [cài lại](../getting-started/installation) bằng trình
+  cài đặt chính thức. Nếu vẫn lặp lại, gửi phiên bản, mã băm và tên cảnh báo cho
+  bộ phận hỗ trợ AgentKit.
+- **Bản beta:** `NotSigned` là bình thường. Hãy dùng kênh stable trên máy có
+  endpoint protection nghiêm ngặt.
+
+Nếu file đã bị cách ly, các lệnh trên không đọc được nó. Hãy ghi lại
+tên cảnh báo và mã băm trong lịch sử của antivirus, rồi nhờ quản trị viên hoặc
+hãng antivirus xem xét file. Đừng tắt antivirus hoặc loại trừ cả một thư mục. Xem
+[Phần mềm diệt virus báo `ak.exe` là mã độc](./installation#phần-mềm-diệt-virus-báo-akexe-là-mã-độc)
+để biết thêm về chữ ký.
+
+<a id="antivirus-desktop" />
+
+## Antivirus đóng Desktop app
+
+**Triệu chứng.** Bạn nhấp đúp vào `ak-gui.exe`. Ứng dụng hiện trong Task Manager
+vài giây rồi biến mất, không mở cửa sổ nào.
+
+**Nguyên nhân.** Antivirus có thể chặn ứng dụng chưa ký khi File Explorer khởi
+động nó, nhưng vẫn cho chạy cùng file đó từ terminal. Trường hợp này từng gặp với
+Kaspersky và một bản build chưa ký.
+
+**Cách sửa.**
+
+1. Vào thư mục chứa `ak-gui.exe`, kiểm tra chữ ký rồi khởi động từ PowerShell:
+
+   ```powershell
+   Get-AuthenticodeSignature .\ak-gui.exe | Format-List Status
+   .\ak-gui.exe
+   ```
+
+2. Nếu ứng dụng mở được theo cách này nhưng không mở khi nhấp đúp, nhiều khả năng
+   do phần mềm bảo mật. Tìm `ak-gui.exe` trong lịch sử của phần mềm đó.
+3. Nếu file chưa được ký, hãy cài bản Desktop stable hiện tại. Nếu đã ký, báo
+   phát hiện nhầm cho hãng.
+4. Nếu chạy từ PowerShell cũng không mở được, hãy đọc log khởi động:
+
+   ```powershell
+   Get-Content "$env:LOCALAPPDATA\agentkit\logs\ak-gui.log" -Tail 20
+   ```
+
+   Sau đó xem tiếp [Xử lý sự cố Desktop app](../desktop-app/troubleshooting).
+
+<a id="damaged-session" />
+
+## File đăng nhập bị hỏng
+
+**Triệu chứng.** Sau khi máy treo hoặc mất điện, các lệnh cần tài khoản bị lỗi.
+Phiên bản hiện tại in cảnh báo này một lần:
+
+```text
+warning: the saved sign-in at ...\auth\session.json was unreadable (invalid character '\x00' looking for beginning of value), likely damaged by an interrupted write; moved it to ...\session.json.corrupt-<time>. Run `ak login` to sign in again.
+```
+
+Phiên bản cũ lặp lại lỗi sau với mọi Kit, và `ak login` không sửa được:
+
+```text
+remote install requires login: auth: parse session: invalid character '\x00' looking for beginning of value
+```
+
+**Nguyên nhân.** Máy mất điện trước khi Windows ghi nội dung file xuống ổ đĩa.
+File giữ nguyên kích thước nhưng chỉ chứa byte rỗng.
+
+**Cách sửa ở phiên bản hiện tại.** AgentKit đã tự chuyển file hỏng sang chỗ khác.
+Bạn chỉ cần đăng nhập lại:
+
+```powershell
+ak login
+ak whoami
+```
+
+**Cách sửa ở phiên bản cũ.** Tự đổi tên file, đăng nhập, rồi cập nhật CLI:
+
+```powershell
+$auth = if ($env:AGENTKIT_HOME) { "$env:AGENTKIT_HOME\auth" } else { "$env:USERPROFILE\.agentkit\auth" }
+Rename-Item "$auth\session.json" "session.json.damaged"
+ak login
+ak self-update
+```
+
+Kit đã cài và các dự án của bạn không bị ảnh hưởng. Khi đã đăng nhập lại được,
+hãy xóa bản hỏng. Không chia sẻ file nào trong hai file này, vì file đăng nhập có
+thể chứa token.
+
+<a id="shells" />
+
+## Lệnh dành cho shell khác
+
+**Triệu chứng.** Lệnh bạn sao chép báo lỗi cú pháp, hoặc chỉ chạy dòng đầu tiên.
+
+**Nguyên nhân.** PowerShell, Git Bash và Command Prompt có cú pháp khác nhau.
+Trên Windows, lỗi của AgentKit in cách sửa cho PowerShell, còn nhiều ví dụ trong
+tài liệu này dùng Bash.
+
+**Cách sửa.** Chạy lệnh trong đúng shell của nó, hoặc đổi các phần sau:
+
+| Việc cần làm | PowerShell | Git Bash | Command Prompt |
+| --- | --- | --- | --- |
+| Xuống dòng giữa lệnh | `` ` `` ở cuối dòng | `\` ở cuối dòng | `^` ở cuối dòng |
+| Đặt biến cho các lệnh sau | `$env:NAME = 'value'` | `export NAME='value'` | `set "NAME=value"` |
+| Thư mục home | `$env:USERPROFILE` | `~` | `%USERPROFILE%` |
+| Chỉ chạy lệnh thứ hai khi lệnh đầu thành công | `cmd1; if ($?) { cmd2 }` | `cmd1 && cmd2` | `cmd1 && cmd2` |
+
+Windows PowerShell 5.1, bản có sẵn trong Windows, không hỗ trợ `&&`. PowerShell 7
+có hỗ trợ.
+
+Nếu `python3` mở Microsoft Store hoặc không làm gì, Windows đang chạy một file
+giữ chỗ thay vì Python. Hãy cài Python rồi dùng `python`.
+
+## Nếu vẫn lỗi
+
+Tạo báo cáo đã che dữ liệu nhạy cảm, rồi xem lại trước khi chia sẻ:
+
+```powershell
+ak --version
+ak diagnostics export --json > agentkit-diagnostics.json
+```
+
+Xem [Chia sẻ chẩn đoán an toàn](./index#chia-sẻ-chẩn-đoán-an-toàn).

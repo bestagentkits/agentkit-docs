@@ -1,0 +1,216 @@
+---
+title: Thiết lập MCP server cho Claude Code và Codex
+description: Thêm, liệt kê và kiểm tra MCP server bằng ak mcp cho Claude Code và Codex, đồng thời hiểu các server đang chờ duyệt, bị tắt hoặc bị policy chặn.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+MCP server cung cấp thêm tool cho coding agent. Claude Code và Codex giữ danh
+sách server riêng, trong các file và định dạng khác nhau. `ak mcp` đọc cả hai
+danh sách, sửa các file JSON kiểu Claude, sao chép server chạy trên máy sang
+Codex và kiểm tra server có thật sự phản hồi hay không.
+
+Hướng dẫn này đưa một server từ bước cấu hình đến khi kiểm tra thành công trên
+cả hai runtime. Để xem mọi flag và trường đầu ra, hãy đọc
+[tham chiếu `ak mcp`](../reference/cli/mcp).
+
+## Biết mỗi runtime đọc file nào
+
+| Runtime | File | Cách sửa |
+| --- | --- | --- |
+| Claude Code, một dự án | `<project>/.mcp.json` | `ak mcp add` (đích mặc định) |
+| Claude Code, mọi dự án của bạn | `~/.claude.json` | `claude mcp add --scope user` |
+| Codex | `~/.codex/config.toml`, hoặc `$CODEX_HOME/config.toml` | `ak mcp link`, `codex mcp add`, hoặc sửa tay |
+
+<Callout type="warning" title="Server cấp user: hãy kiểm tra bằng chính Claude Code">
+  `ak mcp` không đọc server trong `~/.claude.json`, nên server bạn thêm bằng
+  `claude mcp add --scope user` sẽ không có trong `ak mcp list`. Chiều ngược lại
+  cũng xảy ra: `ak mcp` đọc `~/.claude/.mcp.json` và khóa `mcpServers` của
+  `~/.claude/settings.json`, nhưng Claude Code có thể không nạp server từ hai
+  file đó. Chạy `claude mcp list` để xem Claude Code thực sự nạp những gì.
+</Callout>
+
+## Thêm server vào dự án
+
+Chạy lệnh này từ thư mục gốc của dự án:
+
+```bash
+ak mcp add memory --command npx --arg -y --arg @modelcontextprotocol/server-memory
+```
+
+Lệnh ghi ngay vào `<project>/.mcp.json`, không có bước xem trước. Lặp lại
+`--arg` cho từng đối số, theo đúng thứ tự. Nếu tên đã tồn tại, command và các
+đối số của nó sẽ bị thay thế.
+
+Nếu server cần key, đừng truyền giá trị qua `--env`: giá trị đó sẽ nằm trong
+lịch sử shell và trong một file mà bạn có thể commit. Thay vào đó, hãy thêm một
+tham chiếu vào `.mcp.json` và export biến trước khi khởi động Claude Code:
+
+```json
+{
+  "mcpServers": {
+    "example": {
+      "command": "npx",
+      "args": ["-y", "your-mcp-package"],
+      "env": { "EXAMPLE_API_KEY": "${EXAMPLE_API_KEY}" }
+    }
+  }
+}
+```
+
+### Thêm server từ xa
+
+`ak mcp add` chỉ ghi được server khởi động bằng một lệnh trên máy. Với server
+từ xa, hãy tự thêm vào `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "docs-remote": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${DOCS_MCP_TOKEN}" }
+    }
+  }
+}
+```
+
+## Duyệt và kiểm tra trong Claude Code
+
+Server mới của dự án bắt đầu ở trạng thái chờ duyệt, vì Claude Code hỏi trước
+khi chạy một lệnh đi kèm repository:
+
+```bash
+ak mcp list
+```
+
+```text
+[i] MCP servers (1)
+memory                   project mcp.json /path/to/project/.mcp.json  (pending Claude approval)
+```
+
+1. Đọc command và đối số của server bằng `ak mcp show memory`.
+2. Kiểm tra server theo tên. Lệnh này khởi động server ngay cả khi nó đang chờ
+   duyệt:
+
+   ```bash
+   ak mcp verify memory --harness claude --timeout 30s
+   ```
+
+   Timeout mặc định là ba giây. Lần chạy `npx` đầu tiên còn phải tải package,
+   nên hãy cho nó thêm thời gian.
+3. Khởi động `claude` trong dự án và duyệt server khi được hỏi.
+4. Chạy `claude mcp list` để xác nhận Claude Code kết nối được.
+
+<Callout type="warning" title="Verify có chạy server">
+  `ak mcp verify` khởi động command đã cấu hình, hoặc gọi tới URL từ xa, và
+  không hỏi trước. Chỉ verify những server bạn tin tưởng.
+</Callout>
+
+Kiểm tra thành công nghĩa là server đã trả lời yêu cầu `initialize` của MCP.
+Bước này không gọi tool nào, nên không chứng minh được API key dùng được.
+
+Với server khởi động bằng lệnh trên máy, `ak mcp verify` còn truyền tham chiếu
+`${NAME}` trong `command`, `args` hoặc `env` dưới dạng nguyên văn, trong khi Claude Code thay nó bằng
+giá trị của biến. Vì vậy, một server kiểm tra key lúc khởi động có thể thất bại
+ở bước này mà vẫn hoạt động trong Claude Code. Hãy dựa vào `claude mcp list`.
+
+## Thiết lập cùng server đó cho Codex
+
+Xem trước bản sao chép, rồi áp dụng:
+
+```bash
+ak mcp link --to codex --source .mcp.json
+ak mcp link --to codex --source .mcp.json --apply
+```
+
+`--apply` sao lưu `config.toml` hiện có, rồi thêm hoặc cập nhật các server.
+Server chỉ có trong Codex được giữ nguyên. Nếu không có `--source`, lệnh
+sao chép mọi server Claude chạy trên máy đang bật mà `ak mcp` tìm thấy, không
+chỉ của dự án này.
+
+Có hai thứ không được sao chép, và đầu ra cảnh báo về cả hai:
+
+- **Giá trị biến môi trường.** Codex không chuyển toàn bộ môi trường shell của
+  bạn cho server. Liệt kê tên các biến được phép chuyển tiếp trong `env_vars`:
+
+  ```toml
+  [mcp_servers.example]
+  command = "npx"
+  args = ["-y", "your-mcp-package"]
+  env_vars = ["EXAMPLE_API_KEY"]
+  ```
+
+- **Server từ xa.** Hãy tự thêm chúng. Ghi tên biến chứa token, không ghi chính
+  token đó:
+
+  ```toml
+  [mcp_servers.docs-remote]
+  url = "https://mcp.example.com/mcp"
+  bearer_token_env_var = "DOCS_MCP_TOKEN"
+  ```
+
+Sau đó kiểm tra phía Codex:
+
+```bash
+ak mcp verify --harness codex --timeout 30s
+codex mcp list
+```
+
+Khi cả hai runtime có server cùng tên, `ak mcp verify <name>` chọn Claude và
+cảnh báo bạn. Truyền `--harness codex` để kiểm tra server còn lại.
+
+## Hiểu các server bị bỏ qua
+
+`ak mcp verify` không kèm tên sẽ bỏ qua những server mà runtime của chúng không
+khởi động. Server bị bỏ qua không làm lệnh thất bại, nên `0 passed, 0 failed`
+vẫn thoát với mã `0`. Hãy đọc các dòng báo bỏ qua trước khi coi lần chạy là
+thành công.
+
+| Trạng thái | Nguyên nhân | Khi verify theo tên | Cách thay đổi |
+| --- | --- | --- | --- |
+| Chờ duyệt | Server của dự án mà bạn chưa duyệt trong Claude Code | Khởi động server | Duyệt trong Claude Code |
+| Bị tắt trong Claude Code | Tên nằm trong `disabledMcpjsonServers` | Khởi động server | Xóa tên khỏi file mà `ak mcp list` hiển thị |
+| Bị tắt trong Codex | `enabled = false` trong bảng của server ở `config.toml` | Khởi động server | Xóa dòng đó hoặc đặt thành `true` |
+| Bị policy chặn | `deniedMcpServers`, `allowedMcpServers` hoặc một thiết lập do quản trị viên quản lý | Thất bại và không khởi động server | Đổi thiết lập mà `ak mcp list` nêu, hoặc liên hệ quản trị viên |
+
+### Server do tổ chức quản lý
+
+Quản trị viên có thể giới hạn MCP server cho mọi người dùng trên một máy. Khi có
+file `managed-mcp.json`, Claude Code chỉ nạp các server do quản trị viên cung
+cấp, và `ak mcp list` hiển thị những server khác là bị tắt. `ak mcp add` vẫn có
+thể ghi một server bị chặn vào file của bạn. Lệnh thoát với mã `0` và cảnh báo
+rằng Claude Code sẽ không nạp server đó.
+
+Không thể đọc trên máy các policy được gửi từ claude.ai, nên server bị chúng
+chặn vẫn có thể trông như đang bật trong `ak mcp list`. Xem
+[Chính sách MCP của Claude](../reference/cli/mcp/list#chính-sách-mcp-của-claude) để biết
+đầy đủ quy tắc.
+
+## Sửa một lần kiểm tra thất bại
+
+| Thông báo | Cần làm gì |
+| --- | --- |
+| `server exited before MCP initialize response` | Tự chạy command của server để xem lỗi. Với Codex, kiểm tra `env_vars` đã liệt kê mọi biến mà server cần. |
+| `timeout after …` | Thử lại với `--timeout` dài hơn. |
+| `references environment variable …, which is not set` | URL hoặc header của server từ xa cần biến này. Export nó trong shell mà bạn chạy `ak`. |
+| `refused authorization (HTTP 401)` | Kiểm tra token. Server cần đăng nhập qua trình duyệt luôn thất bại ở bước này, kể cả khi nó hoạt động trong runtime. |
+| `blocked by Claude Code MCP policy` | Chưa có gì được khởi động. Đổi thiết lập nêu trong thông báo. |
+| `mcp server "…" not found` (mã thoát `5`) | Chạy `ak mcp list` từ thư mục gốc của dự án, rồi kiểm tra tên và `--harness`. |
+
+## Gỡ một server
+
+```bash
+ak mcp remove memory
+```
+
+Lệnh này chỉ xóa mục trong `.mcp.json` của dự án. Nếu bạn đã link server sang
+Codex, hãy chạy thêm `codex mcp remove memory`.
+
+## Trang liên quan
+
+- [`ak mcp verify`](../reference/cli/mcp/verify): mọi bước kiểm tra và thông báo
+- [`ak mcp link`](../reference/cli/mcp/link): những gì được sao chép sang Codex
+- [Quản lý MCP gateway từ CLI](./mcp-gateway): server mà agent dùng qua AgentKit
+  MCP gateway
+- [Secrets vault](./secrets-vault): giữ API key ngoài file cấu hình

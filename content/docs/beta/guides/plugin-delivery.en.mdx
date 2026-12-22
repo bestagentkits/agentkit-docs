@@ -1,0 +1,457 @@
+---
+title: Plugin delivery by runtime
+description: Opt in to delivering a Kit through a runtime's own plugin system, switch back to native delivery, and know what each route has and has not been shown to do.
+---
+
+Native delivery is the default for every runtime, and it stays the recommended
+mode. Some runtimes also offer an opt-in plugin route: AgentKit builds the Kit
+as one plugin and installs, refreshes, and removes it for you, calling the
+runtime's own plugin tooling where the runtime has one. You never need to run
+the runtime's plugin commands yourself for an AgentKit Kit.
+
+This page covers the plugin routes other than Claude Code. For Claude Code
+plugin delivery, see
+[Choose Claude Code delivery](./installing-kits#choose-claude-code-delivery).
+
+## Before you opt in
+
+- **Plugin delivery is explicit.** You select it with `--switch-to-plugin` and
+  that runtime as the only `--target`. In a list that includes `claude-code`, the
+  flag applies to Claude Code only and the other runtimes install natively; a
+  list of several runtimes without `claude-code` is refused. Without the flag,
+  AgentKit installs natively.
+- **Scope depends on the runtime.** Some routes are user scope only and
+  refuse a project install with the command to re-run.
+- **One mode per scope.** Native and plugin delivery of the same Kit do not run
+  side by side in one scope. Each section below says what happens when you
+  install the other mode, and how to switch back.
+- **Coverage differs by runtime.** Each section lists what has not been
+  observed against a live runtime. Check that your runtime loads the plugin
+  before you rely on it.
+- **Uninstall previews first.** `ak kit uninstall` stays a dry run until you
+  add `--yes`.
+
+For exact flags and syntax, use the live help: `ak kit init --help`,
+`ak kit refresh --help`, and `ak kit uninstall --help`, or the
+[`ak kit init`](../reference/cli/kit/init),
+[`ak kit refresh`](../reference/cli/kit/refresh), and
+[`ak kit uninstall`](../reference/cli/kit/uninstall) reference. For which
+runtimes AgentKit supports and at what stage, see the
+[runtime capability matrix](../concepts/runtime-adapters#runtime-capability-matrix).
+
+<a id="antigravity" />
+
+## Antigravity (`agy`)
+
+Antigravity is a projection target, not a setup target. Its plugin route works
+at project or user scope:
+
+```bash
+ak kit init <kit> --target agy --switch-to-plugin
+```
+
+- **Project scope:** from AgentKit CLI `v3.5.0-beta.14`, AgentKit writes the
+  workspace plugin
+  `<project>/.agents/plugins/agentkit-<kit>` itself, because agy has no install
+  command for one. It never runs agy for this and never edits
+  `.agents/plugins.json`. An install over files you edited needs `--force`,
+  which snapshots the folder first; files you added are kept.
+- **User scope:** add `--global` (from AgentKit CLI `v3.4.0-beta.9`). AgentKit
+  installs the plugin through `agy plugin install`. A failed install or update is undone through agy.
+- **Refresh:** from AgentKit CLI `v3.5.0-beta.14`,
+  `ak kit refresh <kit> --target agy` keeps plugin mode at either scope; on
+  earlier releases, update the user plugin with
+  `ak kit init <kit> --target agy --global --switch-to-plugin --force`. Add
+  `--global` for the user plugin. A refresh replaces plugin files you edited,
+  after a snapshot. An untargeted refresh refreshes
+  the plugin in its own pass and skips it with a warning while agy cannot
+  start. `ak update` does not refresh an agy plugin: it lists it as skipped and
+  names the refresh.
+- **Remove:** `ak kit uninstall <kit> --target agy`, with `--global` for the
+  user plugin. A project uninstall removes only the files AgentKit wrote and
+  nobody changed. When agy cannot start, the uninstall still finishes, warns
+  that agy still holds the plugin, and names the agy-only uninstall to run
+  later. Until then, refreshes and native installs leave that plugin alone.
+- **Switch back:** native and plugin delivery of one Kit exclude each other in
+  one scope. The second install is skipped with a warning that names the
+  uninstall and install to switch. A project plugin and a user plugin of the
+  same Kit can coexist; doctor warns that agy loads the Kit twice.
+- **Ownership:** AgentKit removes only a plugin it built. A plugin with the same
+  name that you installed yourself is left alone.
+
+Enabling and disabling the plugin stay agy's own setting. AgentKit reports it
+and never changes it.
+
+`ak doctor --check agy_plugin` reports each plugin's scope, the Kit version of
+the installed copy against AgentKit's record, a newer Kit version from a fresh
+local registry cache entry, and agy's enabled state for the user plugin. It
+also reports an install that stopped while agy ran, an uninstall agy could not
+finish, a plugin AgentKit built that has no install record, with the command
+that adopts it, and a Kit that agy loads twice. It names the command that fixes
+each case. A workspace plugin's enabled state is reported as unknown.
+
+Observed with agy 1.5.31 on Linux: install, failure undo, refresh, and
+uninstall of the user plugin, and a reinstall that drops files the new build no
+longer has and keeps a disabled plugin disabled. The workspace plugin passes
+`agy plugin validate --strict`. Not yet observed:
+
+- That agy loads a workspace plugin only in its project, whether it needs a
+  trusted workspace, and whether its Skills unload after a project uninstall.
+  `agy plugin list` does not report workspace plugins.
+- Which copy wins when a plugin and another copy of the same Skill or Agent are
+  both present.
+- Skills unloading inside a running session after a user-scope uninstall.
+- macOS and Windows.
+
+## Codex
+
+Codex's plugin route is user scope only. Codex installs every plugin for the
+user and loads it in every project, so a project-scope plugin would not stay in
+its project; a project install is refused and names the user-scope command and
+the native project install. AgentKit ships the Kit as one Codex plugin,
+`ak-<kit>`, from its own marketplace, `agentkit-<kit>`, and installs it through
+Codex's own plugin commands.
+The route is available from AgentKit CLI `v3.5.0-beta.14`.
+
+```bash
+ak kit init <kit> --target codex --global --switch-to-plugin
+```
+
+- **Content:** Skills and MCP servers ship only in the plugin, so Codex does
+  not load a Skill twice. Agents, rules, and Hooks stay native in the user Codex
+  home.
+- **`config.toml`:** AgentKit never writes the plugin's enable table and keeps
+  every table Codex wrote, including ones Codex placed inside AgentKit's
+  managed blocks.
+- **Refresh:** an installed plugin refreshes in plugin mode, alone or in an
+  untargeted refresh beside other runtimes, and through `ak update --global`.
+  If you turned the plugin off, a refresh rebuilds AgentKit's copy but leaves
+  Codex's copy and your choice alone, and says so.
+- **codex unavailable:** without a runnable `codex`, a plugin install or
+  refresh refuses before any write, also when an untargeted refresh finds Codex
+  as the Kit's only runtime. A refresh that covers other runtimes skips only the
+  plugin with a warning, and `ak update --global` reports its row as skipped.
+- **Remove:** `ak kit uninstall <kit> --target codex --global` has Codex remove
+  the plugin, then AgentKit's marketplace, before any file is removed. A plugin
+  or marketplace of the same name from another source is left alone, and files
+  you added to the build are kept.
+- **Switch back:** native and plugin delivery of one Kit exclude each other at
+  user scope. The second install is skipped with a warning that names the
+  uninstall and install to switch. To switch to native, uninstall the plugin,
+  then run `ak kit init <kit> --target codex --global`.
+- **Build:** `--build-only` still writes the plugin package, now with the Kit's
+  MCP servers, without running Codex. A build keeps the Kit version without a
+  build count.
+
+`ak doctor --check codex_plugin_state` reports each plugin's mode, scope, and
+build version. It warns when Codex has not installed the plugin, when a run
+stopped before Codex confirmed the build, when the plugin is turned off, when
+Codex's cache holds another version, when a native project install of the same
+Kit loads its Skills again, and when the Codex config could not be read. It
+names the command that finishes or fixes each case and runs nothing itself.
+
+Observed with codex-cli 0.177.4 on Linux, without a sign-in: install, refresh,
+and uninstall through Codex, the Kit Skill offered to the model from any
+directory, and the plugin's MCP server listed. Not yet observed:
+
+- A signed-in session using a Kit Skill.
+- Plugin Hooks. Hooks stay native until a run shows plugin Hooks fire.
+- Other platforms and other Codex versions.
+
+## Cursor
+
+Cursor's plugin route is user scope only, because Cursor has no project plugin
+folder. AgentKit writes the Kit as one plugin, `agentkit-<kit>`, into Cursor's
+local plugin folder (`~/.cursor/plugins/local`). Cursor has no plugin command,
+so AgentKit writes the files itself.
+The route is available from AgentKit CLI `v3.5.0-beta.15`.
+
+```bash
+ak kit init <kit> --target cursor --global --switch-to-plugin
+```
+
+- **Refresh:** `ak kit refresh <kit> --target cursor --global` keeps plugin
+  mode. A user-scope refresh of several runtimes refreshes the plugin in its own
+  pass. `--fresh` does not apply; reinstall with `--force` instead.
+- **Remove:** `ak kit uninstall <kit> --global --target cursor` removes only the
+  files AgentKit recorded.
+- **Switch back:** a native install over the plugin, or a plugin install over a
+  native user install, is skipped with a warning. To switch to native, uninstall
+  the plugin, then run `ak kit init <kit> --target cursor --global`.
+- **Content:** Kit commands are not carried and are reported as skipped. The
+  installed plugin's hooks name their scripts by absolute path.
+- **Build:** `--build-only` with `--target cursor` alone writes the plugin
+  layout plus a `marketplace.json` entry and needs `--out`. Build Kits into one
+  `--out` one at a time, because they share its `marketplace.json`. A
+  multi-target build keeps the native Cursor layout.
+
+`ak doctor --check cursor_plugin` checks the plugin's files: a broken plugin
+folder, missing or edited files, a `plugin.json` version that differs from the
+one AgentKit installed, and a native install of the same Kit that Cursor could
+load twice. It names the reinstall or switch for each case. It does not check
+whether Cursor loaded the plugin and reports load state as not checked.
+
+Not yet observed against a live Cursor:
+
+- Cursor loading the plugin, running one of its Skills, or running a plugin
+  Hook that reaches the Kit's scripts.
+- Whether Cursor expands its plugin-root variable in the hooks of a
+  `--build-only` build, which relies on it.
+- A policy that turns local plugins off. AgentKit cannot detect one.
+- A native project install beside the user plugin is not detected.
+
+<a id="dsh" />
+
+## DeepSeek Harness (`dsh`)
+
+DeepSeek Harness takes a Kit's Skills as a dsh bundle that AgentKit adds to dsh
+profiles through `dsh plugin`. The route is user scope only.
+The route is available from AgentKit CLI `v3.5.0-beta.15`.
+
+```bash
+ak kit init <kit> --target dsh --global --switch-to-plugin
+```
+
+- **Profiles:** `--profile` takes a comma-separated list of dsh profiles. By
+  default AgentKit uses the profiles already recorded for the Kit, otherwise
+  `headless`, the profile `ak run --target dsh` starts. The `desktop` profile
+  belongs to the desktop app and is refused. A bundle reaches only the profiles
+  it is added to, while native Skills reach every profile.
+- **Content:** the bundle carries Skills only. Rules, Agents, MCP servers,
+  Hooks, and the other surfaces are left out with a warning; native delivery
+  keeps them.
+- **Local and private:** AgentKit packs the bundle into a local tarball and
+  never publishes it to a package registry. dsh installs it with the `pnpm` on
+  your `PATH`.
+- **Preview:** install and refresh previews list each `dsh plugin` add and
+  remove the run performs.
+- **Refresh:** `ak kit refresh <kit> --target dsh --global` refreshes the
+  bundle in its own mode. `ak update --global` refreshes it too. `--fresh` does
+  not apply; reinstall with `--force` instead.
+- **Remove:** `ak kit uninstall <kit> --global --target dsh` removes the bundle
+  from every recorded profile.
+- **Switch back:** a native install over the bundle, or a bundle install over a
+  native user install, is skipped with a warning. To switch to native, uninstall
+  the bundle, then run `ak kit init <kit> --target dsh --global`.
+- **dsh unavailable:** a refresh that covers other runtimes skips the bundle
+  with a warning, and `ak update --global` reports its row as skipped. A
+  refresh of dsh alone (`--target dsh`, or an untargeted refresh when dsh is
+  the kit's only runtime) fails with exit code `1`. An uninstall that covers dsh
+  fails before AgentKit removes files; use `--target` to remove the other
+  runtimes.
+- **Build:** `--build-only --out <dir>` with `--target dsh` writes the bundle
+  without running dsh.
+- **Inventory:** [`ak versions`](../reference/cli/versions) lists each profile
+  that holds the bundle under `plugin_profiles`, with its recorded and installed
+  version.
+
+If a step fails after dsh changed a profile, AgentKit's own files roll back but
+the profile keeps the new bundle. The error names those profiles, the re-run
+that finishes the install, and the uninstall that removes it.
+
+`ak doctor --check dsh_plugin` reports the Kit in each recorded profile, a
+profile that holds another version than the one AgentKit added, a Kit installed
+both natively and as a bundle, an unreadable install record, and profiles that
+hold an AgentKit bundle no record names. When you removed the bundle from a
+recorded profile yourself, doctor names the ways forward and offers no
+automatic fix.
+
+Observed on dsh 0.3.0-rc.2 on Linux: install, refresh, and uninstall through
+`ak`, an offline add of the local bundle, and the bundle's Skills in dsh's own
+Skill catalog. Not yet observed:
+
+- A model seeing or using a bundle Skill in a session.
+- Several profiles in one `--profile`, and the native and bundle refusal
+  against a real dsh.
+- macOS and Windows.
+
+Also note:
+
+- A plain refresh adds the bundle back to a recorded profile you removed it
+  from with `dsh plugin remove`. Reinstall with a narrower `--profile`, or
+  uninstall, to keep it out.
+- pnpm 12 lists the bundle as awaiting approval. dsh loads its Skills without
+  that approval.
+
+<a id="grok" />
+
+## Grok Build
+
+Grok Build's plugin route is user scope only; a project install is refused with
+the `--global` command to re-run. AgentKit builds the Kit as one plugin,
+`agentkit-<kit>`, with a one-entry local marketplace and installs it through
+grok's own plugin commands.
+The route is available from AgentKit CLI `v3.5.0-beta.14`.
+
+```bash
+ak kit init <kit> --target grok --global --switch-to-plugin
+```
+
+- **Content:** commands and MCP servers move into the plugin, and Hooks reach
+  Kit files through the plugin-root variable. Rules are not a Grok plugin
+  component, so they stay native in the Grok rules directory and are removed
+  with the plugin.
+- **Refresh:** a plain refresh, alone, beside other runtimes, or through
+  `ak update --global`, rebuilds the plugin and updates it through grok. Plugin
+  files you edited are kept and named in a warning; a `--force` install
+  replaces them. An edit to `plugin.json`, `hooks/hooks.json`, or the
+  marketplace catalog makes the refresh refuse and name the `--force` install.
+- **Remove:** `ak kit uninstall <kit> --target grok --global` has grok remove
+  the plugin and its marketplace first, then removes the build files AgentKit
+  wrote and you did not change, and the native rules. It works without a local
+  Kit source.
+- **Switch back:** native and plugin delivery of one Kit exclude each other at
+  user scope. The second install is skipped with a warning that names the
+  Grok-only uninstall and install to switch. To switch to native, uninstall the
+  plugin, then run `ak kit init <kit> --target grok --global`.
+- **Interrupted install:** an install that stopped after a grok step stays
+  visible to doctor and blocks a native install. Re-run the install to finish
+  it, or run the uninstall to remove it.
+- **grok unavailable:** a refresh or uninstall that covers other runtimes skips
+  the Grok plugin with a warning and leaves it whole. `ak update --global`
+  reports its row as skipped. A Grok-only refresh or uninstall fails and changes
+  nothing.
+- **Build:** `--build-only` with `--target grok` writes the plugin and its local
+  marketplace instead of the native `.grok` layout.
+
+`ak doctor --check grok_plugin_delivery` reports each plugin's scope and
+version, an install that did not finish, an AgentKit home that moved since the
+install, a missing local marketplace, a built plugin that differs from the
+version grok was last given, and double loading beside a native Grok install
+or a Claude Code install of the same Kit. Doctor reads AgentKit's records only
+and never runs grok, so a plugin removed or turned off with grok itself still
+reads as healthy; the next refresh reinstalls or updates it.
+
+Not yet observed against a live grok binary:
+
+- The `grok plugin` commands AgentKit runs, their output, and their exit codes.
+- `grok plugin validate` on the published Kits, and how grok orders plugin
+  versions.
+- Hooks resolving Kit files through the plugin-root variable, and plugin
+  commands and MCP servers becoming active.
+- How grok gates a user plugin on trust. Doctor does not report trust, and
+  AgentKit never reads or changes Grok's trust state.
+
+<a id="omp" />
+
+## Oh My Pi (`omp`)
+
+Oh My Pi's plugin route works at project or user scope. AgentKit builds the Kit
+as one omp plugin, `agentkit-<kit>`, in a local marketplace and installs it
+through omp's own plugin commands. omp keeps the installed copy and your enable
+choice.
+The route is available from AgentKit CLI `v3.5.0-beta.14`.
+
+```bash
+ak kit init <kit> --target omp --switch-to-plugin
+```
+
+Add `--global` for user scope.
+
+- **Refresh:** a refresh keeps plugin mode, and an untargeted `ak kit refresh`
+  or `ak update --global` upgrades the plugin beside the Kit's other runtimes.
+  `--fresh` does not apply; reinstall with `--force` instead.
+- **Recovery:** before each step AgentKit reads omp's own plugin and marketplace
+  lists, so re-running the same command finishes a failed first install, puts
+  back a plugin removed with omp itself, and finishes an interrupted uninstall.
+- **Remove:** `ak kit uninstall <kit> --target omp` with `--global`, or with
+  `--project-dir <dir>` for a project, removes the plugin and its marketplace
+  through omp and keeps build files you added or edited.
+- **Switch back:** a second install in the other mode in the same scope is
+  skipped with a warning that names the scoped uninstall and install. To switch
+  to native, uninstall the plugin, then install without `--switch-to-plugin`.
+- **Both scopes:** a project plugin uses its own marketplace name, so an
+  enabled user plugin and an enabled project plugin of the same Kit both load.
+- **Moved or copied projects:** a refresh, install, or uninstall removes the
+  plugin left from the old location through omp. It removes the old marketplace
+  only when the old project directory no longer exists.
+- **Build:** `--build-only` with `--target omp` writes the plugin marketplace
+  layout instead of the native `.omp` layout.
+- **omp unavailable:** a refresh that covers other runtimes skips the omp
+  plugin with a warning and still exits `0`; a refresh of omp alone
+  (`--target omp`, or an untargeted refresh when omp is the kit's only runtime)
+  fails. `ak update --global` reports its row as skipped. An uninstall that
+  covers omp fails before AgentKit removes files; use `--target` to remove the
+  other runtimes.
+
+The project `AGENTS.md` section, output styles, schemas, scripts, and the
+status line have no plugin surface and are left out with a warning.
+
+`ak doctor --check omp_plugin` reports each plugin's scope and version, a
+version omp lists that differs from the one AgentKit built, a plugin omp no
+longer lists, an install or uninstall that stopped before omp finished, a
+native install of the same Kit in that scope, and an enabled plugin at both
+scopes. It names the command that fixes each case.
+
+Observed on omp 19.6.1: install, refresh, uninstall, and their recovery after a
+failed first install or a plugin removed with omp. Not yet observed:
+
+- Whether omp discovers the plugin's Skills, Agents, rules, commands, and MCP
+  servers in a session, at either scope.
+- Whether omp loads the plugin's Hook bridge from its plugin cache.
+- A refresh or update from the remote registry.
+- macOS and Windows.
+
+If a later step rolls back after omp installed the plugin, the install record
+is gone while omp keeps the plugin. Re-run the install to adopt it; an
+uninstall before that finds nothing to remove.
+
+## OpenCode
+
+OpenCode 2.x can take a Kit as one plugin, at project or user scope. AgentKit
+writes the plugin folder `plugins/agentkit-<kit>/` below `.opencode/` or the
+OpenCode config root, where OpenCode discovers it on its own. The plugin
+registers the Kit's Skills, Agents, commands, and MCP servers and loads the
+Hook bridge. Rules stay in the Kit's `AGENTS.md` section, and `opencode.json`
+is not edited. OpenCode 1.x refuses plugin delivery and names the native
+install.
+The route is available from AgentKit CLI `v3.5.0-beta.15`.
+
+```bash
+ak kit init <kit> --target opencode --switch-to-plugin
+```
+
+Add `--global` for user scope.
+
+- **Switch in place:** unlike the other routes, OpenCode switches modes in
+  place. Run the plugin install over a native install to switch to the plugin,
+  and run `ak kit init <kit> --target opencode --force` without
+  `--switch-to-plugin` to switch back to native. Unchanged files of the old mode
+  are retired; edited ones are kept with a warning.
+- **Refresh:** `ak kit refresh <kit> --target opencode` keeps the recorded mode
+  and bumps the plugin version. Do not add `--switch-to-plugin` to an
+  OpenCode refresh; it is refused with exit code `2`. `opencode plugin check` and `opencode plugin update` do not
+  see this plugin, so `ak kit refresh` is the only updater.
+- **Remove:** `ak kit uninstall <kit> --target opencode` at the scope you
+  installed removes the plugin.
+- **Commands:** a Kit command whose name an existing command already has,
+  built-in commands included, is skipped with a warning. Plugin commands do not
+  apply `!` shell substitutions or the agent and subagent keys; the install
+  warns for each command that uses them.
+- **Build:** `--build-only` with `--target opencode` writes the plugin folder
+  instead of native Skills, Agents, and commands.
+- **Plugin folder without its record:** in a clone that committed `.opencode/`
+  but not AgentKit's lifecycle files, a refresh or plugin install is refused
+  before anything changes. Copy the folder if you want to keep edits, delete
+  it, then install again, or switch to native with `--force`.
+
+`ak doctor --check opencode_plugin` reports a missing, edited, or stale plugin
+entry or manifest, native copies left in the same scope, the same Kit
+installed at the other scope, and a plugin folder whose install record is
+gone. For a project you moved or copied, it names the refresh that re-keys the
+record.
+
+Observed on OpenCode 2.5.0 on Linux: the plugin loads, and the Kit's Skills and
+Agents are registered. Not yet observed:
+
+- A model session using a Kit Skill, Agent, command, or MCP tool.
+- MCP servers registered by the plugin, Skill companion files reachable from a
+  session, and Agent permissions enforced in a session.
+- Whether a running OpenCode picks up a rebuilt plugin without a restart.
+- macOS and Windows.
+
+## See also
+
+- [Installing kits](./installing-kits)
+- [Runtime adapters](../concepts/runtime-adapters)
+- [`ak doctor`](../reference/cli/doctor)

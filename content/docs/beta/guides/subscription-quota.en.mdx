@@ -7,7 +7,8 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 `ak subscriptions` collects the quota windows of a coding subscription, such as
 how much of a five-hour or weekly limit is used and when it resets. You opt in
-one provider account at a time. By default the snapshots stay on this machine.
+one provider account at a time, or every readable provider with one `--all`
+command. By default the snapshots stay on this machine.
 If you choose, the command reports them to your AgentKit MCP gateway, which
 merges what all your devices report so that one subscription signed in on
 several machines counts once.
@@ -28,13 +29,13 @@ before sending anything.
 
 A snapshot never contains a token, an email address, a file path or the
 provider's raw account id. A gateway connection for a provider that reports an
-account id, currently Codex, sends a keyed digest of that id instead, so the
-gateway can tell your accounts apart. The gateway issues the key, and your
-machine keeps it in memory for one run only. Every device you own therefore
-reports the same digest for the same account, and the raw id never leaves your
-machine. Other providers, such as agy and OpenCode Go, and every local
-connection send no account digest. `ak subscriptions --help` describes the
-current behaviour of your build.
+account id, currently Codex and Claude, sends a keyed digest of that id
+instead, so the gateway can tell your accounts apart. The gateway issues the
+key, and your machine keeps it in memory for one run only. Every device you own
+therefore reports the same digest for the same account, and the raw id never
+leaves your machine. Other providers, such as agy and OpenCode Go, and every
+local connection send no account digest. `ak subscriptions --help` describes
+the current behaviour of your build.
 
 Apart from `discover`, which you run yourself, nothing is read for the
 collector until you connect an account. A provider
@@ -43,7 +44,8 @@ whose usage polling is off in your usage settings, or any provider while
 
 ### Privacy notes
 
-- Connecting is per account and opt-in. Local-only is the default.
+- Connecting is opt-in, for one account or with `--all`. Local-only is the
+  default.
 - Only allowlisted quota fields are reported. Tokens, emails, paths and raw
   account ids are never sent.
 - The digest key stays in memory for one run and is never written to disk or
@@ -69,8 +71,9 @@ from local state only.
 ### Supported providers
 
 The collector reports a subset of the providers that `ak usage` reads, such as
-Codex, Antigravity (`agy`) and OpenCode Go. Claude, Cursor and Grok are not
-supported yet, even though `ak usage` shows their figures locally. Reporting a
+Codex, Antigravity (`agy`), OpenCode Go and, from AgentKit CLI
+`v3.5.0-beta.15`, Claude. Cursor and Grok are not supported yet, even though
+`ak usage` shows their figures locally. Reporting a
 provider's figures to a gateway waits for a review of that provider's terms and
 data handling. `discover` is the current list. Connecting an unsupported
 provider fails with `subscriptions.unsupported_provider`, and no setting works
@@ -110,13 +113,27 @@ usable sign-in, then asks the gateway to pair the device for that account:
    browser on any device, then confirm the code. This works on a headless
    machine or over SSH, because the browser does not need to run where `ak`
    runs. The sign-in holds only the `subscriptions:report` scope.
-2. **Approve the pairing.** Approve the device in the AgentKit console. The
-   pairing waits 10 minutes for your decision. `ak` never approves it for you.
-   For a provider that sends no account digest, such as agy or OpenCode Go,
-   also link the device to an account in the console.
-3. **Sync.** Run `ak subscriptions sync`. After the first report, `ak usage
+2. **Pair.** The gateway usually connects the device at once. From AgentKit CLI
+   `v3.5.0-beta.15`, `connect` then sends the first report. Sometimes the
+   pairing waits for you instead. The output then names the console page where
+   you decide, and the command to run afterwards. You have 10 minutes. Earlier
+   versions always ask you to approve in the AgentKit console, even when the
+   pairing is already active. With those versions, run `ak subscriptions sync`
+   to send the first report.
+3. **Keep it fresh.** Run `ak subscriptions sync` to report now. `ak usage
    limits` also sends a bounded update for connected providers at most every
-   five minutes, without changing its own output.
+   five minutes, without changing its own output. From `v3.5.0-beta.15`, the
+   desktop app and the `ak config` dashboard do the same in the background after
+   they read your usage limits.
+
+A pairing waits for your decision when:
+
+- the provider reports no stable account id (agy, OpenCode Go) and you have
+  several accounts of it on the gateway, so you choose which one this is;
+- you unlinked this device in the console, or another app already reports for
+  this provider on this device;
+- you reached the gateway's device or account limit; or
+- the gateway asks for approval of every device.
 
 `--url` or `AK_MCP_GATEWAY_URL` points the command at another gateway. If a
 gateway does not serve subscriptions, `connect --gateway` exits 5 with
@@ -131,6 +148,36 @@ grant and refuses it.
 To change an account or switch between local and gateway mode, disconnect
 first, then connect again.
 
+### Connect every provider at once
+
+From AgentKit CLI `v3.5.0-beta.15`, `--all` connects every supported provider
+that returns figures now:
+
+```bash
+ak subscriptions connect --all --gateway
+```
+
+You sign in to the gateway at most once for all of them. Leave out `--gateway`
+to keep every connection on this machine. `--all` cannot be combined with a
+provider name or `--account`.
+
+If several pairings wait, open one of them in the console and select
+**Approve all … from this device**. A pairing that needs you to choose an
+account stays pending, with a link to its page.
+
+The command exits `0` once it has handled every provider, even if some were not
+connected. Read each provider's result in the output, or in
+`data.results[].result` with `--json`:
+
+| Result | Meaning |
+| --- | --- |
+| `connected`, `paired_again` | The provider was connected, or its device was paired again because of a new sign-in or because the earlier pairing was not active. With `--gateway`, the pairing may still wait for you. |
+| `unchanged` | It was already connected, and nothing changed. If it is connected in the other mode or to another gateway, the output names the commands that switch it. |
+| `account_required` | It reports several accounts. Run the listed `connect` command for the one you mean. |
+| `local_only` | It was not read, because usage polling is off for it in your settings or `AGENTKIT_USAGE_LIMITS_LOCAL_ONLY=1` is set. |
+| `unreadable` | It returned no figures. |
+| `failed` | The connection failed. Follow the next step in the output. |
+
 ## Read sync results
 
 `sync` exits 0 when it handled every connection, even when a snapshot waits or
@@ -143,15 +190,14 @@ was dropped. Read each connection's result in the output, or
 - `queued`: the gateway could not be reached or asked to slow down. Only the
   newest snapshot is kept. A snapshot more than a day old is dropped.
 - `sign_in_required` or `grant_unknown`: run the `connect … --gateway` command
-  the result names. It signs in again when needed and pairs the device again,
-  and you approve the new pairing in the console. `grant_unknown` means the
-  gateway does not find the pairing under your current sign-in, because a new
-  sign-in starts a new gateway session. It does not mean the pairing was
-  revoked.
-- `device_not_linked`: the pairing is approved, but the device is not linked
-  to an account yet. This is expected for a provider that sends no account
-  digest. Link the device to an account in the AgentKit console, then run
-  `sync` again.
+  the result names. It signs in again when needed and pairs the device again.
+  Approve the new pairing in the console if the output says it is waiting.
+  `grant_unknown` means the gateway does not find the pairing under your
+  current sign-in, because a new sign-in starts a new gateway session. It does
+  not mean the pairing was revoked.
+- `device_not_linked`: the pairing is active, but this device was unlinked in
+  the AgentKit console, or its account was deleted there. Link the device again
+  in the console, then run `sync` again.
 - `grant_ended`: the pairing was denied, expired or revoked. Follow the
   reconnect command the result names.
 
