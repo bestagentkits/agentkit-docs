@@ -1,0 +1,135 @@
+---
+title: Destructive command guard
+description: Understand which shell commands the destructive-command-guard Hook stops, what it leaves alone, and how to let a blocked command through.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+`destructive-command-guard` is a core Kit Hook. Before a coding agent runs a
+`Bash` or `PowerShell` tool call, it reads the command and stops the call when
+the command would wipe a home directory, a filesystem or drive root, a system
+directory, or a whole disk. Ordinary clean-up inside a project, such as
+`rm -rf ./dist` or `Remove-Item -Recurse .\build`, is not affected.
+
+<Callout type="warning" title="What the Hook can see">
+  The guard reads the command text the agent sends. It cannot see what a
+  script, a build tool, a program, or a remote host does once the command
+  starts. Keep reviewing what the agent asks to run.
+</Callout>
+
+## What it blocks
+
+Each block names one rule, shown as `destructive-command-guard/<rule>`.
+
+| Rule | Blocks |
+| --- | --- |
+| `rm-protected-path` | `rm -r`, `-R`, or `--recursive` on a protected path (below) |
+| `rm-unguarded-variable` | The same, when a variable that is unset or empty turns the path into a protected one, such as `rm -rf "$DIR"/*` |
+| `remove-item-protected-path` | `Remove-Item -Recurse` and its aliases, `cmd /c rd /s`, and `del /s` on a protected path. `-WhatIf` is allowed |
+| `git-clean-protected-path` | `git clean` with `-f`, `-d`, and `-x` or `-X` (and no `-n`) run in a protected directory |
+| `find-delete-protected-path` | `find <protected path> -delete` or `-exec rm`, and `find` or `ls` listing a protected path and piping the results to `xargs rm` |
+| `recursive-permission-protected-path` | `chmod`, `chown`, or `chgrp` with `-R` or `--recursive` on a protected path |
+| `format-disk` | `mkfs*`, `mke2fs`, `wipefs`, `Format-Volume`, `Clear-Disk` |
+| `disk-write` | `dd of=` or a `>` redirect onto a disk device such as `/dev/sda` or `/dev/nvme0n1` |
+| `wsl-unregister` | `wsl --unregister`, which deletes a WSL distribution and its files |
+| `wsl-inline-shell` | An inline shell command such as `bash -c` passed to WSL when its text indicates deletion, overwriting, or recursive permission changes |
+
+A **protected path** is:
+
+- your home directory;
+- a filesystem or drive root: `/`, `C:\`, or Git Bash `/c`;
+- another user's home: `/home/x`, `/Users/x`, `C:\Users\x`, or `/mnt/c/Users/x`;
+- a top-level system directory such as `/etc`, `/usr`, or `/var`;
+- on Windows, `C:\Windows`, `C:\Program Files`, and `C:\ProgramData`.
+
+A trailing `/*` or `/.` counts as the directory itself, so `rm -rf ~/*` is
+treated like `rm -rf ~`.
+
+The guard follows `cd`, `pushd`, and `Set-Location` earlier in the same
+command, variables assigned earlier in the same command, and the environment
+the agent runs with. It also checks commands nested in `bash -c`, `eval`,
+`pwsh -Command`, `-EncodedCommand`, `Invoke-Expression`, and `cmd /c`.
+
+## What it leaves alone
+
+- Recursive deletes of a project folder or temp folder, such as `rm -rf ./dist`
+  or `Remove-Item -Recurse .\build`.
+- Commands that only print, search for, or quote a destructive command, such as
+  `echo "rm -rf ~"` or a commit message that mentions one.
+- A variable guarded with `${VAR:?}`, such as `rm -rf "${DIR:?}"/*`. The shell
+  stops before deleting anything when `DIR` is empty.
+- `Remove-Item -Recurse … -WhatIf`, and `git clean -n` previews.
+
+## If the agent says a command was BLOCKED
+
+A blocked call returns a message like this to the agent:
+
+```text
+BLOCKED: It recursively deletes '~', your home directory.
+  Command: rm -rf ~
+  Rule:    destructive-command-guard/rm-protected-path
+  Next:    delete only the folder you mean with a full literal path inside the project or a temp directory (for example ./build or "$(mktemp -d)"), and guard variables as "${DIR:?}".
+  Only the user can allow it: they start the agent session with AK_ALLOW_DESTRUCTIVE=1 in its environment. The same text inside a command does not count, and an agent never sets it.
+```
+
+The `Rule` line names the rule from the table above, and the `Next` line gives
+a safer form of the command. Under Codex the block is the runtime's JSON deny
+answer; on other runtimes the Hook exits with code `2`.
+
+Work through it in this order:
+
+1. **Read what the command would have removed.** The first line explains why the call was blocked and names the path when one is protected. For `rm-unguarded-variable`, it also shows the path
+   the command becomes when the variable is empty.
+2. **Prefer the safer form.** Ask the agent to name the exact folder inside the
+   project or a temp directory, guard variables as `"${DIR:?}"`, or preview
+   first (`git clean -nxd`, `find …` without `-delete`, `-WhatIf`).
+3. **Run it yourself** when the operation really needs your machine's home,
+   root, or a disk, such as formatting a drive. The guard only reads the agent's
+   tool calls, not commands you type in your own terminal.
+4. **Allow it for one session** only when the agent must run it, as described
+   below.
+
+## Let a blocked command through
+
+Only you can let a blocked command through: start the agent session with
+`AK_ALLOW_DESTRUCTIVE=1` in its environment. The value must be exactly `1`.
+
+```bash
+AK_ALLOW_DESTRUCTIVE=1 claude
+```
+
+In PowerShell, set the variable for the current terminal, start the agent, and
+remove it when you are done:
+
+```powershell
+$env:AK_ALLOW_DESTRUCTIVE = '1'
+claude
+Remove-Item Env:AK_ALLOW_DESTRUCTIVE
+```
+
+Start a new session without the variable as soon as you no longer need it.
+While it is set, every command the guard would block is allowed in that
+session.
+
+These do **not** let a command through:
+
+- `AK_ALLOW_DESTRUCTIVE=1` written inside the command, such as
+  `AK_ALLOW_DESTRUCTIVE=1 rm -rf ~`. The agent writes the command, so it does
+  not count.
+- An `ak config prefs` setting. There is no `hooks.destructive-command-guard`
+  preference at user or project scope, because an agent can run
+  `ak config prefs set` itself. See [Managing Hook
+  preferences](./managing-hook-preferences) for Hooks that do read one.
+
+## Limits
+
+- A command the guard cannot read with confidence, or an error in the guard
+  itself before a rule matches, is allowed (fail-open). This is the same on
+  Claude Code, Codex, and Pi. Once a rule matches, the call is always denied,
+  even if writing the Hook log fails.
+- A quoted `~` (`rm -rf "~"`) is read as your home directory, because the guard
+  cannot tell it apart from `~/"x"`. Use `./~` to name a folder called `~`.
+- Deletion done by a script file, a build tool, or a program the command starts
+  is not seen.
+- The Hook records blocks in the Kit's Hook log (by default, `hooks/.logs/hook-log.jsonl`).
+  `ak activity` does not list blocks yet.

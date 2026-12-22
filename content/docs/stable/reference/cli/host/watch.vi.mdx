@@ -8,11 +8,20 @@ Dùng `ak host watch --detach` để giữ một watcher cho mỗi máy ghi snap
 `host-pressure-reminder` của Engineer Kit đọc. Watcher thứ hai chỉ báo watcher
 đang chạy rồi thoát. Watcher tự dừng sau `--idle-exit` khi không còn process
 runtime agent nào chạy, và `--stop` sẽ dừng nó. `--notify` hiện thông báo
-desktop khi máy vào hoặc ra khỏi `hold` hay `clean`. `--min-free-gb` đặt ngưỡng
-dung lượng trống mà snapshot dùng, kể cả ngưỡng riêng cho từng volume như
-`25,/tmp=5`; mặc định lấy từ `AK_HOST_MIN_FREE_GB`. `AK_HOST_MIN_FREE_GB` không
-hợp lệ khiến mọi lần gọi `ak host watch`, kể cả `--stop`, thoát với mã `2` cho
-tới khi bạn sửa hoặc bỏ biến đó, hoặc truyền `--min-free-gb`.
+desktop khi máy vào hoặc ra khỏi `hold` hay `clean`. `--min-free-gb` và
+`--path` đặt ngưỡng và các volume mà snapshot dùng, mặc định lấy từ
+`AK_HOST_MIN_FREE_GB` và `AK_HOST_PATHS`, nếu không có thì từ `host.min_free_gb`
+và `host.paths` trong `config.yaml` của người dùng; `AK_HOST_THRESHOLDS` hoặc
+`host.thresholds` đặt các mức verdict. Watcher phục vụ cả máy nên không bao giờ
+đọc config của project; `ak host status` và `ak host gate` áp dụng thiết lập của
+project và tự lấy mẫu khi thiết lập đó khác snapshot. Cờ chỉ áp dụng cho watcher
+mới: watcher đang chạy giữ thiết lập của nó cho tới khi bạn chạy
+`ak host watch --stop` rồi `--detach` lại, và Hook của Engineer Kit khởi động
+watcher mà không truyền cờ, nên hãy đặt `host.*` bằng `ak config prefs set` (hoặc
+`AK_HOST_*` ở nơi agent khởi động). Giá trị không hợp lệ trong `config.yaml` chỉ
+gây cảnh báo. `AK_HOST_MIN_FREE_GB` không hợp lệ khiến mọi lần gọi `ak host watch`, kể
+cả `--stop`, thoát với mã `2` cho tới khi bạn sửa hoặc bỏ biến đó, hoặc truyền
+`--min-free-gb`.
 
 Phần help nguyên bản dưới đây giữ nguyên thuật ngữ, cú pháp, tác động và điều kiện thực thi của CLI để đối chiếu chính xác.
 
@@ -28,8 +37,10 @@ A second watcher is a no-op that reports the running pid. --detach starts the wa
 
 --notify shows a desktop notification when the verdict enters hold or clean (repeated at most every 5 minutes while it lasts) and when it recovers: a toast on Windows, Notification Center via osascript on macOS, notify-send on Linux. A failure is logged once and never stops the watcher.
 
+--min-free-gb and --path set the free-space floor and the watched volumes the snapshot verdict uses, as on `ak host status`; they default to AK_HOST_MIN_FREE_GB and AK_HOST_PATHS, else host.min_free_gb and host.paths in the user config.yaml (&lt;AgentKit home&gt;/config.yaml; an invalid value there only warns), and AK_HOST_THRESHOLDS or host.thresholds sets the verdict levels. The watcher serves the whole machine, so it reads only flags, AK_HOST_* and the user config, never a project config, even when started from inside a project; `ak host status` and `ak host gate` apply project settings and sample themselves when theirs differ from the snapshot's. Without a per-volume entry a volume's floor is lowered to a quarter of its size when that is smaller, so a small tmpfs /tmp is not low while it is mostly empty. A running watcher keeps its own settings until `ak host watch --stop` and a new `--detach`, and the Engineer Kit hook starts one without flags, so set host.* with `ak config prefs set` (or AK_HOST_* where agents start); flags apply only to a new watcher.
+
 Effects:
-  Writes only its own files under &lt;AgentKit home&gt;/host: watch.lock, watch.pid, watch.stop, status.json and inbox/*.json. Reads OS counters and the process table; never reaches the network. --stop may end the recorded watcher process if it ignores the stop request.
+  Writes only its own files under &lt;AgentKit home&gt;/host: watch.lock, watch.pid, watch.stop, status.json and inbox/*.json. Reads OS counters, the process table and the host section of &lt;AgentKit home&gt;/config.yaml; never reaches the network. --stop may end the recorded watcher process if it ignores the stop request.
 
 Exit status:
   0   the watcher ran, started, was already running, stopped, or was not running
@@ -46,7 +57,7 @@ ak host watch [flags]
   ak host watch --detach
   ak host watch --stop
   ak host watch --detach --notify
-  ak host watch --interval 10s --idle-exit 1h
+  ak host watch --interval 10s --min-free-gb 25,/tmp=2 --path . --path /tmp
 ```
 
 ### Options
@@ -57,9 +68,10 @@ ak host watch [flags]
       --idle-exit duration      Exit after this long with no agent runtime process alive (at least 1m) (default 30m0s)
       --interval duration       Time between snapshots (1s-5m) (default 5s)
       --json                    Emit machine-readable JSON (implies --no-interactive)
-      --min-free-gb 25,/tmp=5   Free-space floor in GB below which the verdict is clean, optionally per volume: 25,/tmp=5 (default from AK_HOST_MIN_FREE_GB) (default "25")
+      --min-free-gb 25,/tmp=5   Free-space floor in GB below which the verdict is clean, optionally per volume: 25,/tmp=5 (default from AK_HOST_MIN_FREE_GB or host.min_free_gb) (default "25")
       --no-interactive          Disable interactive prompts (CI-safe)
       --notify                  Show a desktop notification when the host enters or leaves hold or clean
+      --path stringArray        Volume to watch for free space (repeatable; replaces the defaults; default from AK_HOST_PATHS or host.paths)
   -q, --quiet                   Suppress non-error output on stderr
       --stop                    Stop the running watcher
   -V, --verbose                 Extra diagnostic output on stderr (loses to --quiet)

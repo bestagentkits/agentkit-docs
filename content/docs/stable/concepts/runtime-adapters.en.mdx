@@ -232,7 +232,7 @@ surfaces differ:
 | Grok Build | Signed registry Kit target with native projection. Rules, Skills, agents, and supported Hooks go below `<project>/.grok` or `${GROK_HOME:-~/.grok}`; lifecycle metadata stays separately below `<project>/.agentkit/adapters/grok/<kit>` or `${AGENTKIT_HOME:-~/.agentkit}/adapters/grok/<kit>`. Kit hook scripts get runnable copies below `.grok/hooks/scripts/`, beside the hooks, so a hook's `require('../scripts/...')` resolves; install and refresh keep them current and uninstall removes them. Commands and unsupported exports remain inactive sidecars. Explicit local-source installs remain available for development and CI. |
 | Pi | Source-registered `--target pi` Kit projection. `ak setup --adapter` and onboard `--target` list `pi` as an emitter-only Kit target. Project installs write portable `ak-<slug>` Skills below `.pi/skills/`, remapped Agents below `.pi/agents/`, owned rules below `.pi/rules/`, and first-party extensions below `.pi/extensions/`. Conditional global installs write directly under the active Pi coding-agent profile. Pi remains a spike for dispatch: no `ak run --target pi`, no complete harness wrapper, no `.pi/commands/`, and inactive sidecars stay under lifecycle ownership. Pi keeps its native TUI footer by default; AgentKit calls `setFooter` only when an explicit non-`none` `statuslineMode` is supplied. |
 | Oh My Pi | Native install target for project or user scope, plus non-interactive Skill dispatch through `ak run --target omp`. Skills, Agents, rules, and Kit instructions use OMP-native discovery surfaces; unsupported exports remain inactive sidecars. Oh My Pi owns its configured backend and credentials. |
-| OpenCode | Native projection (Production, beta channel). Skills, Agents, and commands go below `<project>/.opencode/` or `$XDG_CONFIG_HOME/opencode` (default `~/.config/opencode`, override `AGENTKIT_OPENCODE_HOME`), and rules merge into one marker-bounded Kit section of `AGENTS.md`; uninstall removes only that section. Agents project as `mode: subagent` without a model, so the session or `opencode.json` model applies. From `v3.3.0-beta.17`, Kit MCP servers merge into the project or global `opencode.json` with per-server ownership. From `v3.3.0-beta.20`, Hooks run on OpenCode 2.x through an AgentKit-owned plugin in `plugins/agentkit-<kit>/`. Hooks on OpenCode 1.x, the status line, output styles, schemas, and scripts stay inactive sidecars. OpenCode also loads `.claude/skills` and `.agents/skills`, so a same-named Claude Code or Codex Skill is offered twice; the install warns and touches neither. |
+| OpenCode | Native projection (Production, beta channel). Skills, Agents, and commands go below `<project>/.opencode/` or `$XDG_CONFIG_HOME/opencode` (default `~/.config/opencode`, override `AGENTKIT_OPENCODE_HOME`), and rules merge into one marker-bounded Kit section of `AGENTS.md`; uninstall removes only that section. Agents project as `mode: subagent` without a model, so the session or `opencode.json` model applies. From `v3.3.0-beta.17`, Kit MCP servers merge into the project or global `opencode.json` with per-server ownership. From `v3.3.0-beta.20`, Hooks run on OpenCode 2.x through an AgentKit-owned plugin in `plugins/agentkit-<kit>/`. Hooks on OpenCode 1.x, the status line, output styles, schemas, and scripts stay inactive sidecars. OpenCode also loads `.claude/skills` and `.agents/skills`, so a same-named Claude Code or Codex Skill is offered twice; a project install warns with the overlapping path and touches neither. |
 
 ### Pi projection and discovery
 
@@ -291,18 +291,40 @@ and other unsupported Kit surfaces stay inactive under
 `.agentkit/adapters/omp/<kit>/sidecars/` instead of being projected as native
 OMP behavior.
 
+OMP injects a rule marked `alwaysApply: true` into every request and lists a rule
+with only a `description` in its rulebook, where the agent reads it on demand
+through `rule://<name>`. From AgentKit CLI `v3.4.0-beta.19`, the default
+projection (`selective`) applies to plain Kit rules, those without frontmatter
+of their own: AgentKit keeps only the short rules a Kit marks as always needed
+in the first group and gives every other plain rule a description from its
+heading and first paragraph, so it loads on demand while the fixed per-request
+context drops (about 4.5 KB plus short descriptions instead of 17.8 KB for the
+Engineer Kit). A rule whose author already sets `alwaysApply`, `globs`, a
+stream condition or a description keeps those keys; a rule that explicitly
+turns itself off (for example `alwaysApply: false` with an empty description)
+stays unloaded, as its author wrote it.
+To inject every plain rule as before, run
+`ak config prefs set omp.rules_always_apply all` (add `--scope project` for one
+project) and then re-project the rules with
+`ak kit refresh <kit> --target omp --yes`, or
+`ak kit refresh <kit> --target omp --global --yes` for a global install; set it
+back to `selective` to return to the default. A global install reads only the
+user-scope value.
+
 Installation and dispatch are separate routes. `ak kit init ... --target omp`
 creates the discoverable Kit projection; `ak run <kit>/<skill> --target omp`
 runs one resolved Skill through the local OMP CLI without replacing that
 installed inventory or changing the `<kit>/<skill>` selector.
 
-Trusted project OMP also discovers project `.agents/skills`. If canonical forms
-such as `ak-advise` and `ak-advise` collide, a project OMP install in
-`.omp/skills` shadows the project `.agents/skills` copy. When you use a global
-OMP install from that trusted project, the project `.agents/skills` copy shadows
-the OMP profile copy. `ak kit init --target omp` warns and continues: it still
-emits OMP content, does not delete or rewrite either Skill, does not alter
-`.agents` or OMP settings, and does not require `--force` or return exit `6`.
+OMP also discovers `.agents/skills`, both in trusted projects and in your home
+directory, but its own `.omp/skills` and profile Skills always win a name
+collision. A Codex copy therefore never shadows an OMP copy. A global OMP
+install reports nothing about `.agents/skills`, whichever directory you run it
+from. A project OMP install that finds same-named Codex Skills in the project's
+`.agents/skills` prints a warning naming that directory; OMP still uses its own copy.
+Either way the install continues: it still emits OMP content, does not delete or
+rewrite either Skill, does not alter `.agents` or OMP settings, and does not
+require `--force` or return exit `6`.
 
 Native Grok exec-form command Hooks use the owned
 `agentkit-grok-envelope-shim.cjs` launcher to add the Claude-shaped fields and
@@ -422,11 +444,11 @@ Package availability is release-bound; installation does not prove dispatch or l
 | Grok / Oh My Pi | Yes | Yes / Yes | Yes | Yes | Provider authentication is runtime-owned |
 | Pi | Yes | Yes / Yes | Yes | No | Emitter target; orchestration is separate |
 | Cloud Harness (`cloud-harness`) | Yes (distribution-only) | No / No | No | No | Signed package published for the Cloud Harness MCP harness; `ak` rejects it as a local install target |
-| AGY | No | No / Yes | No | No | Global-only Skill and optional Agent export; signed Claude Code package source; no project, Hook or MCP projection |
+| AGY | No | From `v3.4.0-beta.3` / Yes | No | No | [Project and global Skill and Agent projection](../guides/installing-kits#antigravity) from the signed Claude Code package. Hooks and MCP are unsupported. |
 | Portable | No | Export with `--out` | No | No | Standalone files; no installed runtime lifecycle |
 | OpenCode | From `v3.3.0-beta.1` | Yes / Yes | Setup only | Yes | Beta channel from `v3.3.0-beta.15` (Production). Older builds require a local Kit source. MCP servers merge into `opencode.json` from `v3.3.0-beta.17`; Hooks run on OpenCode 2.x from `v3.3.0-beta.20`. |
 
-AGY is not a full refresh peer. Its global export and ownership cleanup do not imply `ak run --target agy` support. Setup target choices exclude export-only targets. `cloud-harness` is likewise not a `kit init`, setup, or `ak run` target; the Cloud Harness MCP harness consumes its signed package directly. No fresh live provider canary is claimed by this matrix.
+Use `ak kit refresh <kit> --target agy` for installed AGY projections. Launch Agents with Antigravity CLI. Setup target choices exclude export-only targets. `cloud-harness` is likewise not a `kit init`, setup, or `ak run` target; the Cloud Harness MCP harness consumes its signed package directly. No fresh live provider canary is claimed by this matrix.
 
 `hooksDeferred` is a subset of `hooksDropped`: the harness bridge defers that subscription, which does not mean the runtime cannot express it. Read the summary to distinguish deferred from unsupported groups.
 

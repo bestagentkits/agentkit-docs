@@ -85,14 +85,16 @@ $ak-worktree "Create an isolated docs worktree for launch-brief validation. Use 
 | `list` | Lists known worktrees and branches | Read-only; use before removal. |
 | `status` | Reports health, dirty state, base branch, and ahead/behind counts | Read-only; use before handoff or cleanup. |
 | `create [project] <feature>` | Creates a branch and worktree; may fetch a remote branch and copy environment templates | Run with `--dry-run` first and approve the exact path and branch. |
-| `remove <name-or-path>` | Force-removes the matched worktree, then tries `git branch -d` | Destructive; approve one exact non-main worktree and inspect dirty state first. |
+| `remove <name-or-path> [--force]` | Removes a matched clean worktree, then tries `git branch -d`; refuses changed, untracked, or ignored files with `WORKTREE_DIRTY` unless `--force` is passed | Run `remove ... --dry-run` first to list any files removal would lose, approve one exact non-main worktree, and approve `--force` separately. |
 | `prune` | Removes stale Git worktree metadata | Run `prune --dry-run` before applying. |
 
 Creation options are `--prefix <type>`, `--base <branch>`,
 `--checkout-submodules`, `--no-prefix`, `--worktree-root <path>`, `--json`,
 `--dry-run`, and the legacy `--env <files>`. Standard prefixes are `feat`,
 `fix`, `refactor`, `docs`, `test`, `chore`, and `perf`. `--no-prefix` preserves
-an approved exact branch name, including case and slash segments.
+an approved exact branch name, including case and slash segments. For `remove`,
+`--dry-run` lists the changed, untracked, and ignored files a removal would
+lose, and `--force` discards them.
 
 ## Understand the stages
 
@@ -119,14 +121,17 @@ an approved exact branch name, including case and slash segments.
 <Callout type="warn" title="Creation and cleanup have different authority">
   Permission to create one isolated worktree does not authorize dependency
   installation, a remote fetch, submodule checkout, copying a real secret file,
-  force-removing another worktree, deleting a branch, pruning metadata,
-  committing, pushing, or opening a pull request. Approve each required effect
-  and exact target separately.
+  removing or force-removing another worktree, deleting a branch, pruning
+  metadata, committing, pushing, or opening a pull request. Approve each
+  required effect and exact target separately.
 </Callout>
 
 The helper warns about a dirty source checkout but does not make that work safe
-automatically. `remove` uses forced worktree removal; uncommitted work in the
-target can be lost. Never select removal from a broad or ambiguous match.
+automatically. By default, `remove` is safe against dirty checkouts: it refuses
+a worktree with changed, untracked, or ignored files (`WORKTREE_DIRTY`) and
+lists them; only `--force` discards those files. Run `remove ... --dry-run`
+first to inspect what would be lost, and never select removal from a broad or
+ambiguous match.
 
 ## Verify outputs and evidence
 
@@ -141,8 +146,9 @@ A successful creation should report:
   task.
 
 For audits, review `currentWorktree`, normalized `worktrees`, dirty details,
-and ahead/behind values. For prune, review `entries`. For removal, confirm the
-reported path and whether the branch was deleted or kept.
+and ahead/behind values. For prune, review `entries`. For removal, review
+`uncommittedChanges` in a `--dry-run` preview or `WORKTREE_DIRTY` error, and
+confirm the reported path and whether the branch was deleted or kept.
 
 ## Troubleshoot and respect limits
 
