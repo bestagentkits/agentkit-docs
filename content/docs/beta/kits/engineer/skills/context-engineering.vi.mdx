@@ -96,7 +96,8 @@ mỗi task, thời lượng task trung bình, chi phí ước tính cho lần th
 và số bước agent trung bình. Trước hết yêu cầu success đủ cho task. Sau đó so
 sánh chi phí per first-attempt success và duration. Dùng raw cost để lập ngân
 sách và steps để chẩn đoán lãng phí. Đừng gộp metric tương quan thành một điểm.
-Trường thiếu vẫn unknown; không có ranking cứng hay tự đổi model.
+Trường thiếu vẫn unknown; không có ranking cứng hay tự đổi model. Phần
+[Đo hiệu quả từ outcome](#đo-hiệu-quả-từ-outcome) định nghĩa từng metric.
 
 ### Analyzer cục bộ tùy chọn
 
@@ -128,6 +129,101 @@ production.
    đã duyệt.
 6. **Skill kiểm tra chất lượng.** Probe kiểm tra factual recall, artifact,
    continuation và decision rationale thay vì chỉ tin mức giảm token.
+
+## Đo hiệu quả từ outcome
+
+### Tách riêng bốn đại lượng
+
+Số liệu ở một dòng không thể thay cho dòng khác:
+
+| Đại lượng | Đo cái gì | Dùng để |
+| --- | --- | --- |
+| Context headroom | Context window đã xác minh trừ số token mà request hiện tại đang chiếm | Quyết định bước tiếp theo có vừa không, hay đã đến lúc checkpoint |
+| Token tích lũy của task | Mọi token đã dùng qua các lần gọi, agent và lần thử lại | Phân bổ budget cho task |
+| Quota của provider | Giới hạn theo chu kỳ của riêng từng provider | Điều tiết nhịp độ và lịch chạy |
+| Chi phí bằng tiền | Hóa đơn, hoặc ước tính theo bảng giá có ghi ngày | So sánh mức chi |
+
+Compaction giải phóng headroom nhưng không hoàn lại token đã dùng cho task. Input
+lấy từ cache vẫn chiếm window dù được tính phí khác.
+
+### Đọc bốn metric chọn model
+
+Cả bốn metric chỉ tính lần thử đầu tiên. Các lần thử lại được báo cáo riêng và
+không bao giờ biến lần thử đầu thất bại thành thành công.
+
+| Metric | Định nghĩa | Điều cần lưu ý |
+| --- | --- | --- |
+| Chi phí trung bình mỗi task | Tổng chi phí của các lần thử đầu ÷ số lần thử đầu | Gồm cả lần thất bại |
+| Thời lượng trung bình mỗi task | Trung bình thời lượng của các lần thử đầu | Thời gian thực tế và thời gian decode không thay thế cho nhau |
+| Chi phí ước tính cho mỗi lần thử đầu thành công | Tổng chi phí của các lần thử đầu ÷ số lần thử đầu thành công | Không phải chi phí trung bình của riêng các lần thành công, cũng không phải dự báo cho việc thử lại đến khi thành công |
+| Số bước agent trung bình | Trung bình số bước của các lần thử đầu | Cho thấy vòng lặp và lãng phí, không cho biết kết quả đúng hay sai |
+
+Ví dụ, ba lần thử đầu tốn $0.20, $0.40 và $0.10, trong đó lần $0.40 thất bại. Chi
+phí trung bình mỗi task là $0.70 ÷ 3, khoảng $0.23. Chi phí ước tính cho mỗi lần
+thử đầu thành công là $0.70 ÷ 2 = $0.35.
+
+Hãy đặt mức success tối thiểu cho task trước khi so sánh chi phí hay tốc độ. Mức
+này là chính sách của bạn: Skill không đưa ra giá trị mặc định, và một cấu hình rẻ
+nhưng dưới mức tối thiểu thì không phải là ứng viên.
+
+### So sánh các lần chạy tương ứng
+
+Hai giá trị trung bình chỉ so sánh được khi chúng mô tả cùng một công việc. Hãy
+dùng cùng task ID và trial ID cho mỗi cấu hình, đồng thời ghi lại:
+
+- model, mức reasoning effort và harness;
+- phiên bản benchmark, nguồn, ngày và giới hạn khi chạy;
+- định nghĩa của success, thời lượng và bước;
+- đơn vị tiền tệ, nguồn giá, và chi phí cache cùng tool có được tính hay không.
+
+Công cụ tổng hợp benchmark từ chối so sánh các lần chạy có phương pháp được ghi
+lại khác nhau. Khi phương pháp khớp nhau, nó tính lại mọi metric trên các task và
+trial mà các cấu hình cùng có, rồi liệt kê phần đã loại. Kết quả là một danh sách
+rút gọn, không phải người thắng cuộc, và công cụ không bao giờ tự đổi model.
+
+### Đọc null là chưa biết
+
+`null` nghĩa là thiếu bằng chứng, không bao giờ có nghĩa là bằng 0, an toàn hay đã
+đạt.
+
+| Output | Khi nào là `null` |
+| --- | --- |
+| Trung bình chi phí, thời lượng hoặc số bước của benchmark | Ít nhất một lần thử đầu thiếu giá trị đó |
+| Chi phí ước tính cho mỗi lần thử đầu thành công | Không có lần thử đầu nào thành công, hoặc thiếu giá trị chi phí hay success |
+| Mức sử dụng context | Bạn chưa cung cấp token limit đã xác minh |
+| `health_score`, `degradation_risk`, `poisoning_risk` | Luôn luôn, trong phân tích context schema version 2 |
+| `quality_score` của bản nén | Chưa có grade từ bên ngoài; `quality_status` là `ungraded` |
+
+Bản nén vẫn ở trạng thái chưa chấm cho đến khi bạn cung cấp probe đã được review và
+file grade. File grade nêu tên người hoặc model chấm và chứa hash của đúng source,
+summary và probe, nên không thể dùng lại grade khi một trong số đó thay đổi. Trùng
+từ không phải là grade: summary ghi "Do not keep TLS verification enabled" chứa mọi
+từ của câu gốc "Keep TLS verification enabled" nhưng mang nghĩa ngược lại.
+
+### Cắt bớt output mà không mất exit status
+
+Trong Bash, `command | tail` trả về status của `tail`, nên một lần kiểm tra thất bại
+có thể trông như thành công. Ưu tiên giới hạn output của chính runtime khi nó giữ
+được exit status. Nếu không, hãy lưu toàn bộ log, hiển thị phần cuối và trả về
+status ban đầu:
+
+```bash
+bash -c '
+  log=$(mktemp "${TMPDIR:-/tmp}/check.XXXXXX")
+  status=0
+  "$@" >"$log" 2>&1 || status=$?
+  tail -n 40 "$log"
+  printf "exit_code=%s full_log=%s\n" "$status" "$log"
+  exit "$status"
+' _ your-command --its-flag
+```
+
+Nếu các dòng cuối không cho thấy lỗi, hãy tìm trong log đã lưu trước khi kết luận.
+Che secret trước khi chia sẻ log, và xóa log khi không còn cần.
+
+Các file `references/model-selection.md`, `references/evaluation.md`,
+`references/context-compression.md` và `references/session-protocol.md` của chính
+Skill chứa đầy đủ định dạng input và quy tắc.
 
 ## Giữ context và credential an toàn
 
