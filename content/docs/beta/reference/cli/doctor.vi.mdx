@@ -192,24 +192,72 @@ phủ user scope và project scope của thư mục hiện tại. Với project 
 Claude home, nơi Claude Code ghi một bản cài project được thực hiện mà không có
 `CLAUDE_CONFIG_DIR` của project.
 
-Khi lệch, check cảnh báo rằng Claude Code vẫn nạp một bản cache cũ và nêu cách
-sửa cho từng plugin:
+Khi lệch, check cảnh báo rằng Claude Code vẫn nạp một bản cache cũ và nêu, cho
+từng plugin, lệnh `ak kit refresh` chạy lại bước kích hoạt plugin. Các bản phát
+hành trước nêu lệnh `claude plugin update`; dạng này có từ AgentKit CLI
+`v3.5.0-beta.14`. Với plugin user, lệnh có dạng:
 
 ```bash
-claude plugin update ak-<kit>@agentkit-local --scope <user|project>
+ak kit refresh <kit> --target claude-code --global --switch-to-plugin
 ```
 
-Chạy lệnh cập nhật cho project scope từ thư mục project. Khi lệnh cập nhật cần
-trỏ tới một Claude home khác, ví dụ `<project>/.claude` hoặc một
-`AGENTKIT_CLAUDE_HOME` tuỳ chỉnh, bước sửa nêu giá trị `CLAUDE_CONFIG_DIR` cần
-đặt. Sau đó khởi động lại Claude Code để nạp plugin đã cập nhật.
+Lệnh cho plugin project không có `--global`; chạy lệnh đó từ thư mục project mà
+bước sửa nêu. Bạn không tự chạy `claude`: lệnh refresh chạy nó, và cũng cập nhật
+bản ghi project đã cũ trong registry của Claude home. Bước sửa không bao giờ yêu
+cầu bạn đặt `CLAUDE_CONFIG_DIR`. Sau đó khởi động lại Claude Code để nạp plugin
+đã cập nhật.
+
+Với Kit cài từ nguồn local, lệnh thêm `--local`; khi đó refresh đọc thư mục kits
+từ `AGENTKIT_KITS_DIR` hoặc `./kits`, nên hãy đặt một trong hai nếu Kit của bạn
+nằm ở chỗ khác. Không có `--local`, refresh lấy Kit từ registry từ xa và có thể
+cài một bản phát hành Kit mới hơn bản đã ghi. Xem [`ak kit refresh`](./kit/refresh)
+để biết cú pháp chính xác.
 
 Với `--json`, `details.drifts[]` liệt kê Kit, plugin reference, scope, phiên bản
 đã ghi và đã emit, đường dẫn registry và manifest, cùng lệnh sửa;
 `details.remediation` mang reason `claude_code.plugin_version_drift` và các
 `steps`. Phiên bản khớp, plugin bị tắt, thiếu bản ghi hoặc registry không đọc
 được thì không tạo finding. Cảnh báo này không đổi `healthy`, và `--fix` không
-chạy lệnh cập nhật.
+chạy lệnh refresh.
+
+### Kiểm tra plugin Claude Code chưa được kích hoạt
+
+```bash
+ak doctor --check claude_plugin_activation_pending
+```
+
+Từ AgentKit CLI `v3.5.0-beta.14`, check chỉ đọc
+`claude_plugin_activation_pending` tìm các plugin Claude Code của
+AgentKit mà một lần chạy trước đã ghi và bật nhưng chưa kích hoạt được, ví dụ vì
+`ak` không chạy được CLI `claude`. `plugin.json` của plugin đã được emit và
+settings của scope đã bật nó, nhưng không registry nào của Claude Code ghi nhận
+nó, nên Claude Code không nạp plugin.
+
+Check bao phủ user scope và project scope của thư mục hiện tại. Một bản ghi trong
+bất kỳ registry nào check đọc đều được tính là đã kích hoạt:
+
+- **User scope** đọc registry của Claude home và, khi bạn export
+  `CLAUDE_CONFIG_DIR` trỏ tới một thư mục khác, cả registry của thư mục đó.
+- **Project scope** đọc `<project>/.claude/plugins/installed_plugins.json` và
+  registry của Claude home.
+
+Với mỗi plugin còn chờ, check cảnh báo và nêu lệnh `ak kit refresh ...
+--switch-to-plugin` chạy lại bước kích hoạt, theo cùng quy tắc về scope và nguồn
+local như check lệch phiên bản ở trên, rồi đến bước khởi động lại Claude Code.
+
+Khi `AGENTKIT_CLAUDE_HOME` đang được đặt, `ak` không chạy `claude`, nên một lần
+refresh trong cùng môi trường sẽ dừng lại ở đúng bước đó. Khi ấy cảnh báo không
+nêu lệnh nào: hãy bỏ đặt `AGENTKIT_CLAUDE_HOME`, hoặc chạy `ak` ở nơi biến này
+không được đặt và `claude` dùng Claude home mà plugin được ghi vào, rồi chạy lại
+lệnh cài hoặc refresh plugin.
+
+Với `--json`, `details.pending[]` liệt kê Kit, plugin reference, scope, thư mục
+project, đường dẫn settings và manifest, các registry không có bản ghi, cùng lệnh
+sửa, để trống khi `AGENTKIT_CLAUDE_HOME` đang được đặt. `details.remediation`
+mang reason `claude_code.plugin_activation_pending` và các `steps`. Plugin bị
+tắt, plugin chưa có `plugin.json` được emit, plugin đã được ghi trong bất kỳ
+registry nào check đọc, hoặc settings hay registry không đọc được thì không tạo
+finding. Cảnh báo này không đổi `healthy`, và `--fix` không chạy lệnh refresh.
 
 ## Áp dụng bản sửa an toàn
 
