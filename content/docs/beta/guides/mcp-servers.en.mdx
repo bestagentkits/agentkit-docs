@@ -1,0 +1,211 @@
+---
+title: Set up MCP servers for Claude Code and Codex
+description: Add, list and verify MCP servers with ak mcp for Claude Code and Codex, and understand servers that are pending approval, disabled or blocked by policy.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+An MCP server gives a coding agent extra tools. Claude Code and Codex each keep
+their own list of servers, in different files and formats. `ak mcp` reads both
+lists, edits the Claude-style JSON files, copies local servers to Codex, and
+checks that a server really answers.
+
+This guide takes one server from configuration to a passing check in both
+runtimes. For every flag and output field, see the
+[`ak mcp` reference](../reference/cli/mcp).
+
+## Know which file each runtime reads
+
+| Runtime | File | How to edit it |
+| --- | --- | --- |
+| Claude Code, one project | `<project>/.mcp.json` | `ak mcp add` (its default target) |
+| Claude Code, all your projects | `~/.claude.json` | `claude mcp add --scope user` |
+| Codex | `~/.codex/config.toml`, or `$CODEX_HOME/config.toml` | `ak mcp link`, `codex mcp add`, or by hand |
+
+<Callout type="warning" title="User servers: check with Claude Code itself">
+  `ak mcp` does not read servers in `~/.claude.json`, so a server you added with
+  `claude mcp add --scope user` is missing from `ak mcp list`. The reverse also
+  happens: `ak mcp` reads `~/.claude/.mcp.json` and the `mcpServers` key of
+  `~/.claude/settings.json`, but Claude Code may not load servers from those two
+  files. Run `claude mcp list` to see what Claude Code loads.
+</Callout>
+
+## Add a server to a project
+
+Run this from the project root:
+
+```bash
+ak mcp add memory --command npx --arg -y --arg @modelcontextprotocol/server-memory
+```
+
+The command writes `<project>/.mcp.json` straight away. There is no preview.
+Repeat `--arg` once per argument, in order. If the name already exists, its
+command and arguments are replaced.
+
+If the server needs a key, do not pass the value with `--env`: it lands in your
+shell history and in a file you may commit. Add a reference to `.mcp.json`
+instead, and export the variable before you start Claude Code:
+
+```json
+{
+  "mcpServers": {
+    "example": {
+      "command": "npx",
+      "args": ["-y", "your-mcp-package"],
+      "env": { "EXAMPLE_API_KEY": "${EXAMPLE_API_KEY}" }
+    }
+  }
+}
+```
+
+### Add a remote server
+
+`ak mcp add` writes only servers that start a local command. Add a remote server
+to `.mcp.json` by hand:
+
+```json
+{
+  "mcpServers": {
+    "docs-remote": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${DOCS_MCP_TOKEN}" }
+    }
+  }
+}
+```
+
+## Approve and verify it in Claude Code
+
+A new project server starts as pending, because Claude Code asks before it runs
+a command that came with a repository:
+
+```bash
+ak mcp list
+```
+
+```text
+[i] MCP servers (1)
+memory                   project mcp.json /path/to/project/.mcp.json  (pending Claude approval)
+```
+
+1. Read the server's command and arguments with `ak mcp show memory`.
+2. Verify it by name. This starts the server even while it is pending:
+
+   ```bash
+   ak mcp verify memory --harness claude --timeout 30s
+   ```
+
+   The default timeout is three seconds. A first `npx` run also downloads the
+   package, so give it longer.
+3. Start `claude` in the project and approve the server when asked.
+4. Run `claude mcp list` to confirm that Claude Code connects.
+
+<Callout type="warning" title="Verify runs the server">
+  `ak mcp verify` starts the configured command, or contacts the remote URL. It
+  never asks first. Verify only servers you trust.
+</Callout>
+
+A passing check means the server answered the MCP `initialize` request. It does
+not call a tool, so it does not prove that an API key works.
+
+For a server that starts a local command, `ak mcp verify` also passes a
+`${NAME}` reference in `env` as literal text, while Claude Code replaces it with
+the variable's value. A server that checks its key at startup can therefore fail
+here and still work in Claude Code. Use `claude mcp list` to decide.
+
+## Set up the same server for Codex
+
+Preview the copy, then apply it:
+
+```bash
+ak mcp link --to codex --source .mcp.json
+ak mcp link --to codex --source .mcp.json --apply
+```
+
+`--apply` backs up an existing `config.toml`, then adds or updates the servers.
+Servers that exist only in Codex are kept. Without `--source`, the command
+copies every Claude server that `ak mcp` finds, not only this project's.
+
+Two things are not copied, and the output warns about both:
+
+- **Environment values.** Codex does not pass your whole shell environment to a
+  server. List the variable names it may forward in `env_vars`:
+
+  ```toml
+  [mcp_servers.example]
+  command = "npx"
+  args = ["-y", "your-mcp-package"]
+  env_vars = ["EXAMPLE_API_KEY"]
+  ```
+
+- **Remote servers.** Add them by hand. Name the variable that holds the token,
+  not the token itself:
+
+  ```toml
+  [mcp_servers.docs-remote]
+  url = "https://mcp.example.com/mcp"
+  bearer_token_env_var = "DOCS_MCP_TOKEN"
+  ```
+
+Then check the Codex side:
+
+```bash
+ak mcp verify --harness codex --timeout 30s
+codex mcp list
+```
+
+When both runtimes define the same name, `ak mcp verify <name>` picks Claude and
+warns you. Pass `--harness codex` to check the other one.
+
+## Understand skipped servers
+
+`ak mcp verify` without a name skips servers that their runtime would not start.
+Skipped servers do not make it fail, so `0 passed, 0 failed` still exits `0`.
+Read the skipped lines before you treat the run as a success.
+
+| State | Cause | Verify by name | How to change it |
+| --- | --- | --- | --- |
+| Pending approval | A project server you have not approved in Claude Code | Starts it | Approve it in Claude Code |
+| Disabled in Claude Code | The name is in `disabledMcpjsonServers` | Starts it | Remove the name from the file that `ak mcp list` shows |
+| Disabled in Codex | `enabled = false` in its `config.toml` table | Starts it | Remove that line or set it to `true` |
+| Blocked by policy | `deniedMcpServers`, `allowedMcpServers` or a setting your administrator manages | Fails without starting it | Change the setting that `ak mcp list` names, or ask your administrator |
+
+### Servers managed by your organization
+
+An administrator can restrict MCP servers for everyone on a machine. When a
+`managed-mcp.json` file is present, Claude Code loads only the servers
+administrators provide, and `ak mcp list` shows the others as disabled. `ak mcp add`
+can still write a blocked server to your file. It exits `0` and warns that Claude
+Code will not load it.
+
+Policies delivered from claude.ai cannot be read on your machine, so a server
+they block can still look enabled in `ak mcp list`. See
+[Claude MCP policy](../reference/cli/mcp/list#claude-mcp-policy) for the full
+rules.
+
+## Fix a failed check
+
+| Message | What to do |
+| --- | --- |
+| `server exited before MCP initialize response` | Run the server's command yourself to see its error. For Codex, check that `env_vars` lists every variable the server needs. |
+| `timeout after …` | Try again with a longer `--timeout`. |
+| `references environment variable …, which is not set` | A remote server's URL or header needs the variable. Export it in the shell where you run `ak`. |
+| `refused authorization (HTTP 401)` | Check the token. A server that needs a browser sign-in always fails here, even when it works in the runtime. |
+| `blocked by Claude Code MCP policy` | Nothing was started. Change the setting named in the message. |
+| `mcp server "…" not found` (exit `5`) | Run `ak mcp list` from the project root, and check the name and `--harness`. |
+
+## Remove a server
+
+```bash
+ak mcp remove memory
+```
+
+This removes the entry from the project's `.mcp.json` only. If you linked the
+server to Codex, also run `codex mcp remove memory`.
+
+## Related pages
+
+- [`ak mcp verify`](../reference/cli/mcp/verify): every check and message
+- [`ak mcp link`](../reference/cli/mcp/link): what is copied to Codex
+- [Secrets vault](./secrets-vault): keep API keys out of configuration files
