@@ -1,0 +1,51 @@
+---
+title: "ak mcp gateway device run"
+description: "Send the API Vault calls routed to this machine (foreground)"
+generated: true
+---
+
+Long-polls the gateway for calls routed to this device. For each one it verifies the gateway's signed grant against the pinned grant keys (capability http.request only, this gateway as issuer, this device and key, your sign-in, time, single use (remembered across restarts), the job id, the destination and path template, the body digest, the secret scope) and refuses anything else. It checks that your local AK Vault will release the credential (the scope, the entry and an ak secrets grant; the first use raises an `ak secrets approve` request), confirms the start, and only then reads the credential in this process (an allow-host list applies). A grant whose placement is none carries no credential, so neither AK Vault nor an allow-host list sees it: the gateway's signed destination alone decides where it goes. It sends exactly the one HTTPS request with no redirect and the grant's timeout, strips the credential in every encoding from the answer, caps it and posts it. A personal grant is refused when this machine's AK Vault syncs with a workspace's shared vault (--workspace-vault), and an organization grant when it syncs with none. It never runs a program, never sends a call anywhere else, and backs off while the gateway is unreachable; an expired sign-in stops it. Events go to stderr, one line each, without values, headers or bodies. It runs in the foreground until Ctrl-C (SIGINT) or SIGTERM, finishing the report of the call in hand. To keep it running, start it under a service manager you control, for example a systemd user unit with `ExecStart=ak mcp gateway device run` and `Restart=on-failure`, or a launchd agent; ak installs none, and one runner per device is enough (a second one is refused by the gateway's poll lease). An unattended runner needs a vault that opens without a prompt (the keychain backend); a file vault asks its passphrase on this terminal at start.
+
+**Effects:** Long-running. Sends REST requests the gateway grants, with credentials from the local AK Vault; writes the ak secrets audit ledger and may update AGENTKIT_HOME/state/mcp-gateway-api-device-key.json (0600).
+
+### Usage
+
+```bash
+ak mcp gateway device run [flags]
+```
+
+Global flags, output modes, and the base exit codes (`0`–`2`) are shared by every command — see [CLI conventions](../cli-conventions). The sections below list only what is specific to this command.
+
+### Flags
+
+| Flag | Description |
+| --- | --- |
+| `--refresh-keys` | Pin the gateway's current grant keys again before running (shows the key ids; confirm on a terminal or pass --yes) |
+| `--wait int` | Seconds each long poll waits for a call (1 to 20) (default 20) |
+| `--workspace-vault stringArray` | Map an organization workspace to the shared vault this machine syncs (&lt;workspace>=&lt;vault id>); repeatable |
+
+### Inherited flags
+
+| Flag | Description |
+| --- | --- |
+| `--claude-home string` | Claude home override; defaults to AGENTKIT_CLAUDE_HOME, CLAUDE_CONFIG_DIR or ~/.claude |
+| `--cwd string` | Project directory override; defaults to current working directory |
+| `--no-telemetry` | Suppress product telemetry for this invocation |
+| `--url string` | Gateway MCP endpoint (default https://mcp.agentkit.best/mcp, or AK_MCP_GATEWAY_URL) |
+
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `2` | invalid flags or arguments, or the gateway refused the input |
+| `3` | --refresh-keys would change the pinned grant keys and was not confirmed; pass --yes |
+| `4` | no sign-in, or the gateway refused it; run `ak mcp gateway login` |
+| `5` | no such connection, tool, approval or policy |
+| `6` | the change conflicts with the gateway's state (name taken, limit reached, already decided) |
+| `7` | refused by the gateway's separation of duties or another rule |
+| `9` | too many changes; retry after the time named |
+| `10` | the gateway or the authorization server could not be reached or is unavailable |
+
+### Related commands
+
+- [`ak mcp gateway device`](./ak_mcp_gateway_device) — Run API Vault calls whose credential stays on this machine
