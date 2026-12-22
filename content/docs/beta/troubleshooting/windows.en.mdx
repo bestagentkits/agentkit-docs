@@ -20,8 +20,9 @@ says otherwise.
 
 ## A file is locked during an update
 
-**Symptom.** `ak update`, or a Kit install with `--force`, stops with an error
-class such as `sharing_violation (op: unlinkat, code: ERROR_SHARING_VIOLATION)`.
+**Symptom.** `ak update` reports an error class such as
+`sharing_violation (op: unlinkat, code: ERROR_SHARING_VIOLATION)`, or a Kit
+install with `--force` says that a file is being used by another process.
 
 **Cause.** Windows does not let AgentKit replace or remove a file while another
 program holds it open. Common holders are Claude Code, the Codex app, an editor
@@ -45,8 +46,10 @@ seconds, so an error means that the lock lasted longer.
    ak doctor
    ```
 
-If `ak doctor` reports missing files after a successful update, restore them from
-the snapshot ID that the failed update printed. Preview first:
+Earlier releases could leave a Skill partly deleted. If `ak doctor` still reports
+missing files after a successful update, restore them from the snapshot ID that
+the failed update printed. This puts back the captured files as they were before
+the update, so preview first:
 
 ```powershell
 ak backups restore <snapshot-id> --dry-run
@@ -59,7 +62,7 @@ For other error classes, see
 [Fix the exact cause](./updates#fix-the-exact-cause-then-retry-only-claude-code).
 
 <Callout type="warning">
-  Do not use `--no-backup` to get past a lock. It removes the snapshot you would
+  Do not use `--no-backup` to get past a lock. It skips the snapshot you would
   need to recover, and the file stays locked.
 </Callout>
 
@@ -74,14 +77,16 @@ quarantines `ak.exe` with a generic name such as `Trojan.Win64.Loader`.
 Beta builds are normally not signed, and a new stable build may not have a
 reputation yet. A detection can also be right, so check the file first.
 
-**Fix.** Check the version, signature, and hash:
+**Fix.** Check the signature and hash before you run the file again:
 
 ```powershell
-ak --version
-(Get-Command ak).Source
-Get-AuthenticodeSignature (Get-Command ak).Source | Format-List Status, SignerCertificate
-Get-FileHash (Get-Command ak).Source -Algorithm SHA256
+$ak = (Get-Command ak).Source
+$ak
+Get-AuthenticodeSignature $ak | Format-List Status, SignerCertificate
+Get-FileHash $ak -Algorithm SHA256
 ```
+
+If `Status` is `Valid`, run `ak --version` to confirm the version.
 
 - **Stable, and `Status` is `Valid`:** report a false positive to your antivirus
   vendor, and let your administrator decide about the quarantined file.
@@ -93,8 +98,9 @@ Get-FileHash (Get-Command ak).Source -Algorithm SHA256
 - **Beta:** `NotSigned` is expected. Use the stable channel on a computer with
   strict endpoint protection.
 
-If the file is already in quarantine, these commands cannot read it. Install
-again, then run them before the next scan. Do not turn off your antivirus or
+If the file is already in quarantine, these commands cannot read it. Note the
+detection name and hash in your antivirus history, then ask your administrator or
+the antivirus vendor to review the file. Do not turn off your antivirus or
 exclude a whole folder. See
 [Antivirus reports `ak.exe` as malware](./installation#antivirus-reports-akexe-as-malware)
 for more about the signature.
@@ -202,13 +208,12 @@ placeholder instead of Python. Install Python, then use `python`.
 
 ## If it still fails
 
-Collect these results, which do not change anything:
+Create a redacted report, then review it before you share it:
 
 ```powershell
 ak --version
-ak doctor --json --offline
+ak diagnostics export --json > agentkit-diagnostics.json
 ```
 
-Remove your user name, project paths, and email address before you share the
-output. Then follow
+See
 [Share diagnostics safely](./index#share-diagnostics-safely).

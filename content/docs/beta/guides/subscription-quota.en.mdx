@@ -113,11 +113,13 @@ usable sign-in, then asks the gateway to pair the device for that account:
    browser on any device, then confirm the code. This works on a headless
    machine or over SSH, because the browser does not need to run where `ak`
    runs. The sign-in holds only the `subscriptions:report` scope.
-2. **Pair.** From AgentKit CLI `v3.5.0-beta.15`, the gateway usually connects
-   the device at once, and `connect` sends the first report. Sometimes the
+2. **Pair.** The gateway usually connects the device at once. From AgentKit CLI
+   `v3.5.0-beta.15`, `connect` then sends the first report. Sometimes the
    pairing waits for you instead. The output then names the console page where
    you decide, and the command to run afterwards. You have 10 minutes. Earlier
-   versions always wait for your approval in the AgentKit console.
+   versions always ask you to approve in the AgentKit console, even when the
+   pairing is already active. With those versions, run `ak subscriptions sync`
+   to send the first report.
 3. **Keep it fresh.** Run `ak subscriptions sync` to report now. `ak usage
    limits` also sends a bounded update for connected providers at most every
    five minutes, without changing its own output. From `v3.5.0-beta.15`, the
@@ -129,7 +131,7 @@ A pairing waits for your decision when:
 - the provider reports no stable account id (agy, OpenCode Go) and you have
   several accounts of it on the gateway, so you choose which one this is;
 - you unlinked this device in the console, or another app already reports for
-  the same account;
+  this provider on this device;
 - you reached the gateway's device or account limit; or
 - the gateway asks for approval of every device.
 
@@ -159,13 +161,17 @@ You sign in to the gateway at most once for all of them. Leave out `--gateway`
 to keep every connection on this machine. `--all` cannot be combined with a
 provider name or `--account`.
 
+If several pairings wait, open one of them in the console and select
+**Approve all … from this device**. A pairing that needs you to choose an
+account stays pending, with a link to its page.
+
 The command exits `0` once it has handled every provider, even if some were not
 connected. Read each provider's result in the output, or in
 `data.results[].result` with `--json`:
 
 | Result | Meaning |
 | --- | --- |
-| `connected`, `paired_again` | The provider was connected, or paired again under a new sign-in. With `--gateway`, the pairing may still wait for you. |
+| `connected`, `paired_again` | The provider was connected, or its device was paired again because of a new sign-in or because the earlier pairing was not active. With `--gateway`, the pairing may still wait for you. |
 | `unchanged` | It was already connected, and nothing changed. If it is connected in the other mode or to another gateway, the output names the commands that switch it. |
 | `account_required` | It reports several accounts. Run the listed `connect` command for the one you mean. |
 | `local_only` | It was not read, because usage polling is off for it in your settings or `AGENTKIT_USAGE_LIMITS_LOCAL_ONLY=1` is set. |
@@ -189,10 +195,9 @@ was dropped. Read each connection's result in the output, or
   `grant_unknown` means the gateway does not find the pairing under your
   current sign-in, because a new sign-in starts a new gateway session. It does
   not mean the pairing was revoked.
-- `device_not_linked`: the pairing is approved, but the device is not linked
-  to an account yet. This is expected for a provider that sends no account
-  digest. Link the device to an account in the AgentKit console, then run
-  `sync` again.
+- `device_not_linked`: the pairing is active, but this device was unlinked in
+  the AgentKit console, or its account was deleted there. Link the device again
+  in the console, then run `sync` again.
 - `grant_ended`: the pairing was denied, expired or revoked. Follow the
   reconnect command the result names.
 

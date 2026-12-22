@@ -55,12 +55,17 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // The v3.4.0 promotion adds 12 Stable routes per locale (608 -> 620) and
     // the larger Stable navigation they bring; the fresh build is 5_570_575_054
     // bytes, rounded up to the next 10 MB.
-    outputBudgetBytes: 5_580_000_000,
+    // Five Beta guides and troubleshooting pages per locale (628 -> 633 Beta
+    // routes); the Linux fresh build is 5_615_203_272 bytes, rounded up to the
+    // next 10 MB.
+    outputBudgetBytes: 5_620_000_000,
     fileCount: 23_584,
     // Grows with the same per-route file allowance as the 485 -> 517 step.
     // After the v3.2.0 promotion the Linux CI fresh build has 31_727 files; the
     // budget keeps the 1_087-file headroom dev had before it (30_609 / 31_696).
-    fileCountBudget: 32_814,
+    // Those five Beta pages per locale add 130 files (32_689 -> 32_819); the
+    // budget rises by the same 130 to keep the headroom unchanged.
+    fileCountBudget: 32_944,
     // Aggregate across the four locale/channel shards (recorded, not budgeted).
     searchBytes: 20_067_964,
     // Each shard is held to this budget on its own: a reader loads one shard.
@@ -68,9 +73,11 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Counts follow each channel's reviewed route inventory. Equal Kit artifact
     // snapshots require equal Kit route coverage across Stable and Beta. The
     // v3.4.0 promotion whole-copied the docs/v3.4.0-beta.31 Beta snapshot into
-    // Stable. Beta indexes guides/host-pressure, guides/traceable-figures and
-    // the six `ak subscriptions` reference pages ahead of the next promotion.
-    searchPagesPerLocaleChannel: { stable: 619, beta: 627 },
+    // Stable. Beta indexes guides/host-pressure, guides/traceable-figures,
+    // guides/plugin-delivery, guides/mcp-servers, guides/mcp-gateway,
+    // guides/api-vault-credential-requests, troubleshooting/windows and the six
+    // `ak subscriptions` reference pages ahead of the next promotion.
+    searchPagesPerLocaleChannel: { stable: 619, beta: 632 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.

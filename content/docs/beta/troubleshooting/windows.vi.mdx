@@ -20,8 +20,9 @@ trừ khi có ghi chú khác.
 
 ## File bị khóa khi update
 
-**Triệu chứng.** `ak update`, hoặc lệnh cài Kit với `--force`, dừng lại với loại
-lỗi như `sharing_violation (op: unlinkat, code: ERROR_SHARING_VIOLATION)`.
+**Triệu chứng.** `ak update` báo loại lỗi như
+`sharing_violation (op: unlinkat, code: ERROR_SHARING_VIOLATION)`, hoặc lệnh cài
+Kit với `--force` báo file đang được một tiến trình khác sử dụng.
 
 **Nguyên nhân.** Windows không cho AgentKit thay hoặc xóa file khi chương trình
 khác đang mở file đó. Thường gặp nhất là Claude Code, ứng dụng Codex, editor đang
@@ -45,21 +46,24 @@ khi lỗi xuất hiện nghĩa là file bị khóa lâu hơn thế.
    ak doctor
    ```
 
-Nếu `ak doctor` báo thiếu file sau khi update thành công, hãy khôi phục từ
-snapshot ID mà lần update lỗi đã in ra. Xem trước rồi mới khôi phục:
+Các bản phát hành trước đây có thể để lại Skill bị xóa dở dang. Nếu `ak doctor`
+vẫn báo thiếu file sau khi update thành công, hãy khôi phục từ snapshot ID mà lần
+update lỗi đã in ra. Thao tác này đưa các file trong snapshot về trạng thái trước
+khi update, nên hãy xem trước:
 
 ```powershell
 ak backups restore <snapshot-id> --dry-run
 ak backups restore <snapshot-id>
 ```
 
-Nếu chính `ak.exe` bị khóa, làm theo mục về `ak self-update` trên Windows trong
-trang [Cập nhật và khôi phục](./updates). Trang đó cũng giải thích các loại lỗi
-khác.
+Nếu chính `ak.exe` bị khóa, làm theo
+[Khôi phục khi Windows khóa CLI lúc self-update](./updates#khôi-phục-khi-windows-khóa-cli-lúc-self-update).
+Với các loại lỗi khác, xem
+[Sửa đúng nguyên nhân](./updates#sửa-đúng-nguyên-nhân-rồi-chỉ-retry-claude-code).
 
 <Callout type="warning">
-  Đừng dùng `--no-backup` để vượt qua file bị khóa. Flag này bỏ snapshot mà bạn
-  cần khi khôi phục, còn file vẫn bị khóa.
+  Đừng dùng `--no-backup` để vượt qua file bị khóa. Flag này không tạo snapshot
+  mà bạn cần khi khôi phục, còn file vẫn bị khóa.
 </Callout>
 
 <a id="antivirus-cli" />
@@ -73,14 +77,16 @@ antivirus cách ly `ak.exe` với tên chung chung như `Trojan.Win64.Loader`.
 độ tin cậy. Bản beta thường không được ký, còn bản stable mới phát hành có thể
 chưa có độ tin cậy. Cảnh báo cũng có thể đúng, nên hãy kiểm tra file trước.
 
-**Cách sửa.** Kiểm tra phiên bản, chữ ký và mã băm:
+**Cách sửa.** Kiểm tra chữ ký và mã băm trước khi chạy lại file:
 
 ```powershell
-ak --version
-(Get-Command ak).Source
-Get-AuthenticodeSignature (Get-Command ak).Source | Format-List Status, SignerCertificate
-Get-FileHash (Get-Command ak).Source -Algorithm SHA256
+$ak = (Get-Command ak).Source
+$ak
+Get-AuthenticodeSignature $ak | Format-List Status, SignerCertificate
+Get-FileHash $ak -Algorithm SHA256
 ```
+
+Nếu `Status` là `Valid`, chạy `ak --version` để xác nhận phiên bản.
 
 - **Bản stable và `Status` là `Valid`:** báo phát hiện nhầm cho hãng antivirus,
   và để quản trị viên quyết định về file đang bị cách ly.
@@ -91,9 +97,11 @@ Get-FileHash (Get-Command ak).Source -Algorithm SHA256
 - **Bản beta:** `NotSigned` là bình thường. Hãy dùng kênh stable trên máy có
   endpoint protection nghiêm ngặt.
 
-Nếu file đã bị cách ly, các lệnh trên không đọc được nó. Hãy cài lại rồi chạy
-chúng trước lần quét tiếp theo. Đừng tắt antivirus hoặc loại trừ cả một thư mục.
-Trang [Sự cố cài đặt](./installation) giải thích thêm về chữ ký.
+Nếu file đã bị cách ly, các lệnh trên không đọc được nó. Hãy ghi lại
+tên cảnh báo và mã băm trong lịch sử của antivirus, rồi nhờ quản trị viên hoặc
+hãng antivirus xem xét file. Đừng tắt antivirus hoặc loại trừ cả một thư mục. Xem
+[Phần mềm diệt virus báo `ak.exe` là mã độc](./installation#phần-mềm-diệt-virus-báo-akexe-là-mã-độc)
+để biết thêm về chữ ký.
 
 <a id="antivirus-desktop" />
 
@@ -165,7 +173,8 @@ ak self-update
 ```
 
 Kit đã cài và các dự án của bạn không bị ảnh hưởng. Khi đã đăng nhập lại được,
-hãy xóa bản hỏng. Không chia sẻ cả hai file, vì file đăng nhập có thể chứa token.
+hãy xóa bản hỏng. Không chia sẻ file nào trong hai file này, vì file đăng nhập có
+thể chứa token.
 
 <a id="shells" />
 
@@ -194,13 +203,11 @@ giữ chỗ thay vì Python. Hãy cài Python rồi dùng `python`.
 
 ## Nếu vẫn lỗi
 
-Thu thập các kết quả sau. Chúng không thay đổi gì trên máy:
+Tạo báo cáo đã che dữ liệu nhạy cảm, rồi xem lại trước khi chia sẻ:
 
 ```powershell
 ak --version
-ak doctor --json --offline
+ak diagnostics export --json > agentkit-diagnostics.json
 ```
 
-Xóa tên người dùng, đường dẫn dự án và địa chỉ email trước khi chia sẻ đầu ra.
-Sau đó làm theo hướng dẫn chia sẻ thông tin chẩn đoán trong
-[Xử lý sự cố AgentKit](./index).
+Xem [Chia sẻ chẩn đoán an toàn](./index#chia-sẻ-chẩn-đoán-an-toàn).

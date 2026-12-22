@@ -54,11 +54,10 @@ ak mcp gateway connections add docs https://mcp.example.com/mcp
 
 **A server that needs a key**
 
-Pass a JSON document on standard input, so that the key does not appear in the
-command:
+Put the key in a JSON file, so that it does not appear in the command:
 
 ```bash
-ak mcp gateway connections add search https://search.example.com/mcp --credential-file - < credential.json
+ak mcp gateway connections add search https://search.example.com/mcp --credential-file credential.json
 ```
 
 ```json
@@ -70,15 +69,22 @@ gateway stores the key encrypted, and `ak` never prints it.
 
 **A server that uses OAuth**
 
-Add it without a credential, then authorize it:
+Add it without a credential, then start the authorization:
 
 ```bash
 ak mcp gateway oauth start <connection-id>
-ak mcp gateway oauth complete <connection-id> --code <confirmation-code>
 ```
 
-The first command prints a link. After you approve, the page shows the
-confirmation code for the second command.
+Open the link it prints, approve access, then select **Continue**. On the default
+gateway, this finishes in the browser: sign in with the same AgentKit account if
+asked, and the page says that the connection is ready.
+
+If the page shows a confirmation code instead, as some self-hosted gateways do,
+finish with:
+
+```bash
+ak mcp gateway oauth complete <connection-id> --code <confirmation-code>
+```
 
 **Servers you already use in another client**
 
@@ -108,8 +114,9 @@ ak mcp gateway connections test <connection-id>
 ak mcp gateway tools list --connection <connection-id>
 ```
 
-A tool that is new, or whose definition changed since you approved it, is
-quarantined. Agents cannot call it until you accept it. Read its description
+A tool whose definition changed since it was approved is quarantined. Some
+gateways also quarantine every new tool. Agents cannot call a quarantined tool
+until you accept it. Read its description
 first: the text comes from the server, not from AgentKit.
 
 ```bash
@@ -134,13 +141,18 @@ Block one tool:
 ak mcp gateway policies set --level tool --target <connection-id>/<tool-name> --action invoke --effect deny
 ```
 
-Allow one tool without approval:
+Allow one tool without approval. This works only when no `approve` rule also
+matches the tool, so delete the account-wide `approve` rule above first:
 
 ```bash
 ak mcp gateway policies allow --level tool --target <connection-id>/<tool-name> --action invoke
 ```
 
-A matching `deny` rule wins over an `allow` rule. List rules with
+Rules at every level are combined: any matching `deny` wins, then any `approve`,
+then any `allow`. A rule for one tool does not override a wider one. When no rule
+matches, tools marked read-only run and every other call waits for approval.
+
+ List rules with
 `ak mcp gateway policies list`, and remove one with
 `ak mcp gateway policies delete <policy-id>`.
 
@@ -155,9 +167,10 @@ An approval lets the agent make that exact call once, before the approval
 expires. Use `approvals deny` to refuse it. Either decision is final.
 
 <Callout type="info" title="Some commands need a person">
-  `policies allow`, `approvals approve`, and `tools accept` ask for confirmation
-  on a terminal, and `--yes` does not skip it. When an agent runs one, it exits
-  `3` and prints the command for you to run yourself.
+  `policies allow`, `policies delete`, `approvals approve`, `tools accept`, and
+  `connections enable` ask for confirmation on a terminal, and `--yes` does not
+  skip it. When an agent runs one, it changes nothing, exits `3` or `7`, and
+  names the command for you to run yourself.
 </Callout>
 
 ## Stop using a connection
@@ -182,10 +195,12 @@ signed in to a gateway, and with `--offline`.
 | --- | --- |
 | `the sign-in was revoked or lost` | Run `ak mcp gateway login`. |
 | `the gateway's resource or authorization server changed since sign-in` | Confirm that you still trust the gateway URL, then sign in again. |
-| `the MCP gateway sign-in record is damaged` | Rename `state/mcp-gateway.json` in your AgentKit home (`~/.agentkit` by default), then sign in again. |
+| `the MCP gateway sign-in record is damaged` | Run `ak mcp gateway login`. It keeps the damaged file under a new name and starts a fresh one. Sign in again to any other gateway you use. |
 | `unreachable` | Check your network, proxy, and the gateway URL. |
 | `the health endpoint failed` or `the gateway reports status …` | The problem is on the gateway. Try again later. |
 | `the gateway no longer offers mcp:manage` | The CLI cannot manage this gateway now. Contact whoever runs it. |
+| `gateway metadata: …` | Check the gateway URL. If it is right, contact whoever runs the gateway. |
+| `could not read the MCP gateway sign-ins: …` | Check that your account can read `state/mcp-gateway.json` in your AgentKit home (`~/.agentkit` by default). |
 
 For a gateway other than the default, add its `--url` when you sign in again. The
 warning prints the full command.
@@ -198,8 +213,11 @@ warning prints the full command.
 | `4` | You are not signed in, or the gateway refused the sign-in. |
 | `5` | The connection, tool, approval, or rule was not found. |
 | `6` | The change conflicts with the current state, such as a name that is taken. |
-| `7` | The gateway refused it, for example because the same client asked for the call. |
+| `7` | The gateway refused it, for example because the same client asked for the call, or an agent ran a command that needs a person. |
 | `9` | Too many changes. Wait for the time in the message. |
 | `10` | The gateway could not be reached or is unavailable. |
 
 Run any command with `--help` for its full options and exit codes.
+
+To set up servers that run inside Claude Code or Codex instead, see
+[Set up MCP servers for Claude Code and Codex](./mcp-servers).
