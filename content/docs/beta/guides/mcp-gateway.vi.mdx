@@ -1,0 +1,205 @@
+---
+title: Quản lý MCP gateway từ CLI
+description: Đăng nhập AgentKit MCP gateway bằng ak mcp gateway, kết nối MCP server từ xa, review tool, đặt quy tắc phê duyệt và xử lý cảnh báo mcp_gateway của doctor.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+AgentKit MCP gateway kết nối tới các MCP server từ xa thay cho bạn. Gateway giữ
+credential của chúng và quyết định agent của bạn được thấy và gọi tool nào.
+`ak mcp gateway` quản lý các kết nối và quy tắc đó từ terminal. Lệnh cần AgentKit
+CLI `v3.4.0` trở lên.
+
+Phần này tách biệt với các MCP server được cấu hình trên máy bạn, vốn được quản
+lý bằng [`ak mcp`](../reference/cli/mcp).
+
+## Vì sao tách quyền quản lý và quyền gọi tool
+
+Gateway dùng hai quyền:
+
+| Quyền | Ai giữ | Cho phép làm gì |
+| --- | --- | --- |
+| `mcp:manage` | Phiên đăng nhập `ak mcp gateway` của bạn | Thay đổi kết nối, quy tắc và phê duyệt |
+| `mcp:invoke` | Kết nối riêng của agent tới gateway | Gọi tool trong phạm vi quy tắc của bạn |
+
+Phiên này không làm được việc của phiên kia. Agent gọi tool không thể nới lỏng
+quy tắc đang giới hạn nó, và gateway từ chối phê duyệt từ chính client đã yêu cầu
+lệnh gọi. Nếu một phiên đăng nhập CLI nhận về cả hai quyền, `ak` thu hồi phiên đó
+và thoát với mã `7`.
+
+## Đăng nhập
+
+```bash
+ak mcp gateway login
+ak mcp gateway status
+```
+
+`login` in ra một link và một mã. Mở link trên bất kỳ thiết bị nào đã đăng nhập
+AgentKit, rồi xác nhận mã. `status` hiển thị các phiên đăng nhập lưu trên máy này
+và không bao giờ in token.
+
+Gateway mặc định là `https://mcp.agentkit.best/mcp`. Để dùng gateway khác, thêm
+`--url <endpoint>` vào từng lệnh hoặc đặt `AK_MCP_GATEWAY_URL`.
+
+## Kết nối một MCP server
+
+Gateway nhận các server từ xa dùng Streamable HTTP. Server khởi động bằng lệnh
+trên máy vẫn nằm trong cấu hình của client.
+
+**Server không cần credential**
+
+```bash
+ak mcp gateway connections add docs https://mcp.example.com/mcp
+```
+
+**Server cần key**
+
+Truyền một tài liệu JSON qua standard input để key không xuất hiện trong lệnh:
+
+```bash
+ak mcp gateway connections add search https://search.example.com/mcp --credential-file - < credential.json
+```
+
+```json
+{ "type": "api_key", "headers": { "X-Api-Key": "your-key" } }
+```
+
+Đặt `credential.json` ngoài repository và xóa nó sau khi dùng. Gateway lưu key ở
+dạng mã hóa, và `ak` không bao giờ in key ra.
+
+**Server dùng OAuth**
+
+Thêm server mà không kèm credential, rồi cấp quyền:
+
+```bash
+ak mcp gateway oauth start <connection-id>
+ak mcp gateway oauth complete <connection-id> --code <confirmation-code>
+```
+
+Lệnh đầu in ra một link. Sau khi bạn đồng ý, trang web hiển thị mã xác nhận dùng
+cho lệnh thứ hai.
+
+**Server bạn đang dùng trong client khác**
+
+Xem trước lần import, rồi áp dụng những mục bạn cần:
+
+```bash
+ak mcp gateway import preview ~/.cursor/mcp.json
+ak mcp gateway import apply ~/.cursor/mcp.json --only docs
+```
+
+Giá trị header trong file trở thành credential được lưu của kết nối. Server chạy
+trên máy được liệt kê là bị từ chối, và thông tin của chúng không rời khỏi máy.
+
+### Kiểm tra kết nối
+
+`connections add` thoát với mã `0` khi kết nối đã được tạo, kể cả khi lần kiểm
+tra đầu tiên thất bại. Hãy kiểm tra lại:
+
+```bash
+ak mcp gateway connections list
+ak mcp gateway connections test <connection-id>
+```
+
+## Review tool
+
+```bash
+ak mcp gateway tools list --connection <connection-id>
+```
+
+Tool mới, hoặc có định nghĩa đã đổi kể từ khi bạn phê duyệt, sẽ bị cách ly. Agent
+không gọi được cho đến khi bạn chấp nhận. Hãy đọc mô tả trước: nội dung đó đến từ
+server, không phải từ AgentKit.
+
+```bash
+ak mcp gateway tools accept <connection-id> <tool-name>
+ak mcp gateway tools reject <connection-id> <tool-name>
+```
+
+## Quyết định agent được làm gì
+
+Mỗi quy tắc có action và effect. Action là `discover` (thấy tool) hoặc `invoke`
+(gọi tool). Effect là `deny`, `approve` hoặc `allow`.
+
+Bắt mọi lệnh gọi tool phải chờ bạn:
+
+```bash
+ak mcp gateway policies set --action invoke --effect approve
+```
+
+Chặn một tool:
+
+```bash
+ak mcp gateway policies set --level tool --target <connection-id>/<tool-name> --action invoke --effect deny
+```
+
+Cho phép một tool mà không cần phê duyệt:
+
+```bash
+ak mcp gateway policies allow --level tool --target <connection-id>/<tool-name> --action invoke
+```
+
+Quy tắc `deny` phù hợp luôn thắng quy tắc `allow`. Liệt kê quy tắc bằng
+`ak mcp gateway policies list` và xóa bằng
+`ak mcp gateway policies delete <policy-id>`.
+
+### Phê duyệt một lệnh gọi đang chờ
+
+```bash
+ak mcp gateway approvals list --status pending
+ak mcp gateway approvals approve <approval-id>
+```
+
+Mỗi phê duyệt cho agent thực hiện đúng lệnh gọi đó một lần, trước khi phê duyệt
+hết hạn. Dùng `approvals deny` để từ chối. Cả hai quyết định đều không đổi lại
+được.
+
+<Callout type="info" title="Một số lệnh cần chính bạn xác nhận">
+  `policies allow`, `approvals approve` và `tools accept` yêu cầu xác nhận trên
+  terminal, và `--yes` không bỏ qua được bước này. Khi agent chạy một trong các
+  lệnh đó, lệnh thoát với mã `3` và in ra lệnh để bạn tự chạy.
+</Callout>
+
+## Ngừng dùng một kết nối
+
+```bash
+ak mcp gateway connections disable <connection-id>
+```
+
+Lệnh này ẩn các tool của kết nối nhưng giữ thiết lập, nên bạn có thể bật lại bằng
+`connections enable`. Để xóa kết nối cùng credential, tool, phê duyệt và quy tắc
+của nó, dùng `connections remove`. Bạn không thể hoàn tác thao tác này.
+
+`ak mcp gateway logout` xóa phiên đăng nhập khỏi máy này và yêu cầu dịch vụ đăng
+nhập của gateway thu hồi nó. Các kết nối của bạn vẫn còn trên gateway.
+
+## Xử lý cảnh báo của doctor
+
+`ak doctor` có mục kiểm tra tên `mcp_gateway`. Mục này được bỏ qua khi bạn chưa
+đăng nhập gateway nào, hoặc khi dùng `--offline`.
+
+| Cảnh báo | Cần làm gì |
+| --- | --- |
+| `the sign-in was revoked or lost` | Chạy `ak mcp gateway login`. |
+| `the gateway's resource or authorization server changed since sign-in` | Xác nhận bạn vẫn tin tưởng URL của gateway, rồi đăng nhập lại. |
+| `the MCP gateway sign-in record is damaged` | Đổi tên `state/mcp-gateway.json` trong AgentKit home (mặc định là `~/.agentkit`), rồi đăng nhập lại. |
+| `unreachable` | Kiểm tra mạng, proxy và URL của gateway. |
+| `the health endpoint failed` hoặc `the gateway reports status …` | Sự cố nằm ở gateway. Hãy thử lại sau. |
+| `the gateway no longer offers mcp:manage` | Hiện CLI không quản lý được gateway này. Hãy liên hệ người vận hành. |
+
+Với gateway không phải mặc định, hãy thêm `--url` của nó khi đăng nhập lại. Cảnh
+báo in ra lệnh đầy đủ.
+
+## Mã thoát
+
+| Mã | Ý nghĩa |
+| --- | --- |
+| `3` | Chưa có người xác nhận. Không có gì thay đổi. |
+| `4` | Bạn chưa đăng nhập, hoặc gateway từ chối phiên đăng nhập. |
+| `5` | Không tìm thấy kết nối, tool, phê duyệt hoặc quy tắc. |
+| `6` | Thay đổi xung đột với trạng thái hiện tại, ví dụ tên đã được dùng. |
+| `7` | Gateway từ chối, ví dụ vì chính client đó đã yêu cầu lệnh gọi. |
+| `9` | Thay đổi quá nhiều lần. Chờ hết thời gian nêu trong thông báo. |
+| `10` | Không kết nối được tới gateway, hoặc gateway không khả dụng. |
+
+Chạy lệnh bất kỳ với `--help` để xem đầy đủ tùy chọn và mã thoát.
