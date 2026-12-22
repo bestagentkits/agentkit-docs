@@ -17,6 +17,10 @@ plugin delivery, see
 
 - **Plugin delivery is explicit.** You select it with `--switch-to-plugin` and
   the runtime's `--target`. Without the flag, AgentKit installs natively.
+- **One runtime per plugin install.** Make the runtime the only `--target`. In a
+  list that includes `claude-code`, `--switch-to-plugin` applies to Claude Code
+  only and the other runtimes install natively. A list of several runtimes
+  without `claude-code` is refused.
 - **Scope depends on the runtime.** Some routes are user scope only and
   refuse a project install with the command to re-run.
 - **One mode per scope.** Native and plugin delivery of the same Kit do not run
@@ -51,15 +55,19 @@ ak kit init <kit> --target agy --switch-to-plugin
   workspace plugin
   `<project>/.agents/plugins/agentkit-<kit>` itself, because agy has no install
   command for one. It never runs agy for this and never edits
-  `.agents/plugins.json`. Files you edited need `--force`, which snapshots the
-  folder first; files you added are kept.
+  `.agents/plugins.json`. Files you added are kept.
 - **User scope:** add `--global` (from AgentKit CLI `v3.4.0-beta.9`). AgentKit
   installs the plugin through `agy plugin install`. A failed install or update is undone through agy.
-- **Refresh:** `ak kit refresh <kit> --target agy` keeps plugin mode at either
-  scope; add `--global` for the user plugin. An untargeted refresh refreshes
-  the plugin in its own pass and skips it with a warning while agy cannot
-  start. `ak update` does not refresh an agy plugin: it lists it as skipped and
-  names the refresh.
+- **Edited files:** an install over plugin files you edited is refused until you
+  add `--force`, which snapshots the plugin folder first. A refresh always runs
+  with force: it takes the snapshot, then overwrites your edits.
+- **Refresh:** from AgentKit CLI `v3.5.0-beta.14`,
+  `ak kit refresh <kit> --target agy` keeps plugin mode at either scope; add
+  `--global` for the user plugin. On earlier releases, update the user plugin
+  with `ak kit init <kit> --target agy --global --switch-to-plugin --force`.
+  An untargeted refresh refreshes the plugin in its own pass and skips it with a
+  warning while agy cannot start. `ak update` does not refresh an agy plugin: it
+  lists it as skipped and names the refresh.
 - **Remove:** `ak kit uninstall <kit> --target agy`, with `--global` for the
   user plugin. A project uninstall removes only the files AgentKit wrote and
   nobody changed. When agy cannot start, the uninstall still finishes, warns
@@ -96,8 +104,6 @@ longer has and keeps a disabled plugin disabled. The workspace plugin passes
 - Skills unloading inside a running session after a user-scope uninstall.
 - macOS and Windows.
 
-<a id="codex" />
-
 ## Codex
 
 Codex's plugin route is user scope only. Codex installs every plugin for the
@@ -125,7 +131,9 @@ ak kit init <kit> --target codex --global --switch-to-plugin
 - **codex unavailable:** without a runnable `codex`, a plugin install or
   refresh refuses before any write, also when an untargeted refresh finds Codex
   as the Kit's only runtime. A refresh that covers other runtimes skips only the
-  plugin with a warning, and `ak update --global` reports its row as skipped.
+  plugin with a warning, and `ak update --global` reports its row as skipped. An
+  untargeted uninstall also keeps the plugin with a warning and removes the
+  other runtimes; an uninstall with `--target codex` fails and removes nothing.
 - **Remove:** `ak kit uninstall <kit> --target codex --global` has Codex remove
   the plugin, then AgentKit's marketplace, before any file is removed. A plugin
   or marketplace of the same name from another source is left alone, and files
@@ -152,8 +160,6 @@ directory, and the plugin's MCP server listed. Not yet observed:
 - A signed-in session using a Kit Skill.
 - Plugin Hooks. Hooks stay native until a run shows plugin Hooks fire.
 - Other platforms and other Codex versions.
-
-<a id="cursor" />
 
 ## Cursor
 
@@ -226,7 +232,9 @@ ak kit init <kit> --target dsh --global --switch-to-plugin
   bundle in its own mode. `ak update --global` refreshes it too. `--fresh` does
   not apply; reinstall with `--force` instead.
 - **Remove:** `ak kit uninstall <kit> --global --target dsh` removes the bundle
-  from every recorded profile.
+  from every recorded profile. When dsh cannot run, the uninstall fails before
+  AgentKit removes any file, also when it covers other runtimes. To remove only
+  those, name them with `--target`.
 - **Switch back:** a native install over the bundle, or a bundle install over a
   native user install, is skipped with a warning. To switch to native, uninstall
   the bundle, then run `ak kit init <kit> --target dsh --global`.
@@ -351,7 +359,9 @@ Add `--global` for user scope.
   back a plugin removed with omp itself, and finishes an interrupted uninstall.
 - **Remove:** `ak kit uninstall <kit> --target omp` with `--global`, or with
   `--project-dir <dir>` for a project, removes the plugin and its marketplace
-  through omp and keeps build files you added or edited.
+  through omp and keeps build files you added or edited. When omp cannot run,
+  the uninstall fails before AgentKit removes any file, also when it covers
+  other runtimes. To remove only those, name them with `--target`.
 - **Switch back:** a second install in the other mode in the same scope is
   skipped with a warning that names the scoped uninstall and install. To switch
   to native, uninstall the plugin, then install without `--switch-to-plugin`.
@@ -389,8 +399,6 @@ If a later step rolls back after omp installed the plugin, the install record
 is gone while omp keeps the plugin. Re-run the install to adopt it; an
 uninstall before that finds nothing to remove.
 
-<a id="opencode" />
-
 ## OpenCode
 
 OpenCode 2.x can take a Kit as one plugin, at project or user scope. AgentKit
@@ -414,8 +422,8 @@ Add `--global` for user scope.
   `--switch-to-plugin` to switch back to native. Unchanged files of the old mode
   are retired; edited ones are kept with a warning.
 - **Refresh:** `ak kit refresh <kit> --target opencode` keeps the recorded mode
-  and bumps the plugin version. `--switch-to-plugin` on a refresh applies to
-  Claude Code only. `opencode plugin check` and `opencode plugin update` do not
+  and bumps the plugin version. Leave out `--switch-to-plugin`: an OpenCode
+  refresh refuses it. `opencode plugin check` and `opencode plugin update` do not
   see this plugin, so `ak kit refresh` is the only updater.
 - **Remove:** `ak kit uninstall <kit> --target opencode` at the scope you
   installed removes the plugin.
