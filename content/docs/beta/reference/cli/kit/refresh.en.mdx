@@ -221,7 +221,7 @@ known secret shapes and URL query strings redacted and paths preserved.
 | `2` | Cobra rejected flags, arguments, or a flag combination. |
 | `3` | A shared cancellation or interrupt path returned cancellation. |
 | `4` | Another kit lifecycle mutation holds the lock. |
-| `6` | No installed target could be detected for the selected scope, or the project route resolves to the user-level install. With `AGENTKIT_SKILL_STORE=1`, the skill alias preflight can also refuse the change before anything is written, with `skill.alias_collision`, `ownership.modified`, or `target.link_refused`. |
+| `6` | No installed target could be detected for the selected scope, or the project route resolves to the user-level install. With `AGENTKIT_SKILL_STORE=1`, the skill alias preflight can also refuse the change before anything is written, with `skill.alias_collision`, `ownership.modified`, or `target.link_refused`. For `skill.alias_collision` between installed Kits, refresh them together with `ak update`; see [Shared skills across kits](../../../guides/upgrading-to-v3#shared-skills-across-kits). |
 | `15` | The requested `--version` is outside the kit's update window (`renewal_required`). Nothing is written. With `--json`, `error_code` is `renewal_required` and `updates` carries `kit_id`, `latest_entitled_version`, `updates_through`, and `renew_url`. |
 
 Command help reserves `5` for a missing local kit and describes `6` more
@@ -308,6 +308,23 @@ prove the root belongs to the Kit. It refuses with reason
 readable record, the flag changes nothing and the run is an ordinary refresh.
 Never delete or hand-edit the index files to clear the refusal.
 
+Since v3.3.0, two kinds of lost record no longer need that flag:
+
+- **Runtime marker.** When an installed Claude Code (native) or Codex Kit's
+  record no longer lists its own unchanged `hooks/.agentkit-runtime.json`
+  marker, refresh and `ak update` take a recovery snapshot and record it again.
+- **Claude Code project record.** When both record files of a project install
+  are gone, for example in a copied project, but the install manifest still names
+  the Kit and the project's `.claude/hooks/.agentkit-runtime.json` marker is
+  unchanged, an ordinary `ak kit refresh` or `ak update` takes a recovery
+  snapshot and rebuilds the record.
+
+Each reports a notice with the snapshot ID: `notices` in `--json` output, or
+`ak update -V` for an update. The refusal stays with `--no-backup`, for a
+modified marker, and for a global install whose whole record is gone. If you
+edited a file under `.claude/hooks/lib/`, the run stops with an error that names
+the file, and nothing is written.
+
 Codex does not project every Claude command, Hook matcher, or status-line
 feature. Engineer refresh can report one full task-state drop plus two shared
 narrows; Marketing can report three narrows and no full drop. Supported atoms
@@ -319,6 +336,10 @@ For global Codex Hooks, refresh follows only a final `hooks` leaf alias to
 canonical `~/.codex/hooks` — a POSIX symlink or a Windows directory junction —
 and keeps commands, writes, rollback, and ownership on that canonical identity.
 Linked parents and other targets are refused.
+
+A global Codex refresh also cleans up Hook scripts and duplicate `hooks.json`
+entries that an earlier release left without an owner. See [Clean up Hook files
+from an earlier global install](../../../guides/installing-kits#clean-up-hook-files-from-an-earlier-global-install).
 
 Use `ak kit refresh <kit> --target agy` from the project root for an installed
 Antigravity Kit. Add `--global` for a user install. See
