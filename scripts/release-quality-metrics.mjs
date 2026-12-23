@@ -75,9 +75,9 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // v3.4.0 promotion whole-copied the docs/v3.4.0-beta.31 Beta snapshot into
     // Stable. Beta indexes guides/host-pressure, guides/traceable-figures,
     // guides/plugin-delivery, guides/mcp-servers, guides/mcp-gateway,
-    // guides/api-vault-credential-requests, troubleshooting/windows and the six
-    // `ak subscriptions` reference pages ahead of the next promotion.
-    searchPagesPerLocaleChannel: { stable: 619, beta: 632 },
+    // guides/api-vault-credential-requests, troubleshooting/windows,
+    // troubleshooting/network and the six `ak subscriptions` reference pages ahead of the next promotion.
+    searchPagesPerLocaleChannel: { stable: 619, beta: 633 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.
