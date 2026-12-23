@@ -25,10 +25,22 @@ flags. MCP discovery flags are inherited:
 
 ## Merge and redaction behavior
 
-Within Claude sources, project `.mcp.json` wins over user `.mcp.json`, which
-wins over `settings.json` for a same-named server. Codex entries remain a
-separate harness inventory, so the result may contain a Claude and Codex entry
-with the same name.
+Within Claude sources, a same-named server resolves as in Claude Code: local
+scope, then project `.mcp.json`, then user scope. Local and user scope both live
+in `~/.claude.json`, where a project is identified by its Git repository root.
+Codex entries remain a separate harness inventory, so the result may contain a
+Claude and Codex entry with the same name.
+
+Some entries carry extra state:
+
+- **Not loaded.** Claude Code does not load servers from `~/.claude/settings.json`
+  or `~/.claude/.mcp.json`. They are listed last in precedence with
+  `(not loaded by Claude Code)`, or `notLoaded: true` in JSON.
+- **Read-only.** Servers from `~/.claude.json` carry `readOnly: true`, because
+  only `claude mcp` changes that file.
+- **Pending with a running namesake.** A project server you have not approved does
+  not hide a same-named user server. Both are listed, because Claude Code runs the
+  user server until you approve the project one.
 
 Environment values are discarded during parsing. Output includes environment
 key names, plus server names, commands, arguments, enabled state, harness,
@@ -40,8 +52,9 @@ malformed or unreadable existing files fail the entire list.
 A server is reported with `enabled: false` when its harness will not start it:
 
 - a Codex `[mcp_servers.<name>]` table sets `enabled = false`;
-- a Claude server (user `settings.json`, user `.mcp.json` or project
-  `.mcp.json`) is blocked by Claude Code's `deniedMcpServers` /
+- you turned a Claude server off for this project with `/mcp` in Claude Code
+  (`disabledMcpServers` in `~/.claude.json`); run `/mcp` again to turn it on;
+- a Claude server from any source is blocked by Claude Code's `deniedMcpServers` /
   `allowedMcpServers` policy, by `managed-mcp.json` exclusive control, or by a
   managed `strictPluginOnlyCustomization` (see
   [Claude MCP policy](#claude-mcp-policy));
@@ -54,7 +67,7 @@ An unapproved project server is reported as pending approval. Approval from a pr
 
 `disabledMcpjsonServers` only applies to project `.mcp.json` servers. A
 malformed project or user settings file fails discovery and names the file; a
-malformed `~/.claude.json` is skipped. With `CLAUDE_CONFIG_DIR` (a Claude home
+malformed `~/.claude.json` is skipped and reported in `policyNotes`. With `CLAUDE_CONFIG_DIR` (a Claude home
 other than `~/.claude`), the `.claude.json` inside that directory is read
 instead of `~/.claude.json`.
 
@@ -137,17 +150,20 @@ applies them to every Claude server it discovers, not only project servers:
 
 Known limits:
 
-- Server-managed settings delivered from claude.ai are not readable outside
-  Claude Code, so a server only they deny can still show as enabled; under
-  first-wins they can also replace the local managed sources.
+- For settings an administrator delivers from claude.ai, `ak mcp` applies only the
+  `disabledMcpjsonServers` list that Claude Code caches in
+  `~/.claude/remote-settings.json`. A server that only another remote rule blocks
+  can still show as enabled.
+- When a managed settings source exists but cannot be read, project servers are
+  reported as disabled, and `disabledReason` names the source.
 - Policy matching uses the server command and URL with environment references expanded.
-- Servers Claude Code loads from `~/.claude.json`, plugins or claude.ai
-  connectors are outside `ak mcp` discovery.
+- Servers that Claude Code loads from plugins or claude.ai connectors are outside
+  `ak mcp` discovery.
 
 ## Output
 
 Human output on stdout lists the server name and source for each entry, and
-identifies disabled and pending-approval entries. An empty inventory prints `No MCP servers found.` and exits `0`.
+identifies disabled, pending-approval, and not-loaded entries. An empty inventory prints `No MCP servers found.` and exits `0`.
 
 JSON output is one envelope on stdout:
 
