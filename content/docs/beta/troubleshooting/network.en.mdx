@@ -1,0 +1,108 @@
+---
+title: Corporate networks and proxies
+description: Allow the hosts AgentKit needs, set a proxy, fix TLS inspection errors, and tell a blocked host from a slow Kit download.
+---
+
+Use this page when sign-in, a Kit download, or an update fails on a company
+network, behind a proxy, or on a filtered connection.
+
+## Find what is blocked
+
+```bash
+ak doctor --check network
+```
+
+Doctor contacts each host AgentKit needs, for at most four seconds each, and
+reports which one failed and why. A failure is a warning, so the command can still
+exit `0`. Add `--json` for `details.allowlist`, `details.proxy`, and one entry per
+host in `details.probes`. With `--offline`, the check is skipped.
+
+## Hosts to allow
+
+Ask your administrator to allow HTTPS (port 443) to these hosts:
+
+| Host | Used for |
+| --- | --- |
+| `agentkit.best` | Sign-in, licenses, the Kit registry, and some Kit downloads |
+| `*.r2.cloudflarestorage.com` | Kit packages that the registry does not send itself |
+| `releases.agentkit.best` | `ak` updates |
+| `mcp.agentkit.best` | Only if you use the [MCP gateway](../guides/mcp-gateway) |
+
+AgentKit does not need `api.github.com`. If you set your own registry or update
+address, allow that host instead; Doctor lists the ones your setup uses.
+
+## Read the result
+
+| Result | What it means | What to do |
+| --- | --- | --- |
+| `dns` | The host name did not resolve | Check your DNS server or VPN, or ask for the host to be allowed. |
+| `connection_refused`, `network_unreachable`, `connection_reset`, `timeout` | The connection did not open, was cut, or got no answer | Ask for the host to be allowed. If your network needs a proxy, set one. |
+| `tls_untrusted` | The certificate is not from an authority your system trusts, usually because a proxy inspects HTTPS | [Trust your company's certificate](#trust-your-companys-certificate). |
+| `tls_expired` | The certificate looks expired or not yet valid | Check this machine's date and time first. |
+| `proxy_unreachable` | The configured proxy did not answer | Check the proxy address and port. |
+| `proxy_auth_required` | The proxy wants a user name and password | [Add them to the proxy URL](#set-a-proxy). |
+| `proxy_refused`, `filtered` | The proxy or a network filter refused the host | Ask for the host to be allowed. |
+| `server_error`, `not_found`, `unexpected_status` | The host answered, so your network is not blocking it | Try again later. If you set `AGENTKIT_REGISTRY_URL` or `AGENTKIT_BINARY_UPDATE_URL`, check the address. |
+| `tls`, `unknown` | The connection failed for another reason | Run `ak doctor --check network --json` and share the reported entry with your administrator or support. |
+
+## Set a proxy
+
+`ak` reads the standard proxy variables. On macOS and Linux:
+
+```bash
+export HTTPS_PROXY=http://proxy.example.com:8080
+export NO_PROXY=localhost,127.0.0.1
+ak doctor --check network
+```
+
+In PowerShell:
+
+```powershell
+$env:HTTPS_PROXY = "http://proxy.example.com:8080"
+$env:NO_PROXY = "localhost,127.0.0.1"
+ak doctor --check network
+```
+
+If the proxy needs a sign-in, use `http://<user>:<password>@proxy.example.com:8080`.
+Percent-encode special characters in the password. `ak` removes the user name and
+password from its output, but your shell history can keep them.
+
+## Trust your company's certificate
+
+Some companies inspect HTTPS and sign the traffic again with their own root
+certificate. Get that root certificate from your administrator, then add it where
+`ak` looks:
+
+- **Windows and macOS:** install it in the system certificate store. Company
+  devices usually have it already.
+- **Linux:** add it to the system store, or point `ak` at a bundle that contains
+  it:
+
+  ```bash
+  export SSL_CERT_FILE=/path/to/company-ca-bundle.pem
+  ```
+
+  `SSL_CERT_FILE` replaces the default bundle, so include the public authorities
+  in the file too. To load a directory instead, set `SSL_CERT_DIR`.
+
+AgentKit has no option to turn certificate checks off. Do not install a
+certificate that your administrator did not give you.
+
+## A Kit download stalls or is interrupted
+
+```text
+kit package download from <host> stalled: no data for …
+kit package download from <host> was interrupted after …
+```
+
+Here the host was reached and the transfer started, so an allowlist change will
+not help. The connection is slow or unstable. Run the same command again, and if
+it keeps happening, use a steadier network or set `HTTPS_PROXY` to a proxy with a
+better route.
+
+## Related pages
+
+- [Installation problems](./installation)
+- [Sign-in and Kit access](./authentication)
+- [Kit installation problems](./kit-installation)
+- [`ak doctor`](../reference/cli/doctor)

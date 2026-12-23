@@ -25,9 +25,22 @@ thừa từ `ak mcp`:
 
 ## Merge và redaction
 
-Trong các nguồn Claude, project `.mcp.json` thắng user `.mcp.json`, rồi user
-`.mcp.json` thắng `settings.json` với server cùng tên. Entry Codex ở inventory
-harness riêng, nên kết quả có thể có cả entry Claude và Codex cùng tên.
+Trong các nguồn Claude, server cùng tên được chọn như trong Claude Code: local
+scope, rồi `.mcp.json` của project, rồi user scope. Local scope và user scope đều
+nằm trong `~/.claude.json`, nơi mỗi project được xác định bằng thư mục gốc của
+Git repository. Entry Codex ở inventory harness riêng, nên kết quả có thể có cả
+entry Claude và Codex cùng tên.
+
+Một số entry có thêm trạng thái:
+
+- **Không được nạp.** Claude Code không nạp server từ `~/.claude/settings.json`
+  hoặc `~/.claude/.mcp.json`. Chúng có mức ưu tiên thấp nhất và được ghi
+  `(not loaded by Claude Code)`, hoặc `notLoaded: true` trong JSON.
+- **Chỉ đọc.** Server từ `~/.claude.json` có `readOnly: true`, vì chỉ `claude mcp`
+  mới thay đổi tệp đó.
+- **Chờ duyệt khi có server cùng tên đang chạy.** Server project bạn chưa duyệt
+  không che server user cùng tên. Cả hai được liệt kê, vì Claude Code chạy server
+  user cho đến khi bạn duyệt server project.
 
 Giá trị môi trường bị loại khi parse. Output có tên environment key, tên server,
 command, argument, enabled state, harness, mô tả nguồn và đường dẫn tuyệt đối.
@@ -39,8 +52,9 @@ lệnh thất bại.
 Một server được báo `enabled: false` khi harness của nó sẽ không khởi động nó:
 
 - bảng `[mcp_servers.<name>]` của Codex đặt `enabled = false`;
-- một server Claude (`settings.json` của user, `.mcp.json` của user hoặc
-  `.mcp.json` của project) bị chính sách `deniedMcpServers` /
+- bạn đã tắt một server Claude cho project này bằng `/mcp` trong Claude Code
+  (`disabledMcpServers` trong `~/.claude.json`); chạy lại `/mcp` để bật;
+- một server Claude từ bất kỳ nguồn nào bị chính sách `deniedMcpServers` /
   `allowedMcpServers` của Claude Code, quyền kiểm soát độc quyền của
   `managed-mcp.json` hoặc `strictPluginOnlyCustomization` managed chặn (xem
   [chính sách MCP của Claude](#chính-sách-mcp-của-claude));
@@ -54,7 +68,7 @@ Server project chưa được duyệt có trạng thái chờ duyệt. Phê duy�
 
 `disabledMcpjsonServers` chỉ áp dụng cho server trong `.mcp.json` của project.
 Tệp settings project hoặc user sai định dạng làm discovery thất bại và nêu tên
-tệp; `~/.claude.json` sai định dạng được bỏ qua. Với `CLAUDE_CONFIG_DIR` (Claude
+tệp; `~/.claude.json` sai định dạng được bỏ qua và nêu trong `policyNotes`. Với `CLAUDE_CONFIG_DIR` (Claude
 home khác `~/.claude`), tệp `.claude.json` trong thư mục đó được đọc thay cho
 `~/.claude.json`.
 
@@ -134,16 +148,19 @@ dụng cho mọi server Claude mà nó khám phá, không chỉ server project:
 
 Giới hạn đã biết:
 
-- Settings do server claude.ai quản lý không đọc được ngoài Claude Code, nên
-  một server chỉ bị chúng từ chối vẫn có thể hiện enabled; với first-wins chúng
-  còn có thể thay thế các nguồn managed local.
+- Với settings do quản trị viên gửi từ claude.ai, `ak mcp` chỉ áp dụng danh sách
+  `disabledMcpjsonServers` mà Claude Code lưu cache trong
+  `~/.claude/remote-settings.json`. Server chỉ bị một quy tắc từ xa khác chặn vẫn
+  có thể hiện enabled.
+- Khi có nguồn managed settings nhưng không đọc được, server project được báo là
+  bị tắt, và `disabledReason` nêu nguồn đó.
 - Khi so khớp chính sách, AgentKit dùng lệnh và URL của server sau khi mở rộng tham chiếu đến biến môi trường.
-- Server mà Claude Code nạp từ `~/.claude.json`, plugin hoặc connector
-  claude.ai nằm ngoài discovery của `ak mcp`.
+- Server mà Claude Code nạp từ plugin hoặc connector claude.ai nằm ngoài discovery
+  của `ak mcp`.
 
 ## Output
 
-Đầu ra văn bản liệt kê tên server, nguồn và trạng thái bị tắt hoặc chờ duyệt. Danh sách rỗng in
+Đầu ra văn bản liệt kê tên server, nguồn và trạng thái bị tắt, chờ duyệt hoặc không được nạp. Danh sách rỗng in
 `No MCP servers found.` và thoát `0`.
 
 Lệnh ghi một JSON envelope ra stdout. Ví dụ khi danh sách trống:
