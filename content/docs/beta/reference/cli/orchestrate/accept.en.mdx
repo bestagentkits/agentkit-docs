@@ -5,6 +5,39 @@ description: "Verify and accept one settled attempt's artifact receipt"
 
 Use `ak orchestrate accept` for the operation described below. The command help records its arguments, effects, and options.
 
+## Recover a stale job
+
+A job becomes stale when its accepted workspace or artifacts change afterwards.
+A plain `accept` then fails with `error_code` `conflict`. Pick one route:
+
+- **Drop the change.** Restore the accepted files or commit exactly. A new
+  commit, `git revert` included, is not a restore.
+- **Keep the change.** Accept the same attempt again with `--reaccept`:
+
+  1. Run `ak orchestrate plan-status <run-dir>` to see which jobs are stale.
+     Start with the dependencies.
+  2. Write a success receipt with the current `sha256` of every declared output.
+  3. Re-accept the job. Its declared verification runs again:
+
+     ```bash
+     ak orchestrate accept ./run build --attempt build-1 --result receipt.json --reaccept
+     ```
+
+  4. Check each dependent job. It recovers on its own only when the dependency's
+     evidence is exactly what it was accepted against; otherwise repeat these
+     steps for it.
+
+- **The inputs or a handed-off artifact changed.** Neither route applies. Prepare
+  a new run for that job.
+
+## Large workspaces
+
+The run directory holds a `.fingerprint-cache` directory with the digests of
+owned files, so an unchanged file is not hashed again. It is safe to delete; the
+next command then hashes everything once. When hashing takes longer than about
+three seconds, progress appears on stderr and repeats every 15 seconds. `--json`
+and `--quiet` hide it.
+
 ## Command contract
 
 Verify and accept one settled attempt's artifact receipt

@@ -14,7 +14,9 @@ timeline và mix, HTML composition, lint và check, render, remux, social encode
 và bản 1:1 hoặc 9:16 tùy chọn. Skill render qua HyperFrames (HTML + GSAP) và
 không publish kết quả.
 
-Dùng `--silent` cho video giải thích ngắn nhúng trên web. Đặt `seconds` và `marks` tuỳ chọn cho mỗi cảnh trong `data/script.json`. Quy trình bỏ qua giọng đọc, phụ đề, nhạc và hiệu ứng âm thanh, đồng thời giữ các kiểm tra hình ảnh. Đầu ra có MP4 cho web và ảnh poster, thêm WebM khi có bộ mã hoá AV1. Có thể kết hợp với `--poor`. Chạy riêng nếu dùng `--from-recording`.
+Dùng [`--silent`](#làm-video-giải-thích-không-tiếng) cho video giải thích ngắn
+nhúng trên web, không có giọng đọc, caption, nhạc hay hiệu ứng âm thanh. Có thể
+kết hợp với `--poor`, nhưng không dùng cùng `--from-recording`.
 
 ## Chọn workflow motion-video
 
@@ -123,8 +125,9 @@ $ak-motion-video "Make a 60-second release video for our v3.4 notes in the glass
   </Tab>
 </Tabs>
 
-Thêm `--poor` vào cùng request cho mode gọn nhẹ, một session, hoặc
-`--from-recording` khi giọng đọc là bản ghi của chính bạn.
+Thêm `--poor` vào cùng request cho mode gọn nhẹ, một session,
+`--from-recording` khi giọng đọc là bản ghi của chính bạn, hoặc `--silent` cho
+video không tiếng.
 
 ### Chạy preflight trước
 
@@ -167,6 +170,67 @@ script đi kèm Skill, nên project chỉ chứa dữ liệu, không chứa code
 
 Bước phiên âm gửi audio trong bản ghi của bạn tới ElevenLabs qua multix, nên
 áp dụng cùng ranh giới chi phí và phê duyệt như bước tạo giọng.
+
+### Làm video giải thích không tiếng
+
+`--silent` tạo video giải thích ngắn không có giọng đọc, nhạc hay hiệu ứng âm
+thanh, dành cho video phát tắt tiếng trong bài blog hoặc trang tài liệu. Chế độ này
+không cần tạo audio trả phí và không cần cấu hình `multix`, trừ khi bạn thêm
+[art tĩnh được tạo sinh](#thêm-art-tĩnh-được-tạo-sinh).
+
+```text
+/ak-motion-video --silent "Giải thích quy trình release ba bước trong 15 giây cho trang tài liệu"
+```
+
+1. **Mô tả các scene.** Mỗi scene trong `data/script.json` có độ dài `seconds` và
+   `marks` tuỳ chọn, là các mốc có tên tính bằng giây từ đầu scene. `bpm` tuỳ chọn ở
+   cấp ngoài cùng (mặc định 120) đặt nhịp hình ảnh:
+
+   ```json
+   {
+     "bpm": 112,
+     "scenes": [
+       {
+         "id": "s01-steps",
+         "type": "ui-demo",
+         "title": "Three steps",
+         "seconds": 7.5,
+         "marks": { "step1": 0.6, "step2": 2.6, "step3": 4.6 }
+       }
+     ]
+   }
+   ```
+
+   Dành khoảng 1 giây cho mỗi 3 từ trên màn hình, cộng 1–1,5 giây cho phần xuất
+   hiện. Video không có caption, nên hãy đưa mọi chữ người xem cần đọc vào scene.
+2. **Dựng timing.** `silent-timeline.py` biến bảng scene thành cùng loại dữ liệu
+   timing mà video có giọng đọc dùng. Script làm tròn scene và mark theo frame, và
+   từ chối mark rơi vào sau khi scene kết thúc. Chạy lại script sau khi đổi
+   `seconds` hoặc `marks`.
+3. **Dựng và kiểm tra.** Lint, check, snapshot, contact sheet và lượt duyệt của
+   director vẫn áp dụng. `probe.py --no-audio --black` xác nhận bản render không có
+   audio stream và không có frame đen ngoài dự kiến.
+4. **Encode cho web.** Skill ghi các tệp sau vào `renders/`:
+
+| Tệp | Dùng để |
+| --- | --- |
+| `<slug>-master.mp4` | Nguồn chất lượng lưu trữ cho các tệp còn lại |
+| `<slug>-web.mp4` | Tệp H.264 mọi trình duyệt đều phát được, bắt đầu phát trước khi tải xong |
+| `<slug>.webm` | Tệp AV1 nhỏ hơn; bỏ qua khi FFmpeg của bạn không có encoder SVT-AV1 |
+| `<slug>-poster.webp` | Ảnh tĩnh 1280×720 hiện trước khi phát |
+
+Nhúng WebM trước và MP4 làm dự phòng:
+
+```html
+<video autoplay muted loop playsinline controls preload="metadata" width="1280" height="720"
+  style="max-width: 100%; height: auto" poster="<slug>-poster.webp" aria-label="<nội dung video>">
+  <source src="<slug>.webm" type='video/webm; codecs="av01.0.08M.10"'>
+  <source src="<slug>-web.mp4" type="video/mp4">
+</video>
+```
+
+Giữ `controls` để người xem tạm dừng được video lặp, trừ khi trang của bạn có nút
+tạm dừng riêng.
 
 ### Chọn hoặc phối style
 

@@ -1,6 +1,6 @@
 ---
 title: Quản lý MCP gateway từ CLI
-description: Đăng nhập AgentKit MCP gateway bằng ak mcp gateway, kết nối MCP server từ xa, review tool, đặt quy tắc phê duyệt và xử lý cảnh báo mcp_gateway của doctor.
+description: Đăng nhập AgentKit MCP gateway bằng ak mcp gateway, kết nối MCP server từ xa và REST API, review tool, đặt quy tắc phê duyệt và xử lý cảnh báo mcp_gateway của doctor.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
@@ -175,6 +175,101 @@ hết hạn. Dùng `approvals deny` để từ chối. Cả hai quyết định 
   được bước này. Khi agent chạy một trong các lệnh đó, không có gì thay đổi, lệnh
   thoát với mã `3` hoặc `7` và nêu lệnh để bạn tự chạy.
 </Callout>
+
+## Quản lý REST API với API Vault
+
+API Vault cho phép agent gọi một REST API qua gateway mà không cần MCP server.
+Bạn mô tả API dưới dạng một *collection*:
+
+- **Operation** là các endpoint mà agent được gọi. Mỗi operation trở thành một
+  tool tên `<collection>/<operation>`.
+- **Environment** giữ base URL và các biến, ví dụ `prod` và `staging`. Mỗi lúc chỉ
+  có một environment hoạt động.
+- **Credential** được niêm phong trên gateway, riêng cho từng environment. Không
+  lệnh nào in ra nó.
+
+`ak mcp gateway api` cần AgentKit CLI `v3.5.0-beta.11` trở lên và một gateway mà
+người vận hành đã bật API Vault. Ở gateway khác, mọi lệnh thoát với mã `5`, reason
+`mcp_gateway.api_vault_disabled`, và không thay đổi gì.
+
+### Thêm một API
+
+1. Tạo collection. Thêm `--dry-run` vào bất kỳ thay đổi nào để xem trước tác động.
+
+   ```bash
+   ak mcp gateway api collections add --name billing --base-url https://api.example.com/v1
+   ak mcp gateway api collections list
+   ```
+
+   Danh sách hiển thị ID của collection mà các lệnh sau cần.
+
+2. Import các operation từ một tài liệu API. Bản xem trước cho biết điều gì sẽ
+   thay đổi và in một digest; `apply` chỉ chấp nhận đúng tài liệu đó.
+
+   ```bash
+   ak mcp gateway api import preview <collection> --file openapi.yaml
+   ak mcp gateway api import apply <collection> --file openapi.yaml --digest <digest>
+   ```
+
+   `--file` cũng nhận Postman collection, lệnh cURL, file dotenv hoặc bản export
+   của collection. Để tự viết một operation, dùng
+   `ak mcp gateway api operations add <collection> --file operation.json`.
+
+3. Đặt credential. Lệnh đọc secret từ standard input, không bao giờ từ đối số.
+
+   ```bash
+   ak mcp gateway api environments list <collection>
+   ak mcp gateway api credential set <collection> <environment> --type bearer < token.txt
+   ```
+
+   Dùng `--type basic --username <name>` cho mật khẩu, hoặc
+   `--type api_key --header X-Api-Key` cho key nằm trong header. Thay credential sẽ
+   hủy credential cũ, nên trong script lệnh này cần `--yes`.
+
+4. Duyệt các operation trong console AgentKit. Operation mới hoặc vừa thay đổi bị
+   cách ly, và agent không gọi được cho đến khi có người duyệt.
+
+Để gửi một secret từ [secrets vault](./secrets-vault) mà không nhìn thấy nó, hãy
+dùng pipe. Giữ `--url` trong lệnh: nếu thiếu, secret sẽ được gửi tới gateway mặc
+định.
+
+```bash
+ak secrets run --exec "$(command -v ak)" --stdin <secret-ref> -- mcp gateway api credential set <collection> <environment> --type bearer --url <gateway-url>
+```
+
+### Quyết định lệnh gọi nào cần hỏi bạn
+
+```bash
+ak mcp gateway api policy show <collection>
+ak mcp gateway api policy set <collection> --mode ask
+ak mcp gateway api policy set <collection> --mode deny --operation <operation>
+```
+
+Khi không có quy tắc nào, operation chỉ đọc sẽ chạy, còn mọi operation khác phải
+hỏi. Có Deny khớp thì Deny thắng, rồi đến Ask, rồi mới đến Auto. Để một operation
+chạy mà không cần hỏi, dùng `policy allow`. Giống `policy reset`, lệnh này cần
+chính bạn xác nhận trên terminal, và `--yes` không bỏ qua được bước đó.
+
+### Xem lại, hoàn tác và dừng
+
+| Mục tiêu | Lệnh |
+| --- | --- |
+| Xem các lệnh gọi trước đây | `ak mcp gateway api history list --collection <collection>` |
+| Lưu đối số và kết quả của lệnh gọi | `ak mcp gateway api history config set <collection> --payloads on` |
+| Liệt kê các phiên bản cũ | `ak mcp gateway api versions list <collection>` |
+| Quay lại một phiên bản | `ak mcp gateway api versions rollback <collection> <version> --expected-version <newest>` |
+| Đổi environment | `ak mcp gateway api environments set <collection> <environment> --activate` |
+| Ngừng cho agent dùng API | `ak mcp gateway api collections set <collection> --disable` |
+| Xóa collection cùng credential | `ak mcp gateway api collections remove <collection>` |
+
+Lịch sử chỉ ghi metadata, trừ khi bạn bật lưu payload. Payload được lưu đã loại bỏ
+credential và giới hạn 16 KiB mỗi phần. Quay lại phiên bản cũ hoặc đổi environment
+sẽ cách ly các operation một lần nữa. Để bật lại collection đã tắt, hãy tự chạy
+`ak mcp gateway connections enable <collection>`.
+
+Các nhóm `devices`, `route`, `sync` và `webhooks` chỉ hoạt động khi người vận hành
+gateway cũng đã bật những tính năng đó. Chạy nhóm bất kỳ với `--help` để xem các
+lệnh của nó.
 
 ## Ngừng dùng một kết nối
 
