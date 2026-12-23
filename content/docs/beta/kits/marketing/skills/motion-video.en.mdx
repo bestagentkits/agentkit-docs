@@ -14,7 +14,9 @@ timeline and mix, HTML composition, lint and check, render, remux, social
 encode, and optional 1:1 or 9:16 editions. It renders through HyperFrames (HTML
 + GSAP) and does not publish the result.
 
-Use `--silent` for short explainers embedded in a web page. Set each scene's `seconds` and optional `marks` in `data/script.json`. The pipeline skips voice, captions, music, and sound effects, and keeps the visual checks. It emits a web MP4 and poster, plus WebM when the AV1 encoder is available. You can combine it with `--poor`. Use a separate run for `--from-recording`.
+Use [`--silent`](#make-a-silent-explainer) for short explainers embedded in a web
+page, without voice, captions, music, or sound effects. You can combine it with
+`--poor`, but not with `--from-recording`.
 
 ## Choose the motion-video workflow
 
@@ -123,8 +125,9 @@ $ak-motion-video "Make a 60-second release video for our v3.4 notes in the glass
   </Tab>
 </Tabs>
 
-Add `--poor` to the same request for the lean, single-session mode, or
-`--from-recording` when the voice is your own recording.
+Add `--poor` to the same request for the lean, single-session mode,
+`--from-recording` when the voice is your own recording, or `--silent` for a
+video without sound.
 
 ### Run the preflight first
 
@@ -168,6 +171,68 @@ pipeline code:
 
 Transcription sends your recording's audio to ElevenLabs through multix, so it
 follows the same spend and approval boundary as voice generation.
+
+### Make a silent explainer
+
+`--silent` makes a short explainer with no voice, music, or sound effects, for a
+video that plays muted in a blog post or docs page. It needs no paid audio
+generation and no `multix` setup unless you add
+[generated still art](#add-generated-still-art).
+
+```text
+/ak-motion-video --silent "Explain our three-step release flow in 15 seconds for the docs page"
+```
+
+1. **Describe the scenes.** Each scene in `data/script.json` has a length in
+   `seconds` and optional `marks`, named moments in seconds from the scene start.
+   An optional top-level `bpm` (default 120) sets the visual tempo:
+
+   ```json
+   {
+     "bpm": 112,
+     "scenes": [
+       {
+         "id": "s01-steps",
+         "type": "ui-demo",
+         "title": "Three steps",
+         "seconds": 7.5,
+         "marks": { "step1": 0.6, "step2": 2.6, "step3": 4.6 }
+       }
+     ]
+   }
+   ```
+
+   Allow about 1 second for every 3 on-screen words, plus 1–1.5 seconds for the
+   entrance. There are no captions, so put every word the viewer needs into the
+   scene.
+2. **Build the timing.** `silent-timeline.py` turns the scene table into the same
+   timing data a voiced video uses. It snaps scenes and marks to whole frames and
+   refuses a mark that lands after its scene ends. Run it again after you change
+   `seconds` or `marks`.
+3. **Compose and check.** Lint, check, snapshots, the contact sheet, and the
+   director's pass still apply. `probe.py --no-audio --black` confirms that the
+   render has no audio stream and no unexpected black frames.
+4. **Encode for the web.** The Skill writes these files under `renders/`:
+
+| File | Use |
+| --- | --- |
+| `<slug>-master.mp4` | Archive-quality source for the other files |
+| `<slug>-web.mp4` | H.264 file that every browser plays, ready to start before the download ends |
+| `<slug>.webm` | Smaller AV1 file; skipped when your FFmpeg has no SVT-AV1 encoder |
+| `<slug>-poster.webp` | 1280×720 still shown before playback |
+
+Embed the WebM first and the MP4 as the fallback:
+
+```html
+<video autoplay muted loop playsinline controls preload="metadata" width="1280" height="720"
+  style="max-width: 100%; height: auto" poster="<slug>-poster.webp" aria-label="<what the video shows>">
+  <source src="<slug>.webm" type='video/webm; codecs="av01.0.08M.10"'>
+  <source src="<slug>-web.mp4" type="video/mp4">
+</video>
+```
+
+Keep `controls`, so viewers can pause a looping video, unless your page has its
+own pause button.
 
 ### Pick or mix a style
 
