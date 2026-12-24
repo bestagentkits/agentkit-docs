@@ -194,6 +194,166 @@ An explicit runtime or model is a constraint, not proof that it is present or
 safe. If the live candidate cannot satisfy the required capability and control
 floors, the job blocks rather than silently weakening them.
 
+## Operate a prepared run
+
+The Skill runs this loop for you. Use the commands directly to follow a run,
+accept its work yourself, or recover after an interruption. A prepared run has
+two kinds of identifier: the run directory you choose holds the plan, and each
+supervisor run ID returned by `advance` identifies a group of CLI processes.
+
+### Prepare a mixed plan
+
+This plan sends one job to a session of the current runtime, runs one supervised
+CLI job, and starts a summary only after both are accepted. The CLI job and its
+`verification:` need Darwin; see [Check platform support](#check-platform-support).
+
+```yaml title="jobs.yaml"
+version: 1
+concurrency: 2
+workspace_roots: [/path/to/project]
+defaults:
+  timeout: 10m
+  effect: observe
+jobs:
+  - id: map
+    runtime: internal
+    task: scout
+    cwd: /path/to/project
+    prompt: List the entry points and write reports/map.md.
+    expected_output: A source-backed list of entry points.
+    owned_paths: [reports/map.md]
+    outputs:
+      - path: reports/map.md
+  - id: lint
+    runtime: cli
+    task: mechanical
+    cwd: /path/to/project
+    prompt: Save the lint result.
+    expected_output: The lint result as text.
+    owned_paths: [checks/lint.txt]
+    outputs:
+      - path: checks/lint.txt
+    invocation:
+      command: /bin/sh
+      args: ["-c", "npm run lint > checks/lint.txt 2>&1"]
+    verification:
+      - command: /bin/test
+        args: ["-s", "checks/lint.txt"]
+  - id: summary
+    runtime: internal
+    task: docs
+    cwd: /path/to/project
+    prompt: Summarize the map and the lint result.
+    expected_output: A one-page summary.
+    depends_on: [map, lint]
+    owned_paths: [reports/summary.md]
+    outputs:
+      - path: reports/summary.md
+```
+
+Every job needs `owned_paths` that cover its `outputs`. Jobs that can run at the
+same time cannot own overlapping paths, and an `internal` job cannot define an
+`invocation`. Create the output directories first, and keep secrets out of the
+file: the run directory stores a private copy.
+
+```bash
+ak orchestrate prepare jobs.yaml ./run --json
+ak orchestrate advance ./run --json
+```
+
+`prepare` validates the plan and starts nothing. `advance` starts what is ready
+and returns two lists:
+
+- `internal[]` holds each session job with its `attempt_id`. Your harness must
+  start that session. Save this payload: a later `advance` does not list the
+  same attempt again.
+- `run_ids[]` holds the supervisor run that owns the CLI jobs just started.
+
+### Observe it by cursor
+
+```bash
+ak orchestrate status <run-id> --json
+ak orchestrate events <run-id> --after 0 --limit 100 --json
+ak orchestrate output <run-id> lint --offset 0 --json
+```
+
+- For `events`, pass the returned `next_cursor` as the next `--after`. For
+  `output`, pass `next_offset` as the next `--offset`. Keep reading while
+  `has_more` is `true`, and keep one cursor per run.
+- Poll until `all_settled` is `true`. A failed job can still have running
+  siblings.
+- `truncated: true` means some evidence was not kept. Missing events are not proof
+  that nothing happened.
+
+These commands cover supervised CLI jobs. A session job has no supervisor run;
+follow it in its own session and through `plan-status`.
+
+### Accept verified artifacts
+
+Run `advance` again after the CLI job exits. A clean exit moves the job to
+`awaiting-accept`, not to `success`: only a receipt with matching artifact hashes
+completes it.
+
+```json title="receipt.json"
+{
+  "settled": true,
+  "success": true,
+  "artifacts": [
+    { "path": "checks/lint.txt", "sha256": "<64 hex characters>" }
+  ]
+}
+```
+
+```bash
+ak orchestrate accept ./run lint --attempt <attempt-id> --result receipt.json --json
+```
+
+List every declared output with its current SHA-256, for example from
+`shasum -a 256`. A session job uses the same receipt once its session has really
+finished. If the command reports that verification is pending, repeat it with the
+same receipt; the checks already started are not started twice. For every
+receipt field, see
+[`ak orchestrate accept`](../../../reference/cli/orchestrate/accept).
+
+After `map` and `lint` are both accepted, the next `advance` returns `summary`.
+
+`observed` in a receipt records the runtime and model that evidence shows did
+the work. Leave it out when you do not know: the `model:` in the plan is what you
+requested, not proof of what ran.
+
+### Diagnose an interrupted run
+
+If your terminal or coordinating session closed, do not call `prepare` or
+`start` again. Reconnect to the same run directory:
+
+```bash
+ak orchestrate advance ./run --json
+ak orchestrate plan-status ./run --json
+ak orchestrate diagnose <run-id> --json > diagnostic.json
+```
+
+| Job status | Meaning | Next step |
+| --- | --- | --- |
+| `dispatched` | The attempt may still be running. `advance` keeps it and starts no copy. | Reattach to the session, or keep observing the supervisor run. |
+| `awaiting-accept` | The CLI process exited cleanly. | Check the artifacts and send the receipt. |
+| `uncertain` | The writer cannot be proven stopped: its supervisor died, or a session passed its deadline. | Treat its owned paths as occupied. Follow the steps below. |
+| `failed` | The attempt ended without an accepted result. | Read `reason`. Only the job's `retry:` policy starts another attempt. |
+
+For an `uncertain` job:
+
+1. Read the captured output and events in the diagnostic bundle, then find out
+   whether the original process or session is still alive. An artifact on disk
+   does not prove that its writer has stopped.
+2. For a session job, stop or finish the original session, then accept its
+   attempt with a receipt that states the real result.
+3. For a CLI job, `accept` refuses the attempt, even with a correct hash, because
+   the supervisor cannot confirm the exit. Once you have confirmed that the
+   process is gone, review its partial changes and prepare a new run directory
+   for the remaining work.
+
+The bundle leaves out the invocation and environment files, but it contains
+captured job output. Review it before you share it.
+
 ## Understand the workflow
 
 1. **The Skill accepts the contract.** It confirms the outcome, boundaries,
