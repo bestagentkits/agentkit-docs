@@ -5,6 +5,150 @@ description: "Execute repeated isolated evaluation trials"
 
 Use `ak eval run` for the operation described below. The command help records its arguments, effects, and options.
 
+## Compare two variants
+
+A suite runs a baseline and a candidate on the same tasks, and a separate
+grader checks each result. Use it to test one change, such as a Skill revision.
+Turn on [local collection](../insights/index#choose-what-you-allow) first;
+without it, the command refuses to start.
+
+This example calls no model, so you can see the whole flow at no cost. Create a
+`fixture` folder that contains `answer.txt` with the text `todo`, then add these
+two files next to it:
+
+```json title="suite.json"
+{
+  "schemaVersion": 1,
+  "id": "answer-suite",
+  "revision": "1",
+  "track": "common-capability",
+  "trials": 3,
+  "tasks": [
+    {
+      "id": "write-done",
+      "type": "edit",
+      "cohort": "answers",
+      "split": "regression",
+      "fixture": "fixture",
+      "prompt": "Replace the text in answer.txt with done.",
+      "grader": ["node", "grade.mjs"],
+      "timeoutSeconds": 60,
+      "costBudgetMicros": null
+    }
+  ],
+  "variants": [
+    {
+      "id": "baseline",
+      "command": ["node", "-e", "0"],
+      "runtime": "codex",
+      "agent": { "id": "main" },
+      "skills": [],
+      "harnessRevision": ""
+    },
+    {
+      "id": "candidate",
+      "command": ["node", "-e", "require('fs').writeFileSync('answer.txt', 'done')"],
+      "runtime": "codex",
+      "agent": { "id": "main" },
+      "skills": [],
+      "harnessRevision": ""
+    }
+  ]
+}
+```
+
+```js title="grade.mjs"
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const file = join(process.env.AK_EVAL_WORKSPACE, 'answer.txt');
+process.exit(readFileSync(file, 'utf8').trim() === 'done' ? 0 : 1);
+```
+
+```bash
+ak eval run suite.json --json
+ak insights compare --experiment <experiment-id> --baseline baseline --candidate candidate --json
+```
+
+Take the experiment ID from the first command's output. That output reports 6
+completed trials, 3 of them failed: the baseline leaves the text unchanged. A
+failed trial does not change the exit code, so read the `failed` count. For a
+real test, replace each `command` with the one that starts your runtime.
+
+## Know what a trial does
+
+1. AgentKit copies the fixture into a new temporary workspace. Your original
+   files are not changed.
+2. The variant's command runs in that workspace and receives the task's `prompt`
+   on standard input. Its output is discarded.
+3. The grader runs from the suite's folder and finds the workspace path in
+   `AK_EVAL_WORKSPACE`. Exit code `0` accepts the result; any other code rejects
+   it. A grader that times out gives no verdict.
+4. The temporary workspace is removed.
+
+Each trial also gets an empty home folder and empty runtime homes, so a login
+or Skill stored in your own home is not available. Other environment variables,
+including provider keys, are passed through. This isolation is not a security
+sandbox: run only suites you trust.
+
+| Suite field | Limit |
+| --- | --- |
+| `trials` | 1 to 100 |
+| `tasks` and `variants` | Up to 1,000 tasks and 2 to 20 variants, with at most 10,000 trials in total |
+| `timeoutSeconds` | 1 to 3,600, applied separately to the variant and the grader |
+| `fixture` | Up to 64 MiB and 10,000 files, with no symbolic links. `.git`, `node_modules`, `.agentkit`, `.codex`, and `.claude` folders inside it are not copied. |
+
+`requestedModel` records only what you asked for. To report the model, tokens,
+and cost that were actually used, the variant can write them to the file named
+in `AK_EVAL_RECEIPT`:
+
+```json
+{
+  "model": "actual-model",
+  "provider": "example",
+  "usage": { "input": 1200, "output": 300, "cacheRead": 0, "cacheWrite": 0, "reasoning": 0 },
+  "cost": { "micros": 4200, "currency": "USD", "kind": "billed" }
+}
+```
+
+Without that file, those values stay unknown.
+
+## Read the comparison
+
+Repeated trials are averaged within their task, so more trials do not count as
+more tasks. The two variants are compared only on tasks where both have the same
+trials and verdicts; `unpairedTasks` counts the rest.
+
+| `conclusion` | Meaning |
+| --- | --- |
+| `candidate-quality-improvement` | The whole 95% interval is above zero. |
+| `candidate-quality-regression` | The whole 95% interval is below zero. |
+| `no-clear-quality-difference` | The interval includes zero. This does not prove the variants are equal. |
+| `configuration-drift` | One variant ran with more than one configuration. Pin it and run again. |
+| `insufficient-evidence` | No task could be paired. |
+
+The interval is deliberately cautious, so small suites rarely reach a
+conclusion. Even when the candidate passes every task and the baseline passes
+none, you need at least 8 paired tasks. For an average gain of 50 percentage
+points, plan for about 30. The one-task example above therefore ends with
+`no-clear-quality-difference`.
+
+## Keep a holdout
+
+Give each task a `split`. Use `regression` tasks while you improve the
+candidate, and keep `holdout` tasks aside until it is final. A gain that shows
+up only in `regression` may mean you tuned the candidate to those tasks.
+
+The split is added to the task's `cohort`, so you can compare one group at a
+time:
+
+```bash
+ak insights compare --experiment <experiment-id> --baseline baseline --candidate candidate --cohort answers-holdout --json
+```
+
+Choose the pair to compare before you look at the results. If you try many
+pairs, confirm the best one with a new run.
+
 ## Command contract
 
 Execute repeated isolated evaluation trials
