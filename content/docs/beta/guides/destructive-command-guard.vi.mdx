@@ -1,6 +1,6 @@
 ---
 title: Chặn lệnh phá huỷ
-description: Hiểu Hook destructive-command-guard chặn những lệnh shell nào, bỏ qua những lệnh nào, và cách cho một lệnh bị chặn chạy.
+description: Hiểu Hook destructive-command-guard chặn những lệnh shell và lệnh dừng tiến trình nào, bỏ qua những lệnh nào, và cách cho một lệnh bị chặn chạy.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
@@ -8,8 +8,10 @@ import { Callout } from 'fumadocs-ui/components/callout';
 `destructive-command-guard` là một Hook của core Kit. Trước khi coding agent
 chạy một lệnh gọi tool `Bash` hoặc `PowerShell`, Hook đọc lệnh và dừng lệnh gọi
 đó khi lệnh sẽ xoá sạch thư mục home, gốc filesystem hoặc gốc ổ đĩa, thư mục
-hệ thống, hoặc cả một ổ đĩa. Dọn dẹp thông thường bên trong project, như
-`rm -rf ./dist` hoặc `Remove-Item -Recurse .\build`, không bị ảnh hưởng.
+hệ thống, hoặc cả một ổ đĩa, hoặc sẽ gửi tín hiệu tới gần như mọi tiến trình
+đang chạy. Dọn dẹp thông thường bên trong project, như `rm -rf ./dist` hoặc
+`Remove-Item -Recurse .\build`, và việc dừng một tiến trình cụ thể không bị
+ảnh hưởng.
 
 <Callout type="warning" title="Phạm vi kiểm tra của Hook">
   Hook chỉ đọc nội dung lệnh mà agent gửi. Nó không thấy script, công cụ
@@ -33,6 +35,9 @@ Mỗi lần chặn nêu tên một luật, hiển thị dạng `destructive-comm
 | `disk-write` | `dd of=` hoặc chuyển hướng `>` vào thiết bị ổ đĩa như `/dev/sda` hoặc `/dev/nvme0n1` |
 | `wsl-unregister` | `wsl --unregister`, lệnh xoá một bản phân phối WSL cùng các file của nó |
 | `wsl-inline-shell` | Lệnh shell viết trực tiếp như `bash -c` khi gửi vào WSL và nội dung có dấu hiệu xoá, ghi đè tệp hoặc đổi quyền đệ quy |
+| `process-kill-misplaced-option` | `pkill`, `killall`, hoặc `pgrep` nối qua pipe vào `xargs kill`, có option đặt sau pattern đầu tiên, như `pkill -f next-server -P 0`. macOS và BSD ngừng đọc option từ pattern đầu tiên, nên các từ phía sau trở thành pattern khác và có thể khớp với ứng dụng không liên quan hoặc tiến trình hệ thống |
+| `process-kill-broad-pattern` | Pattern khớp gần như mọi thứ: rỗng, ngắn hơn ba ký tự, hoặc chỉ gồm chữ số và dấu câu (`.`, `.*`, `^`, `0`). Tên ngắn khớp chính xác vẫn được phép (`pkill -x go`, `killall go`) |
+| `process-kill-all` | `kill` nhắm vào PID -1 (`kill -1`, `kill -9 -1`, `kill -s KILL -1`, `kill -- -1`), tức mọi tiến trình bạn có quyền gửi tín hiệu tới; `-P 0` hoặc `-P 1` (các tiến trình con của init hoặc launchd); `pkill -v`, gửi tín hiệu tới mọi thứ không khớp; và `pkill` hoặc `killall` chỉ chọn theo người dùng (`-u`, `-U`) mà không có pattern |
 
 **Path được bảo vệ** gồm:
 
@@ -59,6 +64,12 @@ chạy. Hook cũng kiểm tra lệnh lồng trong `bash -c`, `eval`, `pwsh -Comm
 - Biến được chặn bằng `${VAR:?}`, như `rm -rf "${DIR:?}"/*`. Shell dừng trước
   khi xoá bất cứ thứ gì nếu `DIR` rỗng.
 - `Remove-Item -Recurse … -WhatIf` và bản xem trước `git clean -n`.
+- Dừng một tiến trình: `kill <pid>`, `kill "$(cat .dev.pid)"`,
+  `lsof -ti :3000 | xargs kill`, `pkill -f next-server`, và option đặt trước
+  một pattern cụ thể, như `pkill -P 1234 -f node`. Chuyển hướng như
+  `pkill -f next-server 2>/dev/null || true` không làm thay đổi kết quả.
+- Pattern nằm trong biến hoặc do một lệnh in ra, như `pkill -f "$APP"` hoặc
+  `pkill -f "$(pwd)"`. Giá trị của nó không biết trước nên Hook không đánh giá.
 
 ## Khi agent báo một lệnh bị BLOCKED
 
@@ -131,5 +142,8 @@ Những cách sau **không** cho lệnh chạy:
   là `~`.
 - Việc xoá do một file script, công cụ build hoặc chương trình mà lệnh khởi
   động thực hiện thì Hook không thấy.
+- Các luật về tiến trình đọc `pkill`, `killall`, `kill`, và `pgrep` nối qua pipe
+  vào `xargs kill`. Hook không đọc `kill $(pgrep …)`, `Stop-Process`,
+  `taskkill`, `xargs pkill`, hay một phép chọn (alternation) có vế rỗng (`node|`).
 - Hook ghi các lần chặn vào nhật ký của Kit (mặc định là `hooks/.logs/hook-log.jsonl`).
   `ak activity` chưa liệt kê các lần chặn.
