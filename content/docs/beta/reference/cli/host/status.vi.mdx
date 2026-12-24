@@ -6,12 +6,29 @@ description: "Đo CPU, bộ nhớ, hoạt động ổ đĩa và dung lượng tr
 Dùng `ak host status` trước khi bắt đầu build, test hoặc agent chạy song song.
 Lệnh chỉ đọc và không bao giờ truy cập mạng. Khi [`ak host watch`](./watch) đang
 chạy và snapshot của nó chưa quá 15 giây, lệnh trả snapshot đó ngay
-(`source: watcher`) nếu snapshot được tạo với cùng ngưỡng và cùng danh sách
-volume; `--fresh` sẽ đo lại ngay. `--min-free-gb` đặt ngưỡng dung lượng trống,
-có thể kèm ngưỡng riêng cho từng volume như `25,/tmp=5`, còn `--path` đặt các
-volume theo dõi; mặc định của chúng lấy từ `AK_HOST_MIN_FREE_GB` và
-`AK_HOST_PATHS`. `AK_HOST_MIN_FREE_GB` không hợp lệ khiến lệnh thoát với mã
-`2`; hãy sửa hoặc bỏ biến đó, hoặc truyền `--min-free-gb`. Trên macOS,
+(`source: watcher`) nếu snapshot được tạo với cùng ngưỡng dung lượng, cùng danh
+sách volume và cùng các mức verdict; `--fresh` sẽ đo lại ngay. `--min-free-gb`
+đặt ngưỡng dung lượng trống, có thể kèm ngưỡng riêng cho từng volume như
+`25,/tmp=5`, còn `--path` đặt các volume theo dõi.
+
+Khi không truyền cờ, mỗi thiết lập lấy từ biến môi trường, rồi cấu hình của
+project, rồi cấu hình người dùng, rồi mặc định có sẵn:
+
+| Thiết lập | Biến môi trường | Khoá cấu hình |
+| --- | --- | --- |
+| Ngưỡng dung lượng trống | `AK_HOST_MIN_FREE_GB` | `host.min_free_gb` |
+| Volume theo dõi | `AK_HOST_PATHS` | `host.paths` |
+| Các mức verdict | `AK_HOST_THRESHOLDS` | `host.thresholds` |
+
+`AK_HOST_MIN_FREE_GB` không hợp lệ khiến lệnh thoát với mã `2`; hãy sửa hoặc bỏ
+biến đó, hoặc truyền `--min-free-gb`. Giá trị cấu hình không hợp lệ chỉ tạo cảnh
+báo nêu tên tệp, rồi nguồn kế tiếp được áp dụng. Watcher chỉ đọc cấu hình người
+dùng, nên khi project có thiết lập khác, `status` sẽ đo lại thay vì trả snapshot.
+Xem [cách chỉnh giá trị mặc định](../../../guides/host-pressure#đặt-mặc-định-một-lần). Trong
+`--json`, `floor_spec`, `watched_paths` và `thresholds` cho biết giá trị đã áp
+dụng; `watched_paths` chỉ có khi bạn thay danh sách volume mặc định.
+
+Trên macOS,
 `ak host status` báo độ trễ theo từng ổ đĩa (giá trị trung bình trên cửa sổ
 lấy mẫu, với disk scope `host` khi có thống kê từ driver) và thông lượng, còn
 thời gian bận không được đo; `top_io` chỉ tính các process của chính bạn, tương
@@ -26,12 +43,12 @@ Sample CPU, memory, disk activity and free space into one verdict
 
 ### Synopsis
 
-Samples the host --samples times, --interval apart, and reports the median CPU busy time, memory use, the busiest physical disk's active time, latency and throughput, and free space on each watched volume. The verdict is the most severe of: hold (disk active &gt;= 90% or latency &gt;= 100 ms, CPU &gt;= 95%, memory &gt;= 95%), clean (a watched volume has less than --min-free-gb free; default 25 GB or AK_HOST_MIN_FREE_GB, and `25,/tmp=5` sets a per-volume floor for the volume holding that path; without a per-volume entry a volume is held to at most a quarter of its size, so a 16 GB tmpfs needs 4 GB free), unknown (no pressure metric could be sampled), throttle (disk &gt;= 70% or &gt;= 50 ms, CPU &gt;= 85%, memory &gt;= 88%) and go; AK_HOST_THRESHOLDS overrides these levels, e.g. cpu_hold=98,cpu_throttle=90.A metric that cannot be sampled is null with a reason, never guessed. Watched volumes default to the working directory, home, the temp directory and, on Windows, every fixed drive; --path, or AK_HOST_PATHS (absolute paths separated like PATH; a relative entry is ignored with a warning), replaces that list. Inside WSL the disk scope is wsl-guest (the guest's virtual disk, not the Windows host). macOS reports disk latency and throughput but not active time.
+Samples the host --samples times, --interval apart, and reports the median CPU busy time, memory use, the busiest physical disk's active time, latency and throughput, and free space on each watched volume. The verdict is the most severe of: hold (disk active &gt;= 90% or latency &gt;= 100 ms, CPU &gt;= 95%, memory &gt;= 95%), clean (a watched volume has less than --min-free-gb free; default AK_HOST_MIN_FREE_GB, else host.min_free_gb in the project, else the user config.yaml, else 25 GB; `25,/tmp=5` sets a per-volume floor for the volume holding that path; without a per-volume entry a volume is held to at most a quarter of its size, so a 16 GB tmpfs needs 4 GB free), unknown (no pressure metric could be sampled), throttle (disk &gt;= 70% or &gt;= 50 ms, CPU &gt;= 85%, memory &gt;= 88%) and go; AK_HOST_THRESHOLDS (or host.thresholds in the project or user config.yaml) overrides these levels, e.g. cpu_hold=98,cpu_throttle=90. A metric that cannot be sampled is null with a reason, never guessed. Watched volumes default to the working directory, home, the temp directory and, on Windows, every fixed drive; --path, or AK_HOST_PATHS (absolute paths separated like PATH; a relative entry is ignored with a warning), or host.paths (a YAML list, or one string separated like PATH) in the project or user config.yaml, replaces that list. Each AK_HOST_* variable can live in a config.yaml as host.&lt;setting&gt;: the project's (.agentkit/config.yaml of the project holding the working directory, set with `ak config prefs set host.&lt;setting&gt; &lt;value&gt; --scope project`) or the user's (&lt;AgentKit home&gt;/config.yaml, set without --scope). Each setting resolves on its own: a flag beats the variable, which beats the project config, which beats the user config, which beats the built-in default. An invalid config value only warns, naming its file, and the next one applies. Inside WSL the disk scope is wsl-guest (the guest's virtual disk, not the Windows host). macOS reports disk latency and throughput but not active time.
 
-When `ak host watch` is running and its snapshot (snapshot_path, &lt;AgentKit home&gt;/host/status.json) is under 15 s old and was built with the same floor and volumes (its floor_spec and watched_paths), status returns it at once (source watcher) unless --fresh or --caches asks for more; otherwise it samples (source sampled). top_io lists the five processes moving the most I/O with their worktree and agent runtime; it is null with a reason where the OS does not expose per-process I/O, and on macOS and Linux it counts only your own processes. On Windows its rates count all I/O, network and pipe transfers included, and io_scope says so. inbox is the watcher's notice for the current worktree, shown without being consumed. --write-cache also writes the envelope to a file of your choice.
+When `ak host watch` is running and its snapshot (snapshot_path, &lt;AgentKit home&gt;/host/status.json) is under 15 s old and was built with the same floor, volumes and thresholds (its floor_spec, watched_paths and thresholds; the watcher reads only the user config, so project settings that differ make status sample), status returns it at once (source watcher) unless --fresh or --caches asks for more; otherwise it samples (source sampled). top_io lists the five processes moving the most I/O with their worktree and agent runtime; it is null with a reason where the OS does not expose per-process I/O, and on macOS and Linux it counts only your own processes. On Windows its rates count all I/O, network and pipe transfers included, and io_scope says so. inbox is the watcher's notice for the current worktree, shown without being consumed. --write-cache also writes the envelope to a file of your choice.
 
 Effects:
-  Read-only. Reads OS performance counters, the process table and free space, and the watcher snapshot and inbox when present; never reaches the network. Removes only inbox entries older than 10 minutes. Windows uses PDH and kernel32, Linux reads /proc, macOS runs iostat, ioreg, vm_stat and ps and reads proc_info. --caches walks the Go build, Go module, golangci-lint, pnpm and npm caches without following symlinks and may run `go env` to locate them. Apart from that pruning, the only write is the optional --write-cache file, replaced atomically.
+  Read-only. Reads OS performance counters, the process table and free space, the host section of &lt;AgentKit home&gt;/config.yaml and of the project's .agentkit/config.yaml, and the watcher snapshot and inbox when present; never reaches the network. Removes only inbox entries older than 10 minutes. Windows uses PDH and kernel32, Linux reads /proc, macOS runs iostat, ioreg, vm_stat and ps and reads proc_info. --caches walks the Go build, Go module, golangci-lint, pnpm and npm caches without following symlinks and may run `go env` to locate them. Apart from that pruning, the only write is the optional --write-cache file, replaced atomically.
 
 Exit status:
   0   success; read the verdict from the output (every verdict exits 0)
@@ -59,14 +76,20 @@ ak host status [flags]
   -h, --help                    help for status
       --interval duration       Length of each sampling interval (100ms-1m) (default 1s)
       --json                    Emit machine-readable JSON (implies --no-interactive)
-      --min-free-gb 25,/tmp=5   Free-space floor in GB below which the verdict is clean, optionally per volume: 25,/tmp=5 (default from AK_HOST_MIN_FREE_GB) (default "25")
+      --min-free-gb 25,/tmp=5   Free-space floor in GB below which the verdict is clean, optionally per volume: 25,/tmp=5 (default from AK_HOST_MIN_FREE_GB or host.min_free_gb) (default "25")
       --no-interactive          Disable interactive prompts (CI-safe)
-      --path stringArray        Volume to watch for free space (repeatable; replaces the defaults; default from AK_HOST_PATHS)
+      --path stringArray        Volume to watch for free space (repeatable; replaces the defaults; default from AK_HOST_PATHS or host.paths)
   -q, --quiet                   Suppress non-error output on stderr
       --samples int             Number of sampling intervals (1-60) (default 3)
   -V, --verbose                 Extra diagnostic output on stderr (loses to --quiet)
       --write-cache string      Also write the JSON envelope atomically to this file
   -y, --yes                     Assume yes for all prompts
+```
+
+### Inherited options
+
+```
+      --no-telemetry   Suppress product telemetry for this invocation
 ```
 
 ### SEE ALSO

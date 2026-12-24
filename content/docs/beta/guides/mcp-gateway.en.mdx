@@ -1,6 +1,6 @@
 ---
 title: Manage your MCP gateway from the CLI
-description: Sign in to an AgentKit MCP gateway with ak mcp gateway, connect remote MCP servers, review their tools, set approval rules, and fix the mcp_gateway doctor warning.
+description: Sign in to an AgentKit MCP gateway with ak mcp gateway, connect remote MCP servers and REST APIs, review their tools, set approval rules, and fix the mcp_gateway doctor warning.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
@@ -172,6 +172,102 @@ expires. Use `approvals deny` to refuse it. Either decision is final.
   skip it. When an agent runs one, it changes nothing, exits `3` or `7`, and
   names the command for you to run yourself.
 </Callout>
+
+## Manage REST APIs with API Vault
+
+API Vault lets agents call a REST API through the gateway without an MCP server.
+You describe the API as a *collection*:
+
+- **Operations** are the endpoints an agent may call. Each becomes a tool named
+  `<collection>/<operation>`.
+- **Environments** hold a base URL and its variables, for example `prod` and
+  `staging`. One is active at a time.
+- **The credential** is stored sealed on the gateway, per environment. No command
+  prints it.
+
+`ak mcp gateway api` needs AgentKit CLI `v3.5.0-beta.11` or later and a gateway
+whose operator turned API Vault on. Elsewhere every command exits `5` with reason
+`mcp_gateway.api_vault_disabled` and changes nothing.
+
+### Add an API
+
+1. Create the collection. Add `--dry-run` to any change to see its effect first.
+
+   ```bash
+   ak mcp gateway api collections add --name billing --base-url https://api.example.com/v1
+   ak mcp gateway api collections list
+   ```
+
+   The list shows the collection ID that the next commands need.
+
+2. Import the operations from an API document. The preview shows what would change
+   and prints a digest; `apply` accepts only that exact document.
+
+   ```bash
+   ak mcp gateway api import preview <collection> --file openapi.yaml
+   ak mcp gateway api import apply <collection> --file openapi.yaml --digest <digest>
+   ```
+
+   `--file` also accepts a Postman collection, a cURL command, a dotenv file, or a
+   collection export. To write one operation yourself, use
+   `ak mcp gateway api operations add <collection> --file operation.json`.
+
+3. Set the credential. The command reads the secret from standard input, never
+   from an argument.
+
+   ```bash
+   ak mcp gateway api environments list <collection>
+   ak mcp gateway api credential set <collection> <environment> --type bearer < token.txt
+   ```
+
+   Use `--type basic --username <name>` for a password, or
+   `--type api_key --header X-Api-Key` for a key in a header. Replacing a
+   credential destroys the old one, so in a script it needs `--yes`.
+
+4. Approve the operations in the AgentKit console. New and changed operations are
+   quarantined, and agents cannot call them until a person approves them.
+
+To send a secret from your [secrets vault](./secrets-vault) without seeing it,
+pipe it. Keep `--url` in the command: without it, the secret goes to the default
+gateway.
+
+```bash
+ak secrets run --exec "$(command -v ak)" --stdin <secret-ref> -- mcp gateway api credential set <collection> <environment> --type bearer --url <gateway-url>
+```
+
+### Decide which calls need you
+
+```bash
+ak mcp gateway api policy show <collection>
+ak mcp gateway api policy set <collection> --mode ask
+ak mcp gateway api policy set <collection> --mode deny --operation <operation>
+```
+
+Without a rule, read operations run and every other operation asks. Any matching
+Deny wins, then Ask, then Auto. To let an operation run without asking, use
+`policy allow`. Like `policy reset`, it needs a person on a terminal, and `--yes`
+does not skip that.
+
+### Review, undo, and stop
+
+| Goal | Command |
+| --- | --- |
+| See past calls | `ak mcp gateway api history list --collection <collection>` |
+| Keep call arguments and answers | `ak mcp gateway api history config set <collection> --payloads on` |
+| List earlier versions | `ak mcp gateway api versions list <collection>` |
+| Go back to a version | `ak mcp gateway api versions rollback <collection> <version> --expected-version <newest>` |
+| Switch environment | `ak mcp gateway api environments set <collection> <environment> --activate` |
+| Stop agents using the API | `ak mcp gateway api collections set <collection> --disable` |
+| Delete it with its credentials | `ak mcp gateway api collections remove <collection>` |
+
+History records only metadata unless you turn payloads on. Stored payloads have
+the credential removed and are limited to 16 KiB each. A rollback or an
+environment switch quarantines the operations again. To turn a disabled collection
+back on, run `ak mcp gateway connections enable <collection>` yourself.
+
+The `devices`, `route`, `sync`, and `webhooks` groups work only when the gateway
+operator turned on those features too. Run any group with `--help` to see its
+commands.
 
 ## Stop using a connection
 

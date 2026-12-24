@@ -1,0 +1,108 @@
+---
+title: Mạng công ty và proxy
+description: Cho phép các host AgentKit cần, đặt proxy, sửa lỗi do kiểm tra TLS, và phân biệt host bị chặn với lượt tải Kit bị chậm.
+---
+
+Dùng trang này khi đăng nhập, tải Kit hoặc cập nhật thất bại trên mạng công ty,
+sau proxy hoặc trên kết nối bị lọc.
+
+## Tìm phần bị chặn
+
+```bash
+ak doctor --check network
+```
+
+Doctor kết nối tới từng host mà AgentKit cần, tối đa bốn giây mỗi host, rồi báo
+host nào lỗi và vì sao. Lỗi ở đây chỉ là cảnh báo, nên lệnh vẫn có thể thoát với
+mã `0`. Thêm `--json` để xem `details.allowlist`, `details.proxy` và mỗi host một
+mục trong `details.probes`. Với `--offline`, bước kiểm tra này được bỏ qua.
+
+## Các host cần cho phép
+
+Nhờ quản trị viên cho phép HTTPS (cổng 443) tới các host sau:
+
+| Host | Dùng cho |
+| --- | --- |
+| `agentkit.best` | Đăng nhập, license, registry Kit và một số lượt tải Kit |
+| `*.r2.cloudflarestorage.com` | Các gói Kit mà registry không tự gửi |
+| `releases.agentkit.best` | Cập nhật `ak` |
+| `mcp.agentkit.best` | Chỉ khi bạn dùng [MCP gateway](../guides/mcp-gateway) |
+
+AgentKit không cần `api.github.com`. Nếu bạn tự đặt địa chỉ registry hoặc địa chỉ
+cập nhật, hãy cho phép host đó thay thế; Doctor liệt kê các host mà thiết lập của
+bạn đang dùng.
+
+## Đọc kết quả
+
+| Kết quả | Ý nghĩa | Cần làm gì |
+| --- | --- | --- |
+| `dns` | Không phân giải được tên host | Kiểm tra DNS server hoặc VPN, hoặc xin cho phép host. |
+| `connection_refused`, `network_unreachable`, `connection_reset`, `timeout` | Kết nối không mở được, bị ngắt hoặc không có phản hồi | Xin cho phép host. Nếu mạng yêu cầu proxy, hãy đặt proxy. |
+| `tls_untrusted` | Chứng chỉ không do tổ chức mà hệ thống tin cậy cấp, thường vì proxy kiểm tra nội dung HTTPS | [Tin cậy chứng chỉ của công ty](#tin-cậy-chứng-chỉ-của-công-ty). |
+| `tls_expired` | Chứng chỉ có vẻ đã hết hạn hoặc chưa có hiệu lực | Kiểm tra ngày giờ của máy trước. |
+| `proxy_unreachable` | Proxy đã cấu hình không phản hồi | Kiểm tra địa chỉ và cổng của proxy. |
+| `proxy_auth_required` | Proxy yêu cầu tên người dùng và mật khẩu | [Thêm chúng vào URL của proxy](#đặt-proxy). |
+| `proxy_refused`, `filtered` | Proxy hoặc bộ lọc mạng từ chối host | Xin cho phép host. |
+| `server_error`, `not_found`, `unexpected_status` | Host đã phản hồi, nên mạng của bạn không chặn | Thử lại sau. Nếu bạn đặt `AGENTKIT_REGISTRY_URL` hoặc `AGENTKIT_BINARY_UPDATE_URL`, hãy kiểm tra địa chỉ. |
+| `tls`, `unknown` | Kết nối thất bại vì lý do khác | Chạy `ak doctor --check network --json` rồi gửi mục được báo cho quản trị viên hoặc bộ phận hỗ trợ. |
+
+## Đặt proxy
+
+`ak` đọc các biến proxy chuẩn. Trên macOS và Linux:
+
+```bash
+export HTTPS_PROXY=http://proxy.example.com:8080
+export NO_PROXY=localhost,127.0.0.1
+ak doctor --check network
+```
+
+Trong PowerShell:
+
+```powershell
+$env:HTTPS_PROXY = "http://proxy.example.com:8080"
+$env:NO_PROXY = "localhost,127.0.0.1"
+ak doctor --check network
+```
+
+Nếu proxy yêu cầu đăng nhập, dùng `http://<user>:<password>@proxy.example.com:8080`.
+Mã hoá phần trăm các ký tự đặc biệt trong mật khẩu. `ak` loại bỏ tên người dùng và
+mật khẩu khỏi output, nhưng lịch sử shell của bạn vẫn có thể giữ chúng.
+
+## Tin cậy chứng chỉ của công ty
+
+Một số công ty kiểm tra nội dung HTTPS rồi ký lại bằng chứng chỉ gốc riêng. Hãy
+xin chứng chỉ gốc đó từ quản trị viên, rồi thêm vào nơi `ak` tìm:
+
+- **Windows và macOS:** cài vào kho chứng chỉ của hệ thống. Máy do công ty cấp
+  thường đã có sẵn.
+- **Linux:** thêm vào kho của hệ thống, hoặc chỉ cho `ak` một bundle có chứa chứng
+  chỉ đó:
+
+  ```bash
+  export SSL_CERT_FILE=/path/to/company-ca-bundle.pem
+  ```
+
+  `SSL_CERT_FILE` thay thế bundle mặc định, nên hãy đưa cả các tổ chức cấp chứng
+  chỉ công cộng vào tệp. Để nạp một thư mục, đặt `SSL_CERT_DIR`.
+
+AgentKit không có tuỳ chọn tắt kiểm tra chứng chỉ. Đừng cài chứng chỉ không do
+quản trị viên của bạn cung cấp.
+
+## Lượt tải Kit bị treo hoặc gián đoạn
+
+```text
+kit package download from <host> stalled: no data for …
+kit package download from <host> was interrupted after …
+```
+
+Ở đây đã kết nối được tới host và việc truyền dữ liệu đã bắt đầu, nên đổi danh
+sách cho phép sẽ không giúp được. Kết nối chậm hoặc không ổn định. Hãy chạy lại
+lệnh cũ; nếu vẫn lặp lại, dùng mạng ổn định hơn hoặc đặt `HTTPS_PROXY` tới một
+proxy có đường truyền tốt hơn.
+
+## Trang liên quan
+
+- [Lỗi cài đặt](./installation)
+- [Đăng nhập và quyền sử dụng Kit](./authentication)
+- [Lỗi cài Kit](./kit-installation)
+- [`ak doctor`](../reference/cli/doctor)

@@ -8,7 +8,7 @@ Ghi nhận chấp nhận kết quả theo contract orchestration.
 Đây là thao tác ghi run state và chạy declared verification command. CLI dispatch
 chỉ có trên Darwin; không dùng kết quả từ harness nội bộ để suy ra host hỗ trợ.
 
-Lệnh cũng ghi một tệp `.fingerprint-cache` chứa mã băm của các tệp sở hữu vào thư mục run.
+Lệnh cũng ghi thư mục `.fingerprint-cache` chứa mã băm của các tệp sở hữu vào thư mục run.
 
 Job có workspace hoặc artifact đã được chấp nhận nhưng sau đó thay đổi là job
 cũ (stale), và lệnh accept thông thường từ chối job đó với `error_code`
@@ -51,6 +51,40 @@ Lý do từ chối: `receipt_malformed`, `receipt_unknown_field`,
 `receipt_attempt_mismatch`.
 
 Dùng `ak orchestrate accept` với đối số và tùy chọn dưới đây. Phần help nguyên bản giữ nguyên thuật ngữ, cú pháp, tác động và điều kiện thực thi của CLI để đối chiếu chính xác.
+
+## Khôi phục một job cũ (stale)
+
+Job trở thành stale khi workspace hoặc artifact đã được chấp nhận của nó thay đổi
+sau đó. Lệnh `accept` thông thường khi ấy thất bại với `error_code` `conflict`.
+Hãy chọn một hướng:
+
+- **Bỏ thay đổi.** Khôi phục đúng các tệp hoặc commit đã được chấp nhận. Một
+  commit mới, kể cả `git revert`, không được tính là khôi phục.
+- **Giữ thay đổi.** Chấp nhận lại chính attempt đó bằng `--reaccept`:
+
+  1. Chạy `ak orchestrate plan-status <run-dir>` để xem job nào đang stale. Bắt
+     đầu từ các dependency.
+  2. Viết một receipt thành công với `sha256` hiện tại của mọi output đã khai
+     báo.
+  3. Chấp nhận lại job. Verification đã khai báo sẽ chạy lại:
+
+     ```bash
+     ak orchestrate accept ./run build --attempt build-1 --result receipt.json --reaccept
+     ```
+
+  4. Kiểm tra từng job phụ thuộc. Job đó chỉ tự khôi phục khi evidence của
+     dependency đúng như lúc nó được chấp nhận; nếu không, hãy lặp lại các bước
+     này cho nó.
+
+- **Input hoặc artifact được bàn giao đã thay đổi.** Không hướng nào ở trên áp
+  dụng được. Hãy prepare một run mới cho job đó.
+
+## Workspace lớn
+
+Thư mục run chứa thư mục `.fingerprint-cache` với digest của các tệp sở hữu, nên
+tệp không đổi sẽ không bị băm lại. Bạn có thể xoá thư mục này an toàn; lệnh tiếp
+theo sẽ băm lại toàn bộ một lần. Khi việc băm kéo dài hơn khoảng ba giây, tiến độ
+hiện trên stderr và lặp lại mỗi 15 giây. `--json` và `--quiet` ẩn phần này.
 
 ## Contract và help của lệnh
 
