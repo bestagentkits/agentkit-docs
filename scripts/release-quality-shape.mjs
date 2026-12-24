@@ -19,9 +19,10 @@ export const RELEASE_SHAPE_BASELINE = Object.freeze({
   // into Stable. Beta adds guides/host-pressure, guides/traceable-figures,
   // guides/plugin-delivery, guides/mcp-servers, guides/mcp-gateway,
   // guides/api-vault-credential-requests, troubleshooting/windows,
-  // troubleshooting/network and the six reference/cli/subscriptions pages ahead of the next promotion.
-  sourceRoutesPerLocaleChannel: { stable: 621, beta: 635 },
-  routesPerLocaleChannel: { stable: 620, beta: 634 },
+  // troubleshooting/network, the six reference/cli/subscriptions pages, reference/cli/self-uninstall,
+  // reference/cli/skills/recover and reference/cli/skills/prune-cache ahead of the next promotion.
+  sourceRoutesPerLocaleChannel: { stable: 621, beta: 638 },
+  routesPerLocaleChannel: { stable: 620, beta: 637 },
   reviewedSourceOnlyRoutes: [
     {
       route: 'changelog',
