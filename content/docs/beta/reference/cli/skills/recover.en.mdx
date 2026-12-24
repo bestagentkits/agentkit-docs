@@ -1,0 +1,55 @@
+---
+title: ak skills recover
+description: Discard an unfinished skill store journal whose project is gone.
+---
+
+From AgentKit CLI `v3.5.0-beta.26`, use `ak skills recover` when skill store
+changes fail with `journal.recovery_required` because a project was moved or
+deleted.
+
+An interrupted skill store change leaves a journal (a record of the
+unfinished change), and the next command that
+changes the store finishes or rolls it back. That is impossible when the project
+the journal names is gone, so every later change fails.
+
+## Usage
+
+```bash
+# Preview.
+ak skills recover --discard-unreachable
+
+# Discard what the journals record below folders that are gone.
+ak skills recover --discard-unreachable --yes
+```
+
+`--discard-unreachable` is required. `AK_YES=1` does not replace `--yes`. The
+command works whether the skill store is on or off.
+
+## What is kept
+
+A folder counts as gone only when its path is missing on the volume that held it.
+The journal is kept when a folder is reachable, holds another folder now, cannot
+be inspected, or was on a volume that may not be mounted. Mount the drive or put
+the project back, then run your original command again.
+
+## Undo
+
+Before it changes anything, the command snapshots each journal and prints the
+backup ID with an undo command, `ak recover <id> --yes`. The undo is valid until
+another skill store change commits.
+
+## Output
+
+With `--json`, `data` contains `applied`, `snapshot`, `undo`, `journals`,
+`warnings` and `next`. Each journal has an `outcome`: `would_discard`,
+`discarded`, `recovered`, `blocked` or `refused`.
+
+## Exit status
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Previewed, discarded, recovered, or no journal to discard. |
+| `1` | The command failed, for example because the snapshot could not be written. If the error names a backup, some journals may already be discarded. |
+| `2` | Flags or arguments are invalid, or `--discard-unreachable` is missing. |
+| `4` | Another AgentKit operation holds the Kit lifecycle lock. |
+| `6` | A journal still blocks the skill store. The error says whether others were discarded. |
