@@ -1,9 +1,17 @@
 ---
 title: ak-page-builder
-description: Build and operate a project-specific page builder.
+description: Build a page builder from your project's own components, let agents and people edit pages with it, and publish verified revisions.
 ---
 
-Use `ak-page-builder` to build or extend a reusable page composition system with the project's existing stack and components. For routine page changes, use the project's operator Skill when one exists. A one-off page design does not require a new builder.
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Use `ak-page-builder` to build or extend a reusable page composition system with the project's existing stack and components. Agents are the main operators, and people can edit the same pages in a touch-friendly editor. For routine page changes, use the project's operator Skill when one exists. A one-off page design does not require a new builder.
+
+<Callout type="info" title="The Skill builds; it does not ship a page builder">
+  Installing Engineer Kit gives you a workflow, not a running editor, API, or
+  MCP server. Those exist only after a run has implemented and verified them in
+  your project.
+</Callout>
 
 ## Start with the intended mode
 
@@ -13,8 +21,117 @@ Use `ak-page-builder` to build or extend a reusable page composition system with
 /ak-page-builder operate Create a pricing draft and share its preview
 ```
 
-These are Skill arguments, not `ak` CLI subcommands. Supply the project, desired behavior, acceptance criteria and publishing scope. Setup discovers existing components and storage, defines the block/page contract, then integrates the editor, previews and agent interfaces. Update and operate remain bounded to the requested change.
+These are Skill arguments, not `ak` CLI subcommands. In Codex, start with `$ak-page-builder` instead. If you leave the mode out, the Skill infers it from your request and the project.
+
+| Mode | Use it when | What changes |
+| --- | --- | --- |
+| `setup` | The project has no page builder, or has a CMS or editor to extend | Block registry, page model, editor, previews, publishing, agent interfaces, docs, and an operator Skill |
+| `update` | An existing builder needs a new block, binding, layout, or interface | Only the requested behavior and the contracts it affects |
+| `operate` | You want to change page content and no operator Skill exists yet | Page drafts, previews, and publications you asked for; no source code |
+
+Choose another route when:
+
+- The project already has an operator Skill. Use that Skill for page edits.
+- You want one designed page. Use [ak-frontend-design](./frontend-design).
+- You only want a CLI or MCP server for existing code. Use [ak-agentize](./agentize).
+
+## Prepare the project
+
+- Name the application, especially in a monorepo.
+- State the outcome, what is out of scope, and how you will accept the result.
+- Point to existing components, stories, design tokens, and any CMS or editor.
+- Say which pages or environments the run may publish to, if any.
+- Provide a disposable environment for tests that change data.
+- Keep credentials in your secret store or environment, not in the prompt.
+
+## Reuse the components you have
+
+Setup inspects the framework, router, components, storage, authentication, and deployment before it chooses an approach. It extends an existing builder or CMS when that can meet your outcome, so page content keeps one source of truth.
+
+Each component you expose becomes a **block** with a registered contract: a stable type and version, a props schema, slots for nested blocks, editor fields, data bindings, supported sizes, and a migration path for saved pages. Page documents store data that refers to blocks. They do not store executable code.
+
+The Skill proves one representative block first: render, edit, save, reload, and render again. Ask to see that result before it registers the rest.
+
+## Choose sizes for each block
+
+Blocks can support small, medium, and large presentations of the same content. For example, a product block can show an image, title, and price at small, add a summary at medium, and show the full comparison at large.
+
+- A size is not a color or style variant, and a phone screen does not automatically mean small. The block responds to the container it sits in.
+- Resizing keeps the block's identity, content, and bindings. Going from small to large and back must not lose a field.
+- The page saves the size you requested. If it does not fit, the builder reflows the layout, shows a declared fallback, or rejects the placement, and tells you which.
+- A block may support fewer sizes when its content needs it.
+
+## Edit on desktop, phone, or tablet
+
+The editor itself must work on a small touch screen, not only show a narrow preview. Expect:
+
+- Drag handles that do not block scrolling or pinch zoom.
+- Move, resize, and reorder controls that work without dragging and with a keyboard.
+- Visible saving, saved, and failed states, with edits kept through a rotation or a lost connection.
+- Undo and redo that do not erase another person's changes.
+
+## Move from draft to live page
+
+| State | What it means |
+| --- | --- |
+| Saved draft | The change is stored. Visitors do not see it. |
+| Preview | A link shows one fixed draft revision. Private previews need access control or an expiring link. |
+| Publishing | A job is queued or running. The page is not live yet. |
+| Published | The live page was checked and serves the revision you approved. |
+
+A preview can still read live data through a binding, so check which data is live and which is a snapshot. If validation or a build fails, the earlier live version stays in place. Rollback restores a compatible earlier revision.
+
+<Callout type="warn" title="Draft access is not permission to publish">
+  Reading, editing drafts, and publishing are separate permissions. Name the
+  page and environment when you want the run to publish.
+</Callout>
+
+## Give agents and people the same operations
+
+By default, a new builder exposes the same page operations through:
+
+- An HTTP API with interactive OpenAPI documentation.
+- A CLI with JSON output.
+- MCP over stdio for local use and over HTTP for remote use. The first choice for hosting the remote endpoint is Cloudflare Workers; your application stays where it runs.
+- WebMCP actions in the browser editor, where the browser supports them.
+
+The editor and every interface call one shared service that checks identity, permissions, and the page revision. An agent sends a batch of changes with the revision it read. If someone else has edited the page, the service returns a conflict instead of overwriting their work.
+
+Published pages also get SEO metadata, a sitemap, `llms.txt`, and Markdown versions. Drafts and private previews stay out of these exports.
+
+## Hand routine edits to an operator Skill
+
+After the interfaces work, the run uses [ak-skill-creator](./skill-creator) to create or update an operator Skill in your project, with a name such as `storefront-page-operator`. The two Skills have different jobs:
+
+| Skill | Job |
+| --- | --- |
+| `ak-page-builder` | Build the system, add blocks, and change contracts |
+| Your operator Skill | Find blocks, edit pages, preview, publish, and recover from errors |
+
+The operator Skill teaches the commands and tools that your builder really has. Refresh it when block sizes, commands, permissions, or publishing rules change. Ordinary content edits do not need a refresh. If `ak-skill-creator` is not available, the run must report this part as incomplete.
 
 ## Check the result
 
-Verify a representative real block, responsive and touch editing, draft/preview/publication boundaries and the requested agent interfaces. The workflow produces project code, documentation and a project-specific operator Skill through `ak-skill-creator`. Publishing authority remains scoped to the user's request. Read the installed Skill's references for the exact interface and verification contract.
+Verify a representative real block, responsive and touch editing, draft/preview/publication boundaries and the requested agent interfaces. Then run one complete journey:
+
+1. An agent finds a block, creates a page, changes its props and a binding, resizes it, and creates a preview.
+2. A person edits the same draft in the editor.
+3. The agent reads that edit, publishes the agreed revision, and checks the live page.
+4. The agent restores a compatible earlier revision.
+
+Ask the run to report the interfaces it tested, the operator Skill's path, and everything it could not test. Desktop mouse checks do not prove touch support, and a prepared deployment is not a live one. One working integration does not prove other frameworks or browsers.
+
+## Troubleshoot
+
+| Symptom | Safe next step |
+| --- | --- |
+| The run starts a builder for one page | Stop it, and use a design Skill or the operator Skill. |
+| An edit returns a revision conflict | Read the current revision, compare the changes, and apply your edit again. Do not force the old one. |
+| A connection drops during an edit | Retry with the same idempotency key, so that the change is applied once. |
+| A block does not fit its new place | Choose a supported size or another slot. |
+| A saved page refers to a missing block | Restore the block or migrate the page. Its data should stay visible in the editor. |
+| Publishing is queued but the page is unchanged | Check the job result. Queued does not mean published. |
+| No operator Skill was created | Confirm that `ak-skill-creator` is installed, then ask for the operator Skill with `update`. |
+| The runtime cannot find the Skill | Follow [Runtime cannot find a Skill or Agent](../../../troubleshooting/runtime-cannot-find-skill-or-agent). |
+
+The installed Skill's references hold the full block, sizing, interface, and verification contracts.

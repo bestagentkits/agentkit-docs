@@ -1,9 +1,17 @@
 ---
 title: ak-page-builder
-description: Xây và vận hành page builder theo project.
+description: Xây page builder từ component có sẵn của project, để agent và con người cùng chỉnh trang, rồi publish đúng revision đã kiểm chứng.
 ---
 
-Dùng `ak-page-builder` để xây hoặc mở rộng hệ thống ghép trang tái sử dụng từ stack và component hiện có của project. Thay đổi trang thường ngày nên dùng operator Skill của project nếu đã có. Thiết kế một trang đơn lẻ không đòi tạo builder mới.
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Dùng `ak-page-builder` để xây hoặc mở rộng hệ thống ghép trang tái sử dụng từ stack và component hiện có của project. Agent là bên vận hành chính, còn con người có thể sửa cùng những trang đó trong editor thân thiện với cảm ứng. Thay đổi trang thường ngày nên dùng operator Skill của project nếu đã có. Thiết kế một trang đơn lẻ không đòi tạo builder mới.
+
+<Callout type="info" title="Skill giúp xây, không kèm sẵn page builder">
+  Cài Engineer Kit cho bạn một workflow, không phải editor, API hay MCP server
+  đang chạy. Những phần đó chỉ có sau khi một lần chạy đã triển khai và kiểm
+  chứng chúng trong project của bạn.
+</Callout>
 
 ## Bắt đầu với chế độ phù hợp
 
@@ -13,8 +21,117 @@ Dùng `ak-page-builder` để xây hoặc mở rộng hệ thống ghép trang t
 /ak-page-builder operate Create a pricing draft and share its preview
 ```
 
-Đây là đối số Skill, không phải subcommand CLI `ak`. Cung cấp project, hành vi mong muốn, acceptance và scope publish. Setup tìm component và storage hiện có, định nghĩa contract block/page, rồi tích hợp editor, preview và giao diện cho agent. Update và operate chỉ thay đổi trong phạm vi yêu cầu.
+Đây là đối số Skill, không phải subcommand CLI `ak`. Trong Codex, hãy bắt đầu bằng `$ak-page-builder`. Nếu bạn không ghi chế độ, Skill tự suy ra từ yêu cầu và project.
+
+| Chế độ | Dùng khi | Phần thay đổi |
+| --- | --- | --- |
+| `setup` | Project chưa có page builder, hoặc có CMS hay editor cần mở rộng | Registry block, mô hình trang, editor, preview, publish, giao diện cho agent, tài liệu và operator Skill |
+| `update` | Builder hiện có cần thêm block, binding, layout hoặc giao diện | Chỉ hành vi được yêu cầu và các contract bị ảnh hưởng |
+| `operate` | Bạn muốn đổi nội dung trang và chưa có operator Skill | Bản nháp, preview và lần publish bạn yêu cầu; không đổi mã nguồn |
+
+Chọn hướng khác khi:
+
+- Project đã có operator Skill. Hãy dùng Skill đó để sửa trang.
+- Bạn chỉ cần thiết kế một trang. Dùng [ak-frontend-design](./frontend-design).
+- Bạn chỉ cần CLI hoặc MCP server cho mã nguồn có sẵn. Dùng [ak-agentize](./agentize).
+
+## Chuẩn bị project
+
+- Nêu rõ ứng dụng cần làm, nhất là trong monorepo.
+- Nêu kết quả mong muốn, phần ngoài phạm vi và cách bạn nghiệm thu.
+- Chỉ ra component, story, design token cùng CMS hoặc editor đang có.
+- Cho biết lần chạy được publish trang nào, lên môi trường nào, nếu có.
+- Cung cấp môi trường dùng thử cho các bài kiểm tra có thay đổi dữ liệu.
+- Giữ credential trong kho secret hoặc biến môi trường, không đưa vào prompt.
+
+## Dùng lại component đang có
+
+Setup kiểm tra framework, router, component, storage, xác thực và cách deploy trước khi chọn hướng làm. Nếu builder hoặc CMS hiện có đáp ứng được kết quả bạn cần, Skill mở rộng nó, nhờ vậy nội dung trang chỉ có một nguồn chuẩn.
+
+Mỗi component được đưa vào builder trở thành một **block** có contract đã đăng ký: type và version ổn định, schema cho props, slot để lồng block, trường trong editor, data binding, các kích thước hỗ trợ và cách migrate trang đã lưu. Tài liệu trang chỉ lưu dữ liệu trỏ tới block, không lưu mã thực thi.
+
+Skill thử trước một block đại diện: render, sửa, lưu, tải lại rồi render lần nữa. Hãy yêu cầu xem kết quả này trước khi đăng ký các block còn lại.
+
+## Chọn kích thước cho từng block
+
+Block có thể hỗ trợ cách trình bày nhỏ, vừa và lớn cho cùng một nội dung. Ví dụ, block sản phẩm cỡ nhỏ hiện ảnh, tên và giá; cỡ vừa thêm phần tóm tắt; cỡ lớn hiện bảng so sánh đầy đủ.
+
+- Kích thước không phải biến thể màu sắc hay kiểu dáng, và màn hình điện thoại không mặc nhiên là cỡ nhỏ. Block thích ứng theo vùng chứa nó.
+- Đổi kích thước vẫn giữ định danh, nội dung và binding của block. Đổi từ nhỏ sang lớn rồi quay lại không được làm mất trường nào.
+- Trang lưu kích thước bạn yêu cầu. Nếu không vừa, builder dàn lại layout, dùng phương án dự phòng đã khai báo hoặc từ chối vị trí đó, và báo cho bạn biết.
+- Một block có thể hỗ trợ ít kích thước hơn nếu nội dung đòi hỏi.
+
+## Chỉnh sửa trên máy tính, điện thoại hoặc tablet
+
+Bản thân editor phải dùng được trên màn hình cảm ứng nhỏ, không chỉ hiện preview hẹp. Hãy kiểm tra các điểm sau:
+
+- Tay nắm kéo thả không cản thao tác cuộn hoặc chụm để phóng to.
+- Có cách di chuyển, đổi kích thước và sắp xếp mà không cần kéo, dùng được bằng bàn phím.
+- Trạng thái đang lưu, đã lưu và lưu lỗi luôn hiện rõ; nội dung sửa vẫn còn khi xoay màn hình hoặc mất kết nối.
+- Undo và redo không xóa thay đổi của người khác.
+
+## Đi từ bản nháp tới trang live
+
+| Trạng thái | Ý nghĩa |
+| --- | --- |
+| Đã lưu nháp | Thay đổi đã được lưu. Khách truy cập chưa thấy. |
+| Preview | Đường link hiện một revision nháp cố định. Preview riêng tư cần kiểm soát truy cập hoặc link có hạn. |
+| Đang publish | Job đang chờ hoặc đang chạy. Trang chưa live. |
+| Đã publish | Trang live đã được kiểm tra và đang phục vụ đúng revision bạn duyệt. |
+
+Preview vẫn có thể đọc dữ liệu live qua binding, nên hãy kiểm tra dữ liệu nào là live, dữ liệu nào là bản chụp. Nếu bước kiểm tra hoặc build thất bại, phiên bản live trước đó được giữ nguyên. Rollback khôi phục một revision cũ còn tương thích.
+
+<Callout type="warn" title="Quyền sửa nháp không phải quyền publish">
+  Quyền đọc, sửa nháp và publish tách riêng nhau. Hãy nêu rõ trang và môi trường
+  khi bạn muốn lần chạy publish.
+</Callout>
+
+## Cho agent và con người cùng một bộ thao tác
+
+Mặc định, builder mới cung cấp cùng các thao tác trang qua:
+
+- HTTP API kèm tài liệu OpenAPI tương tác.
+- CLI có output JSON.
+- MCP qua stdio khi dùng cục bộ và qua HTTP khi dùng từ xa. Nơi ưu tiên để đặt endpoint từ xa là Cloudflare Workers; ứng dụng của bạn vẫn chạy ở chỗ cũ.
+- Thao tác WebMCP trong editor trên trình duyệt, nếu trình duyệt hỗ trợ.
+
+Editor và mọi giao diện đều gọi chung một service. Service này kiểm tra danh tính, quyền và revision của trang. Agent gửi một loạt thay đổi kèm revision mà nó đã đọc. Nếu người khác đã sửa trang, service trả về xung đột thay vì ghi đè công sức của họ.
+
+Trang đã publish còn có metadata SEO, sitemap, `llms.txt` và bản Markdown. Bản nháp và preview riêng tư không xuất hiện trong các bản xuất này.
+
+## Giao việc sửa hằng ngày cho operator Skill
+
+Khi các giao diện đã hoạt động, lần chạy dùng [ak-skill-creator](./skill-creator) để tạo hoặc cập nhật một operator Skill trong project, với tên như `storefront-page-operator`. Hai Skill có việc khác nhau:
+
+| Skill | Nhiệm vụ |
+| --- | --- |
+| `ak-page-builder` | Xây hệ thống, thêm block và thay đổi contract |
+| Operator Skill của bạn | Tìm block, sửa trang, preview, publish và xử lý lỗi |
+
+Operator Skill hướng dẫn đúng những lệnh và tool mà builder của bạn thực sự có. Hãy làm mới nó khi kích thước block, lệnh, quyền hoặc quy tắc publish thay đổi. Sửa nội dung thông thường không cần làm mới. Nếu không có `ak-skill-creator`, lần chạy phải báo phần này chưa hoàn thành.
 
 ## Kiểm tra kết quả
 
-Xác minh một block thật đại diện, chỉnh sửa responsive và touch, ranh giới draft/preview/publication và các giao diện agent được yêu cầu. Workflow tạo code project, tài liệu và operator Skill riêng qua `ak-skill-creator`. Quyền publish vẫn giới hạn theo yêu cầu người dùng. Đọc references của Skill đã cài để biết contract giao diện và kiểm chứng chính xác.
+Xác minh một block thật đại diện, chỉnh sửa responsive và touch, ranh giới draft/preview/publication và các giao diện agent được yêu cầu. Sau đó chạy trọn một hành trình:
+
+1. Agent tìm một block, tạo trang, đổi props và một binding, đổi kích thước rồi tạo preview.
+2. Một người sửa cùng bản nháp đó trong editor.
+3. Agent đọc phần vừa sửa, publish đúng revision đã thống nhất rồi kiểm tra trang live.
+4. Agent khôi phục một revision cũ còn tương thích.
+
+Hãy yêu cầu lần chạy báo các giao diện đã thử, đường dẫn của operator Skill và mọi phần chưa thử được. Kiểm tra bằng chuột trên máy tính không chứng minh cảm ứng hoạt động, và bản deploy đã chuẩn bị chưa phải bản đang live. Một lần tích hợp thành công cũng không chứng minh các framework hoặc trình duyệt khác.
+
+## Xử lý sự cố
+
+| Triệu chứng | Bước tiếp theo an toàn |
+| --- | --- |
+| Lần chạy dựng cả builder chỉ cho một trang | Dừng lại, dùng Skill thiết kế hoặc operator Skill. |
+| Sửa trang bị báo xung đột revision | Đọc revision hiện tại, so sánh thay đổi rồi áp dụng lại phần sửa. Đừng ép ghi bản cũ. |
+| Mất kết nối giữa lúc sửa | Thử lại với cùng idempotency key để thay đổi chỉ được áp dụng một lần. |
+| Block không vừa vị trí mới | Chọn kích thước được hỗ trợ hoặc slot khác. |
+| Trang đã lưu trỏ tới block không còn | Khôi phục block hoặc migrate trang. Dữ liệu của block vẫn phải hiện trong editor. |
+| Publish đang chờ nhưng trang không đổi | Kiểm tra kết quả job. Đang chờ chưa phải đã publish. |
+| Không có operator Skill nào được tạo | Xác nhận `ak-skill-creator` đã cài, rồi yêu cầu tạo operator Skill bằng `update`. |
+| Runtime không tìm thấy Skill | Làm theo [Runtime không tìm thấy Skill hoặc Agent](../../../troubleshooting/runtime-cannot-find-skill-or-agent). |
+
+References của Skill đã cài chứa đầy đủ contract về block, kích thước, giao diện và kiểm chứng.
