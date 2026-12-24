@@ -68,6 +68,79 @@ chứng minh. Một loạt lệnh cấm chung chung không thay thế contract �
 | Cursor      | `/ak-skill-creator ...` | Slash invocation có thể hướng dẫn authoring, nhưng discovery, metadata và tool assumption cần verification riêng cho Cursor.   |
 | Codex       | `$ak-skill-creator ...` | Codex có thể author và inspect tệp, nhưng Skill portable phải được test riêng với Codex discovery cùng capability được hỗ trợ. |
 
+## Viết các trường metadata
+
+Khối ở đầu `SKILL.md` giúp runtime quyết định khi nào dùng Skill. Skill cho
+project của riêng bạn chỉ cần `name` và `description`. Skill trong một Kit của
+AgentKit phải có thêm `when_to_use`, `category` và `keywords`.
+
+```yaml
+---
+name: release-notes
+description: "Write release notes from merged changes. Use when preparing a release summary. Not for publishing a release."
+when_to_use: "Use when the user asks for release notes or a changelog entry."
+category: workflow
+keywords: [release, notes, changelog]
+argument-hint: "<version>"
+metadata:
+  author: your-team
+  version: "1.0.0"
+---
+```
+
+| Trường | Cần viết gì | Quy tắc |
+| --- | --- | --- |
+| `name` | Tên mọi người dùng để gọi Skill | Chữ thường, nối bằng dấu gạch ngang, trùng với tên thư mục. Kit Skill bắt đầu bằng `ak-`. |
+| `description` | Skill làm gì, khi nào dùng, và một trường hợp gần giống mà nó không xử lý | Tối đa 1.024 ký tự, không có dấu ngoặc nhọn |
+| `when_to_use` | Điều kiện kích hoạt Skill, thống nhất với `description` | Giữ tổng độ dài với `description` trong 1.536 ký tự, vì Claude Code cắt phần dài hơn trong danh sách Skill |
+| `category` | Loại công việc Skill thực hiện | Trong Kit, chọn một giá trị ở bảng bên dưới |
+| `keywords` | Ba đến sáu danh từ chỉ công việc của Skill | Trong Kit, danh sách phải có ít nhất một từ |
+| `argument-hint` | Các đối số người dùng có thể truyền | Tùy chọn |
+| `metadata.version` | Phiên bản nội dung của Skill | Tăng mỗi khi nội dung đổi để các bản đã cài được làm mới |
+| `metadata.workflow` | Các Skill thường đứng trước (`follows`) hoặc sau (`precedes`) Skill này | Tùy chọn. [`ak skills graph`](../../../reference/cli/skills/graph) đọc trường này. |
+
+Đặt công việc chính lên đầu `description`, vì runtime có danh sách Skill dài có
+thể rút gọn nó. [`ak skills route`](../../../reference/cli/skills/route) so khớp
+yêu cầu với tên, `description` và `when_to_use`. Đổi `category` hay `keywords`
+không làm thay đổi thứ hạng. Mô tả dài hơn không có nghĩa là so khớp tốt hơn, vì
+vậy hãy kiểm tra bằng
+[routing quan sát được](#tách-routing-quan-sát-được-khỏi-forced-execution).
+
+### Chọn category cho Kit
+
+| `category` | Loại công việc |
+| --- | --- |
+| `workflow` | Lập kế hoạch, xây dựng, kiểm thử, review, phát hành và bàn giao |
+| `engineering` | Xây dựng và vận hành phần mềm với một stack hoặc công cụ cụ thể |
+| `design` | Thiết kế hình ảnh, giao diện và thương hiệu |
+| `marketing` | Tăng trưởng, nội dung và đưa sản phẩm ra thị trường |
+| `media` | Tạo hoặc chỉnh sửa âm thanh, video, hình ảnh, tài liệu và slide |
+| `reasoning` | Cách tư duy và giải thích |
+| `meta` | Chính AgentKit, Skill và định tuyến |
+| `runtime` | Chế độ chỉ thuộc về một runtime |
+
+### Giới hạn ai được khởi động Skill
+
+Kit Skill không đặt `user-invocable` hay `disable-model-invocation`. Bạn gọi được
+mọi Kit Skill, và model cũng có thể chọn chúng. Khi một Skill chỉ nên chạy theo
+yêu cầu, hãy ghi rõ trong `description` và `when_to_use`. Đó là chỉ dẫn, không
+phải khóa: model vẫn có thể chọn Skill đó.
+
+Trong Skill của riêng bạn, AgentKit đọc cả hai khóa:
+
+| Thiết lập | Tác động khi AgentKit định tuyến |
+| --- | --- |
+| `user-invocable: false` | Skill là tài nguyên cho Skill khác và không thể được định tuyến trực tiếp. |
+| `disable-model-invocation: true` | Chỉ yêu cầu nêu đích danh mới chọn Skill. |
+
+Hãy viết `true` hoặc `false` không có dấu nháy. Giá trị có dấu nháy hoặc `yes` bị
+bỏ qua. Hai khóa này bắt nguồn từ Claude Code, và runtime khác có thể bỏ qua hoặc
+từ chối chúng, nên hãy thử trên từng runtime bạn hỗ trợ.
+
+`quick_validate.py` kiểm tra tên, mô tả và giới hạn độ dài, đồng thời cảnh báo khi
+Kit Skill thiếu `when_to_use`. Script không kiểm tra `category` hay `keywords`;
+bài test nội dung của repository AgentKit làm việc đó cho Kit Skill.
+
 ## Chạy Skill
 
 Chọn subcommand trước: `create`, `update`, `audit` hoặc `optimize`. Truyền

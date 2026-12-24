@@ -71,6 +71,79 @@ is not a substitute for that contract.
 | Cursor      | `/ak-skill-creator ...` | Slash invocation can guide authoring, but generated discovery, metadata, and tool assumptions require Cursor-specific verification.        |
 | Codex       | `$ak-skill-creator ...` | Codex can author and inspect the files, but a portable Skill must be tested against Codex discovery and supported capabilities separately. |
 
+## Write the metadata fields
+
+The block at the top of `SKILL.md` helps a runtime decide when to use the Skill.
+A Skill for your own project needs only `name` and `description`. A Skill in an
+AgentKit Kit must also set `when_to_use`, `category`, and `keywords`.
+
+```yaml
+---
+name: release-notes
+description: "Write release notes from merged changes. Use when preparing a release summary. Not for publishing a release."
+when_to_use: "Use when the user asks for release notes or a changelog entry."
+category: workflow
+keywords: [release, notes, changelog]
+argument-hint: "<version>"
+metadata:
+  author: your-team
+  version: "1.0.0"
+---
+```
+
+| Field | What to write | Rule |
+| --- | --- | --- |
+| `name` | The name people use to call the Skill | Lowercase words joined by hyphens, the same as the folder name. Kit Skills start with `ak-`. |
+| `description` | What the Skill does, when to use it, and a similar case it does not cover | At most 1,024 characters, with no angle brackets |
+| `when_to_use` | The condition that should activate the Skill, consistent with `description` | Keep it and `description` within 1,536 characters together, because Claude Code cuts longer text in its Skill list |
+| `category` | The kind of work the Skill does | In a Kit, one value from the table below |
+| `keywords` | Three to six nouns for work the Skill owns | A list with at least one word in a Kit |
+| `argument-hint` | The arguments a user can pass | Optional |
+| `metadata.version` | The version of the Skill's content | Raise it with every content change so installed copies refresh |
+| `metadata.workflow` | Skills that usually come before (`follows`) or after (`precedes`) this one | Optional. [`ak skills graph`](../../../reference/cli/skills/graph) reads it. |
+
+Put the main task first in `description`, because a runtime with a long Skill
+list may shorten it. [`ak skills route`](../../../reference/cli/skills/route)
+matches a request against the name, `description`, and `when_to_use`. Changing
+`category` or `keywords` does not change its ranking. A longer description does
+not mean better matching, so check with
+[observed routing](#separate-observed-routing-from-forced-execution).
+
+### Choose a Kit category
+
+| `category` | Kind of work |
+| --- | --- |
+| `workflow` | Planning, building, testing, reviewing, shipping, and handing off |
+| `engineering` | Building and running software with a specific stack or tool |
+| `design` | Visual, interface, and brand design |
+| `marketing` | Growth, content, and going to market |
+| `media` | Making or changing audio, video, images, documents, and slides |
+| `reasoning` | Ways of thinking and explaining |
+| `meta` | AgentKit itself, Skills, and routing |
+| `runtime` | Modes that belong to one runtime |
+
+### Limit who can start a Skill
+
+Kit Skills do not set `user-invocable` or `disable-model-invocation`. You can
+call every Kit Skill, and the model can choose it. When a Skill should run only
+on request, say so in `description` and `when_to_use`. This is an instruction,
+not a lock: a model can still choose the Skill.
+
+In your own Skills, AgentKit reads both keys:
+
+| Setting | Effect in AgentKit routing |
+| --- | --- |
+| `user-invocable: false` | The Skill is a resource for other Skills and cannot be routed to directly. |
+| `disable-model-invocation: true` | Only an explicit request by name selects the Skill. |
+
+Write plain `true` or `false`. A quoted value or `yes` is ignored. The keys come
+from Claude Code, and other runtimes can ignore or reject them, so test each
+runtime you support.
+
+`quick_validate.py` checks the name, description, and length limits, and warns
+when a Kit Skill has no `when_to_use`. It does not check `category` or
+`keywords`; the AgentKit repository's own content test does that for Kit Skills.
+
 ## Run the Skill
 
 Choose a subcommand first: `create`, `update`, `audit`, or `optimize`. Pass
