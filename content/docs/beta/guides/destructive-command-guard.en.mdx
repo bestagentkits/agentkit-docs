@@ -1,6 +1,6 @@
 ---
 title: Destructive command guard
-description: Understand which shell commands the destructive-command-guard Hook stops, what it leaves alone, and how to let a blocked command through.
+description: Understand which shell commands and process-stop commands the destructive-command-guard Hook stops, what it leaves alone, and how to let a blocked command through.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
@@ -8,8 +8,10 @@ import { Callout } from 'fumadocs-ui/components/callout';
 `destructive-command-guard` is a core Kit Hook. Before a coding agent runs a
 `Bash` or `PowerShell` tool call, it reads the command and stops the call when
 the command would wipe a home directory, a filesystem or drive root, a system
-directory, or a whole disk. Ordinary clean-up inside a project, such as
-`rm -rf ./dist` or `Remove-Item -Recurse .\build`, is not affected.
+directory, or a whole disk, or would signal nearly every running process.
+Ordinary clean-up inside a project, such as `rm -rf ./dist` or
+`Remove-Item -Recurse .\build`, and stopping one specific process are not
+affected.
 
 <Callout type="warning" title="What the Hook can see">
   The guard reads the command text the agent sends. It cannot see what a
@@ -33,6 +35,9 @@ Each block names one rule, shown as `destructive-command-guard/<rule>`.
 | `disk-write` | `dd of=` or a `>` redirect onto a disk device such as `/dev/sda` or `/dev/nvme0n1` |
 | `wsl-unregister` | `wsl --unregister`, which deletes a WSL distribution and its files |
 | `wsl-inline-shell` | An inline shell command such as `bash -c` passed to WSL when its text indicates deletion, overwriting, or recursive permission changes |
+| `process-kill-misplaced-option` | `pkill`, `killall`, or `pgrep` piped into `xargs kill`, with an option after the first pattern, such as `pkill -f next-server -P 0`. macOS and BSD stop reading options at the first pattern, so the later words become more patterns that can match unrelated apps and system processes |
+| `process-kill-broad-pattern` | A pattern that matches almost everything: empty, shorter than three characters, or only digits and punctuation (`.`, `.*`, `^`, `0`). A short exact name is allowed (`pkill -x go`, `killall go`) |
+| `process-kill-all` | `kill` with PID -1 as a target (`kill -1`, `kill -9 -1`, `kill -s KILL -1`, `kill -- -1`), which is every process you may signal; `-P 0` or `-P 1` (the children of init or launchd); `pkill -v`, which signals everything that does not match; and `pkill` or `killall` that select only by user (`-u`, `-U`) with no pattern |
 
 A **protected path** is:
 
@@ -59,6 +64,13 @@ the agent runs with. It also checks commands nested in `bash -c`, `eval`,
 - A variable guarded with `${VAR:?}`, such as `rm -rf "${DIR:?}"/*`. The shell
   stops before deleting anything when `DIR` is empty.
 - `Remove-Item -Recurse … -WhatIf`, and `git clean -n` previews.
+- Stopping one process: `kill <pid>`, `kill "$(cat .dev.pid)"`,
+  `lsof -ti :3000 | xargs kill`, `pkill -f next-server`, and options placed
+  before a specific pattern, such as `pkill -P 1234 -f node`. Redirects such as
+  `pkill -f next-server 2>/dev/null || true` do not change the verdict.
+- A pattern held in a variable or printed by a command, such as
+  `pkill -f "$APP"` or `pkill -f "$(pwd)"`. Its value is not known, so it is not
+  judged.
 
 ## If the agent says a command was BLOCKED
 
@@ -131,5 +143,8 @@ These do **not** let a command through:
   cannot tell it apart from `~/"x"`. Use `./~` to name a folder called `~`.
 - Deletion done by a script file, a build tool, or a program the command starts
   is not seen.
+- The process rules read `pkill`, `killall`, `kill`, and `pgrep` piped into
+  `xargs kill`. `kill $(pgrep …)`, `Stop-Process`, and `taskkill` are not read,
+  and neither are `xargs pkill` or an alternation with an empty side (`node|`).
 - The Hook records blocks in the Kit's Hook log (by default, `hooks/.logs/hook-log.jsonl`).
   `ak activity` does not list blocks yet.

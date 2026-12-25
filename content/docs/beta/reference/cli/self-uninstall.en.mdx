@@ -1,0 +1,122 @@
+---
+title: ak self-uninstall
+description: Preview or remove AgentKit itself with its kits, registered projects, sign-in and the ak program.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+From AgentKit CLI `v3.5.0-beta.26`, `ak self-uninstall` removes everything
+AgentKit installed for your user, and the `ak` program last. To remove one Kit,
+use [`ak kit uninstall`](./kit/uninstall). To remove one project, use
+[`ak uninstall`](./uninstall).
+
+## Syntax
+
+```bash
+ak self-uninstall [options]
+```
+
+The command takes no arguments.
+
+## Before you run
+
+- Without `--yes`, the command only shows what it would remove and exits `3`.
+- Close the desktop app. It is not removed, but it is signed out, and `--purge`
+  deletes its local data.
+- On Windows, stop `ak api` and `ak config` yourself first (Ctrl+C in their
+  terminal). While one runs, the command refuses with exit `6` and shows how to end
+  it.
+- If you sync secrets, run `ak secrets sync disable --purge` first to delete this
+  device's sync keys. The device stays a vault member until you run
+  `ak secrets devices remove` on another device.
+
+## Options
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `--dry-run` | `false` | Preview and change nothing, even with `--yes`. |
+| `--purge` | `false` | Also delete AgentKit's data in `~/.agentkit`: settings, caches and every recovery snapshot. |
+| `-y, --yes` | `false` | Apply the removal. |
+
+Shared flags are documented in [CLI conventions](../cli-conventions).
+
+## Examples
+
+```bash
+# Show what would be removed.
+ak self-uninstall
+
+# Remove AgentKit and keep ~/.agentkit.
+ak self-uninstall --yes
+
+# Also delete AgentKit's data.
+ak self-uninstall --purge --yes
+```
+
+## What it removes
+
+With `--yes`, the command stops the background `ak host watch`, and on macOS and
+Linux a running `ak api` and `ak config`. Then it removes, in this order:
+
+1. Kits, native and plugin, for every runtime.
+2. Registered projects.
+3. The local sign-in. It also asks the registry to end the session.
+4. The `ak` folder in the Windows user `PATH`, when nothing else is in that folder.
+5. The `ak` program.
+
+If Homebrew or Scoop installed `ak`, the last step belongs to that package
+manager, and the output shows its command. On Windows, a background helper
+deletes the program file after the command ends, or Windows does at the next
+restart. The output says which.
+
+## What stays
+
+- Files you changed and files AgentKit does not know. The output lists them.
+- A project rooted at your home directory.
+- Projects that were never registered, and registered projects whose folder is not
+  there now, such as on an unplugged drive.
+- Skills you added with `ak skills install`. To remove them too, first run
+  `ak skills remove` for each one, as the warning in the preview shows.
+- `~/.agentkit`, with recovery snapshots, settings and secrets, unless you add
+  `--purge`.
+
+<Callout type="warning">
+  `--purge` deletes every recovery snapshot, so you can no longer restore the
+  files the uninstall removed.
+</Callout>
+
+Even with `--purge`, your own content stays and is listed: secrets, personal
+Kits, recovered file versions, turned-off MCP servers, workflows, content, Kit
+files you changed, and folders with a Git repository. `--purge` works only on the
+real `~/.agentkit`. With `AGENTKIT_HOME` set to another folder, or with a link,
+it refuses and names the folder to delete yourself.
+
+## When it refuses
+
+A damaged or missing install record stops the run before any change, because
+`ak` could not tell which files are its own. The preview shows the same reason but
+still exits `3`. Follow the repair that the error names, then run `ak self-uninstall` again. See
+[Uninstall stops at an install record](../../troubleshooting/kit-installation#uninstall-stops-at-an-install-record).
+
+If a later step fails, the `ak` program stays, and the error names the command
+that continues.
+
+## Output
+
+With `--json`, stdout uses the shared envelope with `"kind": "self_uninstall"`.
+`data` holds `dry_run`, `purge`, `kits`, `projects`, `host_watcher`, `sign_in`,
+`path_entry`, `binary` and `data`, plus `servers`, `desktop_app`, `blockers`,
+`warnings`, `recovery` and `next` when they apply. In a preview, `next` is the
+command that applies it. When Homebrew or Scoop owns `ak`, `binary.command` is the
+command left for you to run.
+
+## Exit status
+
+| Code | Meaning |
+| --- | --- |
+| `0` | AgentKit was removed, or only the package manager's own command is left. |
+| `1` | A step failed. `ak` is still installed, and the same command continues. |
+| `2` | Flags or arguments are invalid. |
+| `3` | Preview only. |
+| `4` | Another AgentKit operation holds the Kit lifecycle lock. Retry after it finishes. |
+| `6` | Refused before any change. The error names the reason, such as an unusable install record, a running `ak` job, or a program your user cannot delete. |

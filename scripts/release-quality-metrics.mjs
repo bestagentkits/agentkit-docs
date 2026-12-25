@@ -60,16 +60,19 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // next 10 MB.
     // Beta troubleshooting/network per locale (633 -> 634 Beta routes); the
     // Linux fresh build is 5_624_436_665 bytes, rounded up to the next 10 MB.
-    // Beta guides/review-page-conversions per locale (634 -> 635 Beta routes).
-    // Linux fresh build measured 5_634_498_172 bytes, rounded up to the next 10 MB.
-    outputBudgetBytes: 5_640_000_000,
+    // Beta `ak self-uninstall`, `ak skills recover` and `ak skills prune-cache`
+    // per locale (634 -> 637 Beta routes); the Linux fresh build is
+    // 5_650_439_283 bytes, rounded up to the next 10 MB.
+    outputBudgetBytes: 5_660_000_000,
     fileCount: 23_584,
     // Grows with the same per-route file allowance as the 485 -> 517 step.
     // After the v3.2.0 promotion the Linux CI fresh build has 31_727 files; the
     // budget keeps the 1_087-file headroom dev had before it (30_609 / 31_696).
     // Those five Beta pages per locale add 130 files (32_689 -> 32_819); the
     // budget rises by the same 130 to keep the headroom unchanged.
-    fileCountBudget: 32_944,
+    // The two localized review-page-conversions routes add 26 files (32_923 -> 32_949).
+    // Keep the same 21-file headroom as the preceding export.
+    fileCountBudget: 32_970,
     // Aggregate across the four locale/channel shards (recorded, not budgeted).
     searchBytes: 20_067_964,
     // Each shard is held to this budget on its own: a reader loads one shard.
@@ -79,9 +82,10 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // v3.4.0 promotion whole-copied the docs/v3.4.0-beta.31 Beta snapshot into
     // Stable. Beta indexes guides/host-pressure, guides/traceable-figures,
     // guides/plugin-delivery, guides/mcp-servers, guides/mcp-gateway,
-    // guides/api-vault-credential-requests, troubleshooting/windows,
-    // troubleshooting/network, guides/review-page-conversions and the six `ak subscriptions` reference pages ahead of the next promotion.
-    searchPagesPerLocaleChannel: { stable: 619, beta: 634 },
+    // guides/api-vault-credential-requests, guides/review-page-conversions, troubleshooting/windows,
+    // troubleshooting/network, the six `ak subscriptions` reference pages and the
+    // `ak self-uninstall`, `ak skills recover` and `ak skills prune-cache` pages ahead of the next promotion.
+    searchPagesPerLocaleChannel: { stable: 619, beta: 637 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.

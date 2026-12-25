@@ -53,7 +53,7 @@ test('publishes unique nested authored routes with EN+VI parity per channel and 
   // beta-only routes are the delta the next promote will publish.
   const expected = {
     stable: 343,
-    beta: 349,
+    beta: 352,
   };
   const shapes = new Map();
   for (const channel of channels) {
