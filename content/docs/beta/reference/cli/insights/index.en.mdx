@@ -5,6 +5,93 @@ description: "Measure skill and agent effectiveness"
 
 Use `ak insights` for the operation described below. The command help records its arguments, effects, and options.
 
+## Choose what you allow
+
+`ak insights` keeps evidence about how your Skills and Agents perform on this
+device. Two separate permissions control it, and both start off:
+
+| Permission | Turn it on | What it allows |
+| --- | --- | --- |
+| Collection | `ak insights consent --collection` | AgentKit records measurements in the local store. |
+| Sharing | `ak insights consent --sharing` | You can send one monthly aggregate yourself. Turning it on uploads nothing, and it stays off unless collection is on. |
+
+Run `ak insights consent` alone to see both values. `--collection=false` stops
+recording and turns sharing off too. Evidence you already have stays on the
+device, and you can still read it. Sharing is not account usage sync. See
+[Share one monthly aggregate](./contribute/index#share-one-monthly-aggregate).
+
+## Collect and assess
+
+```bash
+ak insights consent --collection --json
+ak insights collect --runtime codex --json
+ak insights skills --runtime codex --json
+ak insights agents --json
+```
+
+`collect` reads metadata from local Claude Code, Codex, and Oh My Pi (OMP)
+sessions. It skips symbolic links and stops with a warning after 1,000 session
+files; use `--file` to import a specific one. While collection is on, `ak run`
+also records the runs it starts. If a session file belongs entirely to one of
+those runs, pass its ID with `--execution-id` the first time you import the
+file. Do not link a file that holds several tasks.
+
+A finished process is not an accepted result. Record a verdict from a person,
+a test, or a model in a JSON file:
+
+```json
+{
+  "id": "eval-1",
+  "executionId": "exec-1",
+  "kind": "human",
+  "evaluator": "reviewer",
+  "evaluatorRevision": "1",
+  "rubric": "acceptance",
+  "accepted": true,
+  "quality": 1,
+  "evidenceKind": "review",
+  "evidenceId": "review-1",
+  "createdAt": 1798087904000
+}
+```
+
+```bash
+ak insights evaluate --file evaluation.json --json
+ak insights evidence exec-1 --json
+```
+
+`kind` is `human`, `code`, or `model`. `quality` runs from `0` to `1`, and
+`createdAt` is a Unix time in milliseconds. Use a plain label for `evidenceId`,
+not a path, prompt, or error text. Each verdict is added to the history; earlier
+ones are never overwritten.
+
+## Read the numbers
+
+| What you see | What it means |
+| --- | --- |
+| `null` for cost, tokens, or quality | The value was not measured. It is not zero and not a success. |
+| `unlabeled` above `0` | Some tasks have no verdict, so the acceptance rate describes only the assessed ones. |
+| `acceptanceInterval` | The 95% range around the acceptance rate. A wide range means there is little evidence. |
+| `costCoverage`, `usageCoverage` | How many executions reported a cost or token count. The total cost stays `null` until every one has a comparable value. |
+| Empty `model` | The model that actually ran is unknown. A requested model is not evidence of it. |
+
+Costs are in millionths of a US dollar. Different revisions, runtimes, models,
+and task groups stay in separate rows. One execution can appear in several rows,
+so do not add their costs together.
+
+These reports show what happened together, not what caused it. A Skill used on
+easier tasks looks better without being better, and `--previous-period` has the
+same limit. To test a change, run both versions on the same tasks with
+[`ak eval run`](../eval/run#compare-two-variants).
+
+## Follow a suggestion
+
+`ak insights improvements` lists Skills whose work was not accepted, needed
+repeated attempts, or has no verdict. For Agents, read `improvements` in the
+output of `ak insights agents --json`. The commands only read evidence; they
+never edit a Skill or change routing. An empty list means nothing was found in
+the recorded data, not that every Skill works well.
+
 ## Command contract
 
 Measure skill and agent effectiveness

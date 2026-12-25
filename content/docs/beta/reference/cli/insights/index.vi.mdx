@@ -7,6 +7,94 @@ description: "Đọc và quản lý bằng chứng hiệu quả của Skill và 
 
 Dùng `ak insights` với đối số và tùy chọn dưới đây. Phần help nguyên bản giữ nguyên thuật ngữ, cú pháp, tác động và điều kiện thực thi của CLI để đối chiếu chính xác.
 
+## Chọn điều bạn cho phép
+
+`ak insights` giữ bằng chứng về hiệu quả của Skill và Agent trên thiết bị này.
+Hai quyền riêng biệt kiểm soát việc đó, và cả hai đều tắt lúc đầu:
+
+| Quyền | Cách bật | Cho phép điều gì |
+| --- | --- | --- |
+| Thu thập | `ak insights consent --collection` | AgentKit ghi số đo vào kho cục bộ. |
+| Chia sẻ | `ak insights consent --sharing` | Bạn có thể tự gửi một bản tổng hợp mỗi tháng. Việc bật quyền không tải gì lên, và quyền này chỉ bật được khi đã bật thu thập. |
+
+Chạy riêng `ak insights consent` để xem cả hai giá trị. `--collection=false`
+dừng ghi và tắt luôn quyền chia sẻ. Bằng chứng đã có vẫn nằm trên thiết bị và
+bạn vẫn đọc được. Chia sẻ không phải là đồng bộ mức sử dụng của tài khoản. Xem
+[Chia sẻ một bản tổng hợp mỗi tháng](./contribute/index#chia-sẻ-một-bản-tổng-hợp-mỗi-tháng).
+
+## Thu thập và đánh giá
+
+```bash
+ak insights consent --collection --json
+ak insights collect --runtime codex --json
+ak insights skills --runtime codex --json
+ak insights agents --json
+```
+
+`collect` đọc metadata từ các phiên cục bộ của Claude Code, Codex và Oh My Pi
+(OMP). Lệnh bỏ qua symbolic link và dừng kèm cảnh báo sau 1.000 tệp phiên; dùng
+`--file` để nhập một tệp cụ thể. Khi đã bật thu thập, `ak run` cũng ghi lại các
+lượt chạy do nó khởi động. Nếu một tệp phiên thuộc trọn vẹn về một lượt chạy như
+vậy, hãy truyền ID của lượt đó bằng `--execution-id` ngay lần nhập đầu tiên.
+Đừng liên kết tệp chứa nhiều tác vụ.
+
+Tiến trình chạy xong không có nghĩa là kết quả được chấp nhận. Hãy ghi kết luận
+của người, bài test hoặc model vào một tệp JSON:
+
+```json
+{
+  "id": "eval-1",
+  "executionId": "exec-1",
+  "kind": "human",
+  "evaluator": "reviewer",
+  "evaluatorRevision": "1",
+  "rubric": "acceptance",
+  "accepted": true,
+  "quality": 1,
+  "evidenceKind": "review",
+  "evidenceId": "review-1",
+  "createdAt": 1798087904000
+}
+```
+
+```bash
+ak insights evaluate --file evaluation.json --json
+ak insights evidence exec-1 --json
+```
+
+`kind` là `human`, `code` hoặc `model`. `quality` nằm trong khoảng `0` đến `1`,
+còn `createdAt` là thời gian Unix tính bằng mili giây. Dùng một nhãn đơn giản cho
+`evidenceId`, không dùng đường dẫn, prompt hay nội dung lỗi. Mỗi kết luận được
+thêm vào lịch sử; kết luận cũ không bao giờ bị ghi đè.
+
+## Đọc số liệu
+
+| Bạn thấy | Ý nghĩa |
+| --- | --- |
+| `null` ở chi phí, token hoặc chất lượng | Giá trị chưa được đo. Đó không phải số 0 và cũng không phải thành công. |
+| `unlabeled` lớn hơn `0` | Một số tác vụ chưa có kết luận, nên tỷ lệ chấp nhận chỉ mô tả các tác vụ đã đánh giá. |
+| `acceptanceInterval` | Khoảng 95% quanh tỷ lệ chấp nhận. Khoảng rộng nghĩa là còn ít bằng chứng. |
+| `costCoverage`, `usageCoverage` | Số lượt thực thi có báo chi phí hoặc số token. Tổng chi phí vẫn là `null` cho đến khi mọi lượt đều có giá trị so sánh được. |
+| `model` rỗng | Không rõ model nào đã thực sự chạy. Model được yêu cầu không phải bằng chứng cho điều đó. |
+
+Chi phí tính bằng phần triệu đô la Mỹ. Các bản sửa đổi, runtime, model và nhóm
+tác vụ khác nhau nằm ở các hàng riêng. Một lượt thực thi có thể xuất hiện ở nhiều
+hàng, vì vậy đừng cộng chi phí của chúng lại.
+
+Các báo cáo này cho thấy điều gì xảy ra cùng nhau, không cho thấy nguyên nhân.
+Một Skill được dùng cho tác vụ dễ hơn sẽ trông tốt hơn dù không tốt hơn, và
+`--previous-period` cũng có giới hạn đó. Để kiểm chứng một thay đổi, hãy chạy cả
+hai phiên bản trên cùng các tác vụ bằng
+[`ak eval run`](../eval/run#so-sánh-hai-biến-thể).
+
+## Làm theo một đề xuất
+
+`ak insights improvements` liệt kê các Skill có kết quả không được chấp nhận,
+phải thử lại nhiều lần hoặc chưa có kết luận. Với Agent, hãy đọc `improvements`
+trong output của `ak insights agents --json`. Các lệnh này chỉ đọc bằng chứng;
+chúng không sửa Skill hay đổi cách định tuyến. Danh sách rỗng nghĩa là dữ liệu đã
+ghi không cho thấy gì, không có nghĩa mọi Skill đều hoạt động tốt.
+
 ## Contract và help của lệnh
 
 Measure skill and agent effectiveness
