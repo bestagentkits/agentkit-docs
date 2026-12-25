@@ -137,8 +137,9 @@ hoặc Oh My Pi, hoặc dưới dạng bundle DeepSeek Harness, cũng bị bỏ 
 chạy được CLI của chính runtime đó. Lý do là `runtime_cli_unavailable`, và lệnh
 `retry:` giữ nguyên nguồn cùng tuỳ chọn. Hãy làm cho CLI của runtime chạy được rồi
 chạy lệnh đó. Các runtime khác vẫn được refresh. Nếu mọi runtime đều bị bỏ qua vì
-lý do này, lệnh thoát với mã `1` và lỗi liệt kê từng lệnh retry. `ak update` cũng
-báo lần bỏ qua này; xem [đầu ra của lệnh đó](../update#đầu-ra-và-luồng).
+lý do này, lệnh thoát với mã `1` và lỗi liệt kê từng lệnh retry; với `--json`, mỗi
+lệnh retry nằm trong trường `rerun` của runtime đó. `ak update` cũng báo lần bỏ
+qua này; xem [đầu ra của lệnh đó](../update#đầu-ra-và-luồng).
 
 Từ chối preview của một runtime sẽ dừng vòng lặp: runtime đó được báo là
 `declined` và các runtime sau là `not_attempted`. Interrupt cũng đánh dấu các
@@ -201,8 +202,9 @@ thế. Dữ liệu gồm `kit` và mảng `targets[]` với một phần tử ch
 | `target` | ID runtime. |
 | `status` | `refreshed`, `failed`, `skipped`, `declined` hoặc `not_attempted`. |
 | `reason` | Lý do runtime bị bỏ qua: `renewal_required`, `runtime_cli_unavailable`, `agy_unavailable` (không khởi động được `agy`, nên plugin của nó được giữ nguyên) hoặc `agy_uninstall_pending` (việc gỡ plugin `agy` đang chờ `agy`; `rerun` chứa lệnh hoàn tất việc gỡ). |
-| `error` | Lý do lỗi khi `status` là `failed`. |
+| `error` | Thông báo giải thích vì sao runtime lỗi hoặc bị bỏ qua, khi `status` là `failed` hoặc `skipped`. |
 | `rerun` | Lệnh retry cho riêng runtime đó, có ở mọi runtime chưa được refresh. |
+| `renew_url` | Link gia hạn khi `reason` là `renewal_required` và registry có gửi link. |
 | `result` | Kết quả refresh của runtime khi `status` là `refreshed`, kèm `warnings` và `notices` bên cạnh. |
 
 Mỗi runtime đã refresh cũng phát status record `preview` và `complete` riêng
@@ -216,7 +218,10 @@ hoặc narrow được báo vẫn là lần refresh thành công.
 
 Lỗi trong chế độ JSON, kể cả lỗi phân tích cờ (mã thoát `2`), kết thúc stderr
 bằng [error envelope](../cli-conventions#output-json) dùng chung:
-`schema_version`, `error`, `error_code` và `exit_code`.
+`schema_version`, `error`, `error_code` và `exit_code`. Ngoại lệ là lần refresh đã
+ghi kết quả `kind=kit.refresh`: lệnh không ghi thêm error envelope, kể cả khi mã
+thoát khác `0`. Hãy đọc `data.targets[]` trên stdout để biết kết quả của từng
+runtime.
 
 Lỗi thực thi dành cho người dùng và JSON hiển thị lý do cần để khôi phục theo
 mặc định, che các dạng bí mật đã biết và query string của URL, nhưng giữ đường
@@ -232,7 +237,7 @@ dẫn. `--verbose` có thể lộ lỗi gốc thô; hãy kiểm tra trước khi
 | `3` | Đường huỷ hoặc interrupt dùng chung trả về trạng thái huỷ. |
 | `4` | Một thao tác vòng đời Kit khác đang giữ khoá. |
 | `6` | Không phát hiện target đã cài trong scope đã chọn, hoặc route project trỏ vào bản cài cấp người dùng. Khi bật `AGENTKIT_SKILL_STORE=1`, bước preflight alias skill cũng có thể từ chối thay đổi trước khi ghi bất cứ thứ gì, với `skill.alias_collision`, `ownership.modified` hoặc `target.link_refused`. Với `skill.alias_collision` giữa các Kit đã cài, hãy refresh chúng cùng lúc bằng `ak update`; xem [Skill dùng chung giữa các Kit](../../../guides/upgrading-to-v3#skill-dùng-chung-giữa-các-kit). |
-| `15` | `--version` được yêu cầu nằm ngoài cửa sổ cập nhật của Kit (`renewal_required`), hoặc refresh theo từng runtime kết thúc mà không runtime nào được refresh, không có lỗi và có ít nhất một runtime bị từ chối vì cần gia hạn. Không có gì được ghi. Với `--json`, `error_code` là `renewal_required` và `updates` gồm `kit_id`, `latest_entitled_version`, `updates_through`, `renew_url`. |
+| `15` | Không có gì được ghi vì cửa sổ cập nhật của Kit không bao gồm bản phát hành (`renewal_required`). **Refresh một runtime duy nhất:** `--version` được yêu cầu nằm ngoài cửa sổ. Với `--json`, error envelope trên stderr có `error_code` là `renewal_required`, và `updates` gồm `kit_id`, `latest_entitled_version`, `updates_through` và `renew_url`. **Refresh theo từng runtime (`kind=kit.refresh`):** khi không có `--version`, không runtime nào được refresh, không runtime nào lỗi và có ít nhất một runtime bị từ chối vì cần gia hạn. Với `--json`, hãy đọc `data.targets[]` trên stdout; không có error envelope. Khi có `--version`, runtime bị từ chối có trạng thái `failed` và lệnh thoát với mã `1`. |
 
 Phần help dành mã `5` cho Kit cục bộ không tồn tại và mô tả mã `6` rộng hơn,
 nhưng chỉ đường không phát hiện target, lỗi từ chối route cấp người dùng và lỗi preflight alias skill được
