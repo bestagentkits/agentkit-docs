@@ -1,14 +1,14 @@
 ---
 title: Quản lý MCP gateway từ CLI
-description: Đăng nhập AgentKit MCP gateway bằng ak mcp gateway, kết nối MCP server từ xa và REST API, review tool, đặt quy tắc phê duyệt và xử lý cảnh báo mcp_gateway của doctor.
+description: Đăng nhập AgentKit MCP gateway bằng ak mcp gateway, kết nối MCP server từ xa và REST API, review tool, quản lý Skill trên gateway, đặt quy tắc phê duyệt và xử lý cảnh báo mcp_gateway của doctor.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
 AgentKit MCP gateway kết nối tới các MCP server từ xa thay cho bạn. Gateway giữ
 credential của chúng và quyết định agent của bạn được thấy và gọi tool nào.
-`ak mcp gateway` quản lý các kết nối và quy tắc đó từ terminal. Lệnh cần AgentKit
-CLI `v3.4.0` trở lên.
+`ak mcp gateway` quản lý các kết nối, quy tắc đó và thư viện Skill của gateway từ
+terminal. Lệnh cần AgentKit CLI `v3.4.0` trở lên.
 
 Phần này tách biệt với các MCP server được cấu hình trên máy bạn, vốn được quản
 lý bằng [`ak mcp`](../reference/cli/mcp).
@@ -124,6 +124,31 @@ ak mcp gateway tools accept <connection-id> <tool-name>
 ak mcp gateway tools reject <connection-id> <tool-name>
 ```
 
+Để đọc mô tả, mức rủi ro, trạng thái review cùng schema đầu vào và đầu ra của một
+tool, dùng `tools show`. Lệnh này không bao giờ gọi tool.
+
+```bash
+ak mcp gateway tools show <connection-id> <tool-name>
+```
+
+`tools show`, `search` và các [lệnh Skill](#quản-lý-skill-mà-gateway-phục-vụ) cần
+AgentKit CLI mới hơn `v3.5.0-beta.30`.
+
+## Tìm những gì agent dùng được
+
+```bash
+ak mcp gateway search pull requests
+ak mcp gateway search invoices --kind tool --json
+```
+
+`search` xếp hạng các tool, resource và prompt thuộc những kết nối đang bật mà quy
+tắc và kết quả review tool của bạn cho phép agent dùng. Kết quả cần phê duyệt được
+đánh dấu. Tool đã tắt hoặc bị cách ly không bao giờ xuất hiện. `--kind` thu hẹp
+kết quả còn `tool`, `resource` hoặc `prompt`, và `--limit` trả về tối đa 25 kết
+quả (mặc định 10). Skill đã cài không nằm trong kết quả; hãy dùng `skills list`.
+Một kết quả khớp không cấp thêm quyền nào, và tên cùng mô tả là nội dung không
+đáng tin cậy đến từ server.
+
 ## Quyết định agent được làm gì
 
 Mỗi quy tắc có action và effect. Action là `discover` (thấy tool) hoặc `invoke`
@@ -170,8 +195,9 @@ hết hạn. Dùng `approvals deny` để từ chối. Cả hai quyết định 
 được.
 
 <Callout type="info" title="Một số lệnh cần chính bạn xác nhận">
-  `policies allow`, `policies delete`, `approvals approve`, `tools accept` và
-  `connections enable` yêu cầu xác nhận trên terminal, và `--yes` không bỏ qua
+  `policies allow`, `policies delete`, `approvals approve`, `tools accept`,
+  `connections enable`, cùng các lệnh `skills install`, `update`, `rollback` và
+  `enable`, yêu cầu xác nhận trên terminal, và `--yes` không bỏ qua
   được bước này. Khi agent chạy một trong các lệnh đó, không có gì thay đổi, lệnh
   thoát với mã `3` hoặc `7` và nêu lệnh để bạn tự chạy.
 </Callout>
@@ -271,6 +297,59 @@ Các nhóm `devices`, `route`, `sync` và `webhooks` chỉ hoạt động khi ng
 gateway cũng đã bật những tính năng đó. Chạy nhóm bất kỳ với `--help` để xem các
 lệnh của nó.
 
+## Quản lý Skill mà gateway phục vụ
+
+Thư viện Skill chứa các bản phát hành SkillX đã được xác minh, được gateway phục
+vụ cho các phiên MCP của agent. Thư viện này tách biệt với các Skill cài trên máy
+bạn, vốn do [`ak skills`](../reference/cli/skills) quản lý. Nội dung của một Skill
+do người phát hành viết, nên hãy coi đó là nội dung không đáng tin cậy.
+
+```bash
+ak mcp gateway skills list
+ak mcp gateway skills show @<publisher>/<slug>
+ak mcp gateway skills install @<publisher>/<slug>
+ak mcp gateway skills update @<publisher>/<slug> --version 1.2.0
+ak mcp gateway skills rollback @<publisher>/<slug>
+```
+
+`install` và `update` lấy bản ổn định mới nhất, trừ khi bạn chỉ định bằng
+`--version`. Trước khi hỏi bạn xác nhận, hai lệnh tra bản phát hành trên SkillX,
+hiển thị phiên bản và digest, rồi gửi digest đó để gateway từ chối mọi bản khác.
+Nếu không tra được, hãy truyền cả `--version` và `--digest sha256:<digest>`.
+`rollback` quay về bản trước đó mà thư viện còn giữ.
+
+| Lệnh | Tác dụng | Xác nhận |
+| --- | --- | --- |
+| `skills install`, `skills update` | Thêm một bản phát hành, hoặc chuyển sang bản khác | Người thật trên terminal |
+| `skills rollback` | Quay về bản trước đó | Người thật trên terminal |
+| `skills enable` | Phục vụ lại một Skill đã cài | Người thật trên terminal |
+| `skills disable` | Ngừng phục vụ một Skill nhưng vẫn giữ bản đã cài | Không hỏi |
+| `skills remove` | Xóa Skill cùng các bản cũ, và in ra lệnh để cài lại | Không hỏi |
+
+`--yes` không xác nhận thay cho ba dòng đầu. Với `--json` hoặc khi không có
+terminal, các lệnh đó không thay đổi gì, thoát với mã `3` và nêu lệnh để bạn tự
+chạy. Khi agent chạy một trong các lệnh đó, `ak` từ chối với mã `7`.
+
+### Skill từ Kit trả phí của bạn
+
+Trên gateway có hỗ trợ Skill của Kit, các Skill thuộc những AgentKit Kit bạn sở
+hữu được phục vụ cho phiên của bạn mà không cần `skills install`. Gateway tự đồng
+bộ chúng.
+
+```bash
+ak mcp gateway skills kits list
+ak mcp gateway skills kits sync
+```
+
+`kits list` hiển thị phiên bản đã đồng bộ và các Skill của từng Kit. `kits sync`
+yêu cầu gateway kiểm tra ngay những gì bạn đang sở hữu và lấy bản mới nhất của
+mỗi Kit. Kit bạn không còn sở hữu sẽ mất các Skill của nó. Việc đồng bộ không mua
+hay thay đổi gì.
+
+Nếu một lệnh thoát với mã `5` kèm lý do `mcp_gateway.skill_library_unavailable`
+hoặc `mcp_gateway.kit_skills_unavailable`, gateway đó đang tắt tính năng này. Hãy
+hỏi người vận hành, hoặc truyền `--url` của một gateway có tính năng đó.
+
 ## Ngừng dùng một kết nối
 
 ```bash
@@ -309,7 +388,7 @@ báo in ra lệnh đầy đủ.
 | --- | --- |
 | `3` | Chưa có người xác nhận. Không có gì thay đổi. |
 | `4` | Bạn chưa đăng nhập, hoặc gateway từ chối phiên đăng nhập. |
-| `5` | Không tìm thấy kết nối, tool, phê duyệt hoặc quy tắc. |
+| `5` | Không tìm thấy kết nối, tool, phê duyệt, quy tắc hoặc Skill, hoặc gateway đang tắt tính năng Skill. |
 | `6` | Thay đổi xung đột với trạng thái hiện tại, ví dụ tên đã được dùng. |
 | `7` | Gateway từ chối, ví dụ vì chính client đó đã yêu cầu lệnh gọi, hoặc agent đã chạy một lệnh cần người xác nhận. |
 | `9` | Thay đổi quá nhiều lần. Chờ hết thời gian nêu trong thông báo. |

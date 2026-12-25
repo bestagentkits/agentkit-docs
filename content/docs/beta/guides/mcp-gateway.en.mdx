@@ -1,14 +1,14 @@
 ---
 title: Manage your MCP gateway from the CLI
-description: Sign in to an AgentKit MCP gateway with ak mcp gateway, connect remote MCP servers and REST APIs, review their tools, set approval rules, and fix the mcp_gateway doctor warning.
+description: Sign in to an AgentKit MCP gateway with ak mcp gateway, connect remote MCP servers and REST APIs, review their tools, manage gateway skills, set approval rules, and fix the mcp_gateway doctor warning.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
 An AgentKit MCP gateway connects to remote MCP servers for you. It keeps their
 credentials and decides which tools your agents may see and call.
-`ak mcp gateway` manages those connections and rules from a terminal. It needs
-AgentKit CLI `v3.4.0` or later.
+`ak mcp gateway` manages those connections and rules, and the gateway's skill
+library, from a terminal. It needs AgentKit CLI `v3.4.0` or later.
 
 This is separate from the MCP servers configured on your machine, which you
 manage with [`ak mcp`](../reference/cli/mcp).
@@ -124,6 +124,31 @@ ak mcp gateway tools accept <connection-id> <tool-name>
 ak mcp gateway tools reject <connection-id> <tool-name>
 ```
 
+To read one tool's description, risk, review state, and input and output
+schemas, use `tools show`. It never calls the tool.
+
+```bash
+ak mcp gateway tools show <connection-id> <tool-name>
+```
+
+`tools show`, `search`, and the [skill commands](#manage-the-skills-your-gateway-serves)
+need an AgentKit CLI newer than `v3.5.0-beta.30`.
+
+## Search what agents can use
+
+```bash
+ak mcp gateway search pull requests
+ak mcp gateway search invoices --kind tool --json
+```
+
+`search` ranks the tools, resources, and prompts of your enabled connections that
+your rules and tool reviews let agents use. Matches that need approval are marked.
+Disabled and quarantined tools never appear. `--kind` narrows the results to
+`tool`, `resource`, or `prompt`, and `--limit` returns up to 25 (10 by default).
+Installed skills are not part of the results; use `skills list` for those. A match
+grants no permission, and names and descriptions are untrusted text from the
+server.
+
 ## Decide what agents may do
 
 A rule has an action and an effect. The action is `discover` (see a tool) or
@@ -168,7 +193,8 @@ expires. Use `approvals deny` to refuse it. Either decision is final.
 
 <Callout type="info" title="Some commands need a person">
   `policies allow`, `policies delete`, `approvals approve`, `tools accept`, and
-  `connections enable` ask for confirmation on a terminal, and `--yes` does not
+  `connections enable`, and the `skills install`, `update`, `rollback`, and
+  `enable` commands, ask for confirmation on a terminal, and `--yes` does not
   skip it. When an agent runs one, it changes nothing, exits `3` or `7`, and
   names the command for you to run yourself.
 </Callout>
@@ -269,6 +295,59 @@ The `devices`, `route`, `sync`, and `webhooks` groups work only when the gateway
 operator turned on those features too. Run any group with `--help` to see its
 commands.
 
+## Manage the skills your gateway serves
+
+The skill library holds verified SkillX releases that the gateway serves to your
+agents' MCP sessions. It is separate from the skills installed on your machine,
+which [`ak skills`](../reference/cli/skills) manages. A skill's text is written by
+its publisher, so treat it as untrusted.
+
+```bash
+ak mcp gateway skills list
+ak mcp gateway skills show @<publisher>/<slug>
+ak mcp gateway skills install @<publisher>/<slug>
+ak mcp gateway skills update @<publisher>/<slug> --version 1.2.0
+ak mcp gateway skills rollback @<publisher>/<slug>
+```
+
+`install` and `update` take the latest stable release unless you name one with
+`--version`. Before asking you to confirm, they look the release up on SkillX,
+show its version and digest, and send that digest so the gateway refuses any
+other release. If the lookup cannot run, pass both `--version` and
+`--digest sha256:<digest>`. `rollback` returns to the previous release that the
+library kept.
+
+| Command | What it does | Confirmation |
+| --- | --- | --- |
+| `skills install`, `skills update` | Add a release, or move to another one | A person at a terminal |
+| `skills rollback` | Return to the previous release | A person at a terminal |
+| `skills enable` | Serve an installed skill again | A person at a terminal |
+| `skills disable` | Stop serving a skill and keep it installed | No prompt |
+| `skills remove` | Delete a skill and its earlier releases, and print the command that installs it again | No prompt |
+
+`--yes` does not confirm the first three rows. With `--json` or without a
+terminal, they change nothing, exit `3`, and name the command for you to run.
+When an agent runs one, `ak` refuses with exit `7`.
+
+### Skills from your paid kits
+
+On a gateway that offers kit skills, the skills of the AgentKit kits you own are
+served to your sessions without `skills install`. The gateway syncs them on its
+own.
+
+```bash
+ak mcp gateway skills kits list
+ak mcp gateway skills kits sync
+```
+
+`kits list` shows each kit's synced version and skills. `kits sync` asks the
+gateway to check what you own now and take the newest release of each kit. A kit
+you no longer own loses its skills. Syncing does not buy or change anything.
+
+If a command exits `5` with reason `mcp_gateway.skill_library_unavailable` or
+`mcp_gateway.kit_skills_unavailable`, that gateway has the feature turned off. Ask
+whoever runs it, or pass `--url` for a gateway that has it.
+
 ## Stop using a connection
 
 ```bash
@@ -307,7 +386,7 @@ warning prints the full command.
 | --- | --- |
 | `3` | A person did not confirm. Nothing changed. |
 | `4` | You are not signed in, or the gateway refused the sign-in. |
-| `5` | The connection, tool, approval, or rule was not found. |
+| `5` | The connection, tool, approval, rule, or skill was not found, or the gateway has the skill feature turned off. |
 | `6` | The change conflicts with the current state, such as a name that is taken. |
 | `7` | The gateway refused it, for example because the same client asked for the call, or an agent ran a command that needs a person. |
 | `9` | Too many changes. Wait for the time in the message. |
