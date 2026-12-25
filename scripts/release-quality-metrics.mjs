@@ -74,7 +74,10 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // budget keeps the 1_087-file headroom dev had before it (30_609 / 31_696).
     // Those five Beta pages per locale add 130 files (32_689 -> 32_819); the
     // budget rises by the same 130 to keep the headroom unchanged.
-    fileCountBudget: 32_944,
+    // Beta kits/marketing/skills/page-cro adds 13 files per locale, 26 in total
+    // (32_923 measured before the page -> 32_949 expected); the budget rises by
+    // the same 26, as in 5203ecd97.
+    fileCountBudget: 32_970,
     // Aggregate across the four locale/channel shards (recorded, not budgeted).
     searchBytes: 20_067_964,
     // Each shard is held to this budget on its own: a reader loads one shard.
