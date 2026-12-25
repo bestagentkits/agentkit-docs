@@ -63,7 +63,11 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Beta `ak self-uninstall`, `ak skills recover` and `ak skills prune-cache`
     // per locale (634 -> 637 Beta routes); the Linux fresh build is
     // 5_650_439_283 bytes, rounded up to the next 10 MB.
-    outputBudgetBytes: 5_660_000_000,
+    // Beta kits/marketing/skills/page-cro per locale (637 -> 638 Beta routes).
+    // ESTIMATE, to be confirmed by the Linux CI build: about 5_651_700_000
+    // bytes measured before the page plus about 8_800_000 for the page and its
+    // navigation entry, rounded up to the next 10 MB.
+    outputBudgetBytes: 5_670_000_000,
     fileCount: 23_584,
     // Grows with the same per-route file allowance as the 485 -> 517 step.
     // After the v3.2.0 promotion the Linux CI fresh build has 31_727 files; the
@@ -81,9 +85,10 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Stable. Beta indexes guides/host-pressure, guides/traceable-figures,
     // guides/plugin-delivery, guides/mcp-servers, guides/mcp-gateway,
     // guides/api-vault-credential-requests, troubleshooting/windows,
-    // troubleshooting/network, the six `ak subscriptions` reference pages and the
-    // `ak self-uninstall`, `ak skills recover` and `ak skills prune-cache` pages ahead of the next promotion.
-    searchPagesPerLocaleChannel: { stable: 619, beta: 636 },
+    // troubleshooting/network, the six `ak subscriptions` reference pages, the
+    // `ak self-uninstall`, `ak skills recover` and `ak skills prune-cache` pages and
+    // kits/marketing/skills/page-cro ahead of the next promotion.
+    searchPagesPerLocaleChannel: { stable: 619, beta: 637 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.
