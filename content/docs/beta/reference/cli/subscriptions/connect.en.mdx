@@ -1,31 +1,47 @@
 ---
 title: ak subscriptions connect
-description: "Opt one provider account in, local-only or reported to your gateway"
+description: "Opt one provider account in, or every readable one with --all, local-only or reported to your gateway"
 ---
 
 Use `ak subscriptions connect` to opt one account of a supported provider in:
-`codex`, `agy`, or `opencode-go`. The command reads the provider once, as
-[`ak usage limits`](../usage/limits) does, and keeps the first snapshot. An
-unknown, unsupported, or unreadable provider fails before any sign-in.
+`claude`, `codex`, `agy`, or `opencode-go`. With `--all`, it opts in every
+supported provider that returns figures now. The command reads each provider
+once, as [`ak usage limits`](../usage/limits) does, and keeps the first snapshot.
+An unknown, unsupported, or unreadable provider fails before any sign-in.
+
+Claude, `--all`, and connecting at once need AgentKit CLI `v3.5.0-beta.15` or
+later.
 
 ## Usage
 
 ```bash
 ak subscriptions connect <provider> [--account <label>] [--gateway] [--url <endpoint>]
+ak subscriptions connect --all [--gateway] [--url <endpoint>]
 ```
 
 - Without `--gateway`, the connection is local-only. Nothing is sent anywhere.
 - With `--gateway`, `ak` first signs this device in to the gateway when it has
   no usable sign-in. It prints a link and a code on stderr; confirm the code in
   a browser on any device. The sign-in holds only the `subscriptions:report`
-  scope. `ak` then asks the gateway to pair the device. Approve the pairing in
-  the AgentKit console within 10 minutes.
+  scope. `ak` then asks the gateway to pair the device. The gateway usually
+  connects it at once, and `connect` sends the first report within 30 seconds.
+- Sometimes the pairing waits up to 10 minutes for you in the AgentKit console:
+  when you must choose between several accounts of `agy` or OpenCode Go, when you
+  unlinked this device or another app already reports for it, when you reached the
+  gateway's device or account limit, or when the gateway asks for approval of
+  every device. The output names the page to open and the command to run after.
+- With `--all`, you sign in to the gateway at most once. Do not add a provider or
+  `--account`. A provider with several accounts is not guessed; its result lists
+  the exact `connect` command for each account. The command exits `0` once it has
+  handled every provider, so read each result. See
+  [Connect every provider at once](../../../guides/subscription-quota#connect-every-provider-at-once).
 - When the provider reports several accounts, such as several OpenCode Go keys,
   pass `--account` with one of the labels [`discover`](./discover) lists.
 - Connecting the same account again changes nothing, except with `--gateway`
-  after a new sign-in, or when the last sync reported `sign_in_required` or
-  `grant_unknown`. Then it pairs the device again, and approving that pairing
-  replaces the earlier one. To use another account or switch between local and gateway mode, run
+  after a new sign-in, when the last sync reported `sign_in_required` or
+  `grant_unknown`, or while the pairing is pending, denied, expired, or revoked.
+  Then it pairs the device again, and a new pairing replaces the earlier one. To
+  use another account or switch between local and gateway mode, run
   [`disconnect`](./disconnect) first.
 
 See [Report to your gateway](../../../guides/subscription-quota#report-to-your-gateway)
@@ -33,16 +49,21 @@ for the full pairing flow.
 
 ## Command contract
 
-Opt one provider account in, local-only or reported to your gateway
+Opt one provider account in, or every readable one with --all, local-only or reported to your gateway
 
 ### Synopsis
 
-Opts one account of a supported provider (codex, agy, opencode-go) in. It reads the provider once through the `ak usage limits` reader and keeps the first snapshot; an unknown, unsupported or unreadable provider fails before any sign-in. Without --gateway the connection is local-only: nothing is sent anywhere. With --gateway it signs this device in to the gateway first when needed (a device code you confirm in a browser, scope subscriptions:report only; the link and code go to stderr) and asks the gateway to pair it; the pairing waits 10 minutes for your approval in the AgentKit console. When the provider reports several accounts (OpenCode Go keys), pass --account with one of the labels `discover` lists.
+Opts one account of a supported provider (claude, codex, agy, opencode-go) in, or with --all every supported provider that returns figures now. It reads the provider once through the `ak usage limits` reader and keeps the first snapshot; an unknown, unsupported or unreadable provider fails before any sign-in. Without --gateway the connection is local-only: nothing is sent anywhere. With --gateway it signs this device in to the gateway first when needed (a device code you confirm in a browser, scope subscriptions:report only; the link and code go to stderr) and asks the gateway to pair it. The gateway connects the pairing at once (grantStatus active), and connect then runs the first sync for it, bounded to 30 seconds, so the gateway has figures right away; data.firstReport holds that sync's result and next step. The pairing stays pending for 10 minutes when the provider reports no stable account id (agy, OpenCode Go) and you have several accounts of it on the gateway, when you unlinked this device's binding on the console, when another app already reports for that binding, when you reached the gateway's device or account limit, or when the gateway asks for approval of every device. The gateway does not say which, so data.waiting names account_choice for a provider without a stable account id and owner_decision otherwise, lists the possible causes, and names the pairing's console page where you decide it and the command to run after. When the provider reports several accounts (OpenCode Go keys), pass --account with one of the labels `discover` lists.
 
-With --gateway, Codex sends a keyed digest of the account id (akd1_ and an HMAC-SHA-256 under your identity salt, which the gateway issues to your subscriptions:report sign-in and this device keeps in memory for one run only), so every device of yours reports one key per account and the gateway follows an account switch. A local connection, agy and OpenCode Go send no account key. Connecting the same account again changes nothing, except with --gateway after a new sign-in, or when the last sync reported sign_in_required or grant_unknown: it then pairs this device again under the current sign-in (signing in again when the gateway refused the stored sign-in), and approving that pairing replaces the earlier grant. A different account or mode needs `disconnect` first.
+--all (not with a provider or --account) reads each supported provider once, signs in to the gateway at most once for all of them, and reports one result per provider: connected; unchanged for one already connected (paired_again when it pairs again, as below); or account_required, unreadable, local_only or failed with the next step. A provider with several accounts is never guessed: its result lists the exact `ak subscriptions connect <provider> --account <label>` command for each account. It exits 0 once every provider was handled; read data.results[].result.
+
+With --gateway, Codex and Claude send a keyed digest of the account id (Claude: the account Claude Code records at sign-in, used only for a reading the usage reader confirmed is that account's, so an unconfirmed reading is keyed with no account; akd1_ and an HMAC-SHA-256 under your identity salt, which the gateway issues to your subscriptions:report sign-in and this device keeps in memory for one run only), so every device of yours reports one key per account and the gateway follows an account switch. A local connection, agy and OpenCode Go send no account key. Connecting the same account again changes nothing, except with --gateway after a new sign-in, or when the last sync reported sign_in_required or grant_unknown, or while its grant is not active (pending, expired, denied or revoked): it then pairs this device again under the current sign-in (signing in again when the gateway refused the stored sign-in); the gateway tries the connect of a pending pairing again, and a new pairing replaces the earlier grant. A different account or mode needs `disconnect` first.
 
 Effects:
-  Polls the provider once as `ak usage limits` does. Writes AGENTKIT_HOME/state/subscriptions.json (0600); creates the device id on first use. With --gateway: may sign in (writes AGENTKIT_HOME/state/mcp-gateway-subscriptions.json (0600)), reads your identity salt (Codex) and sends one pairing request (device id, provider, integration, account key) to the gateway; when another ak process connected the provider first, it gives its own pending pairing up again.
+  Polls the provider once as `ak usage limits` does (with --all, each supported provider not yet connected). Writes AGENTKIT_HOME/state/subscriptions.json (0600); creates the device id on first use. With --gateway: may sign in once (writes AGENTKIT_HOME/state/mcp-gateway-subscriptions.json (0600)), reads your identity salt (Codex, Claude) and sends one pairing request per provider connected or paired again (device id, provider, integration, account key) to the gateway; when another ak process connected the provider first, it gives its own pending pairing up again, and when both got a connected grant it reads the other's grant and records its own when the gateway replaced the other's (one grant reports per binding). For each pairing this run recorded and the gateway connected, runs one sync as `ak subscriptions sync` does (polls the provider again, reads the grant, sends one snapshot).
+
+Output:
+  Kind subscriptions.connect: the connection as `list` shows it, plus next, waiting (reason, why, consoleUrl, next) for a pending pairing and firstReport (a sync result; duplicate counts as reported, and rateLimited true marks a reading that waits for the gateway's pacing, not a failure) for one this run paired and the gateway connected. With --all: kind subscriptions.connect_all, data.results[] with id, result, mode, account, grantId, grantStatus, accounts, commands, error, next, waiting and firstReport.
 
 Exit status:
   0   success
@@ -56,7 +77,7 @@ Exit status:
   10  the gateway or the authorization server could not be reached or is unavailable
 
 ```
-ak subscriptions connect <provider> [flags]
+ak subscriptions connect <provider> | --all [flags]
 ```
 
 ### Examples
@@ -64,14 +85,15 @@ ak subscriptions connect <provider> [flags]
 ```
   ak subscriptions connect codex
   ak subscriptions connect codex --gateway
+  ak subscriptions connect --all --gateway
   ak subscriptions connect opencode-go --account "account 2" --gateway
-  ak subscriptions connect agy --gateway --url <endpoint>
 ```
 
 ### Options
 
 ```
       --account string  Account label when the provider reports several (see ak subscriptions discover)
+      --all             Connect every supported provider that returns figures now, with one gateway sign-in
       --gateway         Report this account to the gateway (pairs this device); default keeps it local-only
   -h, --help            help for connect
       --json            Emit machine-readable JSON (implies --no-interactive)
@@ -84,8 +106,8 @@ ak subscriptions connect <provider> [flags]
 ### Options inherited from parent commands
 
 ```
-      --no-telemetry    Suppress product telemetry for this invocation
-      --url string      Gateway MCP endpoint (default https://mcp.agentkit.best/mcp, or AK_MCP_GATEWAY_URL)
+      --no-telemetry   Suppress product telemetry for this invocation
+      --url string     Gateway MCP endpoint (default https://mcp.agentkit.best/mcp, or AK_MCP_GATEWAY_URL)
 ```
 
 ### SEE ALSO

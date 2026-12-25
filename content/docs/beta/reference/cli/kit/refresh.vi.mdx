@@ -128,8 +128,16 @@ gốc. Hãy chạy nó sau khi đã xử lý lỗi được báo.
 
 Cửa sổ cập nhật có thể khác nhau giữa các runtime. Khi không có `--version`,
 runtime bị registry từ chối với `renewal_required` được báo là skipped kèm link
-gia hạn và giữ nguyên phiên bản đã cài. Lần bỏ qua này không làm lệnh thất bại,
-trừ khi mọi runtime đều bị từ chối như vậy; khi đó lệnh thoát với mã `15`.
+gia hạn và giữ nguyên phiên bản đã cài. Riêng lần bỏ qua này không làm lệnh thất
+bại. Lệnh thoát với mã `15` khi không runtime nào được refresh, không runtime nào
+lỗi và có ít nhất một runtime bị từ chối vì cần gia hạn.
+
+Từ AgentKit CLI `v3.5.0-beta.15`, Kit được cài dưới dạng plugin Codex, Grok Build
+hoặc Oh My Pi, hoặc dưới dạng bundle DeepSeek Harness, cũng bị bỏ qua khi không
+chạy được CLI của chính runtime đó. Lý do là `runtime_cli_unavailable`, và lệnh
+`retry:` giữ nguyên nguồn cùng tuỳ chọn. Hãy làm cho CLI của runtime chạy được rồi
+chạy lệnh đó. Các runtime khác vẫn được refresh. Nếu mọi runtime đều bị bỏ qua vì
+lý do này, lệnh thoát với mã `1` và lỗi liệt kê từng lệnh retry.
 
 Từ chối preview của một runtime sẽ dừng vòng lặp: runtime đó được báo là
 `declined` và các runtime sau là `not_attempted`. Interrupt cũng đánh dấu các
@@ -190,7 +198,8 @@ thế. Dữ liệu gồm `kit` và mảng `targets[]` với một phần tử ch
 | Trường | Ý nghĩa |
 | --- | --- |
 | `target` | ID runtime. |
-| `status` | `refreshed`, `failed`, `declined` hoặc `not_attempted`. |
+| `status` | `refreshed`, `failed`, `skipped`, `declined` hoặc `not_attempted`. |
+| `reason` | Lý do runtime bị bỏ qua: `renewal_required` hoặc `runtime_cli_unavailable`. |
 | `error` | Lý do lỗi khi `status` là `failed`. |
 | `rerun` | Lệnh retry cho riêng runtime đó, có ở mọi runtime chưa được refresh. |
 | `result` | Kết quả refresh của runtime khi `status` là `refreshed`, kèm `warnings` và `notices` bên cạnh. |
@@ -217,12 +226,12 @@ dẫn. `--verbose` có thể lộ lỗi gốc thô; hãy kiểm tra trước khi
 | Mã | Ý nghĩa |
 | --- | --- |
 | `0` | Route đã chọn được đồng bộ thành công. |
-| `1` | Lỗi validation, nguồn, xác thực, entitlement, mode, ownership, emission, snapshot, ghi dữ liệu hoặc từ chối trên TTY. Runtime hiện cũng dùng `1` cho phần lớn lỗi không tìm thấy Kit cục bộ và target không an toàn. Trong refresh theo từng runtime, `1` nghĩa là ít nhất một runtime lỗi hoặc chưa chạy, kể cả khi runtime khác đã refresh. |
+| `1` | Lỗi validation, nguồn, xác thực, entitlement, mode, ownership, emission, snapshot, ghi dữ liệu hoặc từ chối trên TTY. Runtime hiện cũng dùng `1` cho phần lớn lỗi không tìm thấy Kit cục bộ và target không an toàn. Trong refresh theo từng runtime, `1` nghĩa là ít nhất một runtime lỗi hoặc chưa chạy, kể cả khi runtime khác đã refresh, hoặc mọi runtime đều bị bỏ qua với `runtime_cli_unavailable`. |
 | `2` | Cobra từ chối cờ, argument hoặc tổ hợp cờ. |
 | `3` | Đường huỷ hoặc interrupt dùng chung trả về trạng thái huỷ. |
 | `4` | Một thao tác vòng đời Kit khác đang giữ khoá. |
 | `6` | Không phát hiện target đã cài trong scope đã chọn, hoặc route project trỏ vào bản cài cấp người dùng. Khi bật `AGENTKIT_SKILL_STORE=1`, bước preflight alias skill cũng có thể từ chối thay đổi trước khi ghi bất cứ thứ gì, với `skill.alias_collision`, `ownership.modified` hoặc `target.link_refused`. Với `skill.alias_collision` giữa các Kit đã cài, hãy refresh chúng cùng lúc bằng `ak update`; xem [Skill dùng chung giữa các Kit](../../../guides/upgrading-to-v3#skill-dùng-chung-giữa-các-kit). |
-| `15` | `--version` được yêu cầu nằm ngoài cửa sổ cập nhật của Kit (`renewal_required`). Không có gì được ghi. Với `--json`, `error_code` là `renewal_required` và `updates` gồm `kit_id`, `latest_entitled_version`, `updates_through`, `renew_url`. |
+| `15` | `--version` được yêu cầu nằm ngoài cửa sổ cập nhật của Kit (`renewal_required`), hoặc refresh theo từng runtime kết thúc mà không runtime nào được refresh, không có lỗi và có ít nhất một runtime bị từ chối vì cần gia hạn. Không có gì được ghi. Với `--json`, `error_code` là `renewal_required` và `updates` gồm `kit_id`, `latest_entitled_version`, `updates_through`, `renew_url`. |
 
 Phần help dành mã `5` cho Kit cục bộ không tồn tại và mô tả mã `6` rộng hơn,
 nhưng chỉ đường không phát hiện target, lỗi từ chối route cấp người dùng và lỗi preflight alias skill được
