@@ -191,6 +191,173 @@ Runtime hoặc model pin là constraint, không phải bằng chứng nó hiện
 toàn. Nếu live candidate không đạt capability cùng control floor, job block
 thay vì âm thầm hạ thấp yêu cầu.
 
+## Vận hành một run đã prepare
+
+Skill tự chạy vòng lặp này cho bạn. Dùng trực tiếp các lệnh khi bạn muốn theo dõi
+run, tự accept kết quả hoặc phục hồi sau khi bị ngắt. Một run đã prepare có hai
+loại định danh: run directory do bạn chọn chứa plan, còn mỗi supervisor run ID do
+`advance` trả về định danh một nhóm process CLI.
+
+### Prepare một plan hỗn hợp
+
+Plan này giao một job cho session của runtime hiện tại, chạy một job CLI được giám
+sát và chỉ bắt đầu bản tóm tắt sau khi cả hai đã được accept. Job CLI và
+`verification:` của nó cần Darwin; xem
+[Kiểm tra hỗ trợ nền tảng](#kiểm-tra-hỗ-trợ-nền-tảng).
+
+```yaml title="jobs.yaml"
+version: 1
+concurrency: 2
+workspace_roots: [/path/to/project]
+defaults:
+  timeout: 10m
+  effect: observe
+jobs:
+  - id: map
+    runtime: internal
+    task: scout
+    cwd: /path/to/project
+    prompt: List the entry points and write reports/map.md.
+    expected_output: A source-backed list of entry points.
+    owned_paths: [reports/map.md]
+    outputs:
+      - path: reports/map.md
+  - id: lint
+    runtime: cli
+    task: mechanical
+    cwd: /path/to/project
+    prompt: Save the lint result.
+    expected_output: The lint result as text.
+    owned_paths: [checks/lint.txt]
+    outputs:
+      - path: checks/lint.txt
+    invocation:
+      command: /bin/sh
+      args: ["-c", "npm run lint > checks/lint.txt 2>&1"]
+    verification:
+      - command: /bin/test
+        args: ["-s", "checks/lint.txt"]
+  - id: summary
+    runtime: internal
+    task: docs
+    cwd: /path/to/project
+    prompt: Summarize the map and the lint result.
+    expected_output: A one-page summary.
+    depends_on: [map, lint]
+    owned_paths: [reports/summary.md]
+    outputs:
+      - path: reports/summary.md
+```
+
+Mỗi job cần `owned_paths` bao trùm `outputs` của nó. Các job có thể chạy cùng lúc
+không được sở hữu path chồng lấn, và job `internal` không được khai báo
+`invocation`. Hãy tạo trước các thư mục output và không đưa secret vào tệp này:
+run directory lưu một bản sao riêng tư.
+
+```bash
+ak orchestrate prepare jobs.yaml ./run --json
+ak orchestrate advance ./run --json
+```
+
+`prepare` validate plan và không khởi chạy gì. `advance` khởi chạy những job đã
+sẵn sàng rồi trả về hai danh sách:
+
+- `internal[]` chứa từng job session kèm `attempt_id`. Harness của bạn phải khởi
+  chạy session đó. Hãy lưu payload này: lần `advance` sau không liệt kê lại cùng
+  attempt.
+- `run_ids[]` chứa supervisor run sở hữu các job CLI vừa khởi chạy.
+
+### Theo dõi bằng cursor
+
+```bash
+ak orchestrate status <run-id> --json
+ak orchestrate events <run-id> --after 0 --limit 100 --json
+ak orchestrate output <run-id> lint --offset 0 --json
+```
+
+- Với `events`, truyền `next_cursor` nhận được vào `--after` của lần sau. Với
+  `output`, truyền `next_offset` vào `--offset` của lần sau. Tiếp tục đọc khi
+  `has_more` là `true` và giữ một cursor riêng cho mỗi run.
+- Poll đến khi `all_settled` là `true`. Một job lỗi vẫn có thể còn job khác đang
+  chạy.
+- `truncated: true` nghĩa là một phần evidence không được giữ lại. Thiếu event
+  không chứng minh rằng không có gì xảy ra.
+
+Các lệnh này dành cho job CLI được giám sát. Job session không có supervisor run;
+hãy theo dõi trong chính session đó và qua `plan-status`.
+
+### Accept artifact đã xác minh
+
+Chạy lại `advance` sau khi job CLI thoát. Thoát sạch chỉ chuyển job sang
+`awaiting-accept`, chưa phải `success`: chỉ receipt có hash artifact khớp mới hoàn
+tất job.
+
+```json title="run/receipt.json"
+{
+  "settled": true,
+  "success": true,
+  "artifacts": [
+    { "path": "checks/lint.txt", "sha256": "<64 hex characters>" }
+  ]
+}
+```
+
+```bash
+ak orchestrate accept ./run lint --attempt <attempt-id> --result ./run/receipt.json --json
+```
+
+Liệt kê mọi output đã khai báo kèm SHA-256 hiện tại, ví dụ lấy từ
+`shasum -a 256`. Job session dùng cùng loại receipt khi session đã thật sự kết
+thúc. Nếu lệnh báo verification đang pending, hãy chạy lại với cùng receipt; các
+check đã khởi chạy sẽ không chạy thêm lần nữa. Xem mọi trường của receipt tại
+[`ak orchestrate accept`](../../../reference/cli/orchestrate/accept).
+
+Từ AgentKit CLI `v3.5.0-beta.30`, khi job chạy trong Git worktree, `accept` cũng từ
+chối receipt báo thành công với `error_code: "conflict"` nếu một file ngoài
+`owned_paths` của job đã thay đổi sau lần dispatch đầu tiên và không thuộc job nào
+khác đã chạy từ lúc đó. Hãy lưu receipt và ghi chú khác trong thư mục run, vì thư
+mục này không bị tính. Hoàn tác những gì job đã ghi ngoài path của nó rồi accept
+lại. Chỉ truyền `--allow-unowned <path>` cho thay đổi mà bạn biết chắc không phải
+do job tạo ra. File bị Git ignore không được kiểm tra.
+
+Sau khi cả `map` và `lint` được accept, lần `advance` tiếp theo trả về `summary`.
+
+`observed` trong receipt ghi runtime và model mà evidence cho thấy đã thực hiện
+công việc. Hãy bỏ trường này khi bạn không biết: `model:` trong plan là thứ bạn yêu
+cầu, không chứng minh model nào đã chạy.
+
+### Chẩn đoán run bị ngắt
+
+Nếu terminal hoặc session điều phối đã đóng, đừng gọi lại `prepare` hay `start`.
+Hãy kết nối lại với cùng run directory:
+
+```bash
+ak orchestrate advance ./run --json
+ak orchestrate plan-status ./run --json
+ak orchestrate diagnose <run-id> --json > ./run/diagnostic.json
+```
+
+| Trạng thái job | Ý nghĩa | Bước tiếp theo |
+| --- | --- | --- |
+| `dispatched` | Attempt có thể vẫn đang chạy. `advance` giữ nguyên và không khởi chạy bản sao. | Gắn lại vào session, hoặc tiếp tục theo dõi supervisor run. |
+| `awaiting-accept` | Process CLI đã thoát sạch. | Kiểm tra artifact rồi gửi receipt. |
+| `uncertain` | Không chứng minh được writer đã dừng: supervisor của nó đã chết, hoặc session đã quá deadline. | Xem các owned path là vẫn đang bị chiếm. Làm theo các bước bên dưới. |
+| `failed` | Attempt kết thúc mà không có kết quả được accept. | Đọc `reason`. Chỉ policy `retry:` của job mới khởi chạy attempt khác. |
+
+Với job `uncertain`:
+
+1. Đọc output và event đã capture trong bundle chẩn đoán, rồi xác định process hoặc
+   session ban đầu còn sống hay không. Artifact có trên đĩa không chứng minh writer
+   của nó đã dừng.
+2. Với job session, dừng hoặc hoàn tất session ban đầu, rồi accept attempt đó bằng
+   receipt nêu đúng kết quả thật.
+3. Với job CLI, `accept` từ chối attempt kể cả khi hash đúng, vì supervisor không
+   xác nhận được process đã thoát. Khi bạn đã xác nhận process không còn, hãy xem
+   lại các thay đổi dở dang và prepare một run directory mới cho phần việc còn lại.
+
+Bundle không chứa tệp invocation và environment, nhưng có output đã capture của
+job. Hãy xem lại trước khi chia sẻ.
+
 ## Hiểu workflow
 
 1. **Skill chấp nhận contract.** Skill xác nhận outcome, boundary, expected
