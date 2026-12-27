@@ -1,0 +1,135 @@
+---
+title: Deploy
+description: Review a deployment plan, approve it, and follow it to a verified state from the Deploy page in AgentKit Desktop.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+The **Deploy** page is the Desktop view of `ak deploy`. You pick a registered
+project and an environment, review what would change, approve it, and follow the
+operation until its health check passes. It uses the same engine and local state
+as the `ak deploy` command.
+
+<Callout type="info">
+  Deploy ships in AgentKit beta builds first. If **Deploy** is not listed under
+  **Projects** in your sidebar, your Desktop build does not include it. The
+  browser dashboard does not show it.
+</Callout>
+
+## Before you start
+
+- Register the project on the [Projects page](./projects-and-plans). The project
+  list on Deploy shows registered projects whose directory still exists.
+- Add a deployment spec at `.agentkit/deploy.yaml` in the project, or ask your
+  agent to write it. Run `ak deploy --help` to see the smallest spec.
+- Have access to the target yourself. The available providers are `docker` (the
+  local Docker Engine or `DOCKER_HOST`) and `kubernetes` (the current `kubectl`
+  context).
+
+Both providers run one service from a container image pinned by digest. They
+refuse a source build, an image tag, a `command`, or a second service. Each
+environment names its provider, and AgentKit never substitutes another one.
+
+A small spec looks like this. Replace the image and digest with your own:
+
+```yaml
+schema_version: 1
+app: shop
+build:
+  image: registry.example.com/shop@sha256:<digest>
+services:
+  web:
+    port: 8080
+    health:
+      path: /healthz
+environments:
+  staging:
+    provider: docker
+  production:
+    provider: kubernetes
+    protected: true
+```
+
+Keep a `health` check on the service. Without one, a deployment can run but is
+never reported as healthy.
+
+## Review and approve a plan
+
+1. Choose the **Project** and the **Environment**.
+2. Select **Review plan**. Reviewing sends nothing.
+3. Check the provider, artifact, revision, **Plan digest**, estimated cost, what
+   will happen, drift, and warnings. With no priced data from the provider, the
+   page says there is no estimate.
+4. Select **Approve and deploy**. For a protected environment, type its name
+   first.
+
+An environment is protected when its spec says `protected: true` or it is named
+`production` or `prod`. If the plan changed after you reviewed it, the approval
+is refused; review it again. If the panel shows **Cannot deploy**, resolve the
+listed blockers first.
+
+While `deploy/policy.json` exists in your AgentKit home, apply and rollback are
+refused, because the policy gate does not evaluate these operations yet.
+
+## Approve it yourself
+
+Approval on this page stands for a person. When AgentKit detects that an AI
+agent started the app, it refuses both deployment and rollback, for every
+environment. Reopen the app without the agent, or run the command in a terminal
+you opened yourself. If the app cannot read the process tree, this check does not
+run.
+
+Do not let an agent click or type on this page through computer-control or
+automation tools. The app cannot detect input injected by another process.
+
+## Follow the latest operation
+
+**Latest operation** shows the newest operation of the selected environment, with
+its health check, URL, artifact, and receipt when recorded. The page keeps asking
+the provider while the answer can still change, and **Refresh** asks again.
+
+| State | Meaning |
+| --- | --- |
+| **Queued** | Recorded or accepted; nothing is proven to be running yet |
+| **Running, not yet verified** | Running, without a passing health check yet |
+| **Unverified** | Running, but it cannot be verified |
+| **Healthy** | A health check passed on a known artifact digest |
+| **Failed** | The provider or the health check reported a failure |
+| **Cancelled** | Stopped before anything was sent |
+
+If the provider did not confirm a request, do not deploy again. Check it with
+**Refresh**, and if it stays unconfirmed, send the same operation again from a
+terminal with `ak deploy apply --resume <operation-id>`.
+
+**Show logs** shows recent provider log lines with secrets redacted.
+
+## Roll back
+
+**Roll back…** first shows a read-only preview: the provider, the target, and the
+deployment it would return to. Nothing changes until you type the environment
+name and select **Approve rollback**. A rollback needs an earlier verified
+deployment on the same target.
+
+## Preview a provider migration
+
+**Migration preview** compares what runs now with another provider and lists
+readiness, blockers, warnings, what does not move by redeploying, and the steps.
+It changes nothing. Run the steps with `ak deploy migrate`.
+
+## What stays in the terminal
+
+Desktop does not install the `ak` command on your `PATH`; install the
+[CLI](../getting-started/installation) for these.
+
+- **Specs that read `env://` or `akvault://` secrets.** You can review their
+  plan, but Desktop cannot apply it. The panel shows the
+  `ak deploy apply` command, including the plan digest and `--dir`; run it in a
+  terminal you opened yourself. `env://` values come from that shell, and
+  `akvault://` values come from [the secrets vault](../guides/secrets-vault).
+- **Resume** an unconfirmed operation: `ak deploy apply --resume <operation-id>`.
+- **Rebind** an environment to a different provider or target:
+  `ak deploy apply --rebind`.
+- **Export** the portable spec and provider description: `ak deploy export`.
+- **Migration steps**: `ak deploy migrate`.
+
+Run `ak deploy <command> --help` for the exact flags and approval requirements.
