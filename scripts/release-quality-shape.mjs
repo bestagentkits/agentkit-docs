@@ -20,9 +20,10 @@ export const RELEASE_SHAPE_BASELINE = Object.freeze({
   // guides/plugin-delivery, guides/mcp-servers, guides/mcp-gateway,
   // guides/api-vault-credential-requests, guides/review-page-conversions, troubleshooting/windows,
   // troubleshooting/network, the six reference/cli/subscriptions pages, reference/cli/self-uninstall,
-  // reference/cli/skills/recover and reference/cli/skills/prune-cache ahead of the next promotion.
-  sourceRoutesPerLocaleChannel: { stable: 621, beta: 639 },
-  routesPerLocaleChannel: { stable: 620, beta: 638 },
+  // reference/cli/skills/recover, reference/cli/skills/prune-cache and desktop-app/deploy ahead of
+  // the next promotion.
+  sourceRoutesPerLocaleChannel: { stable: 621, beta: 640 },
+  routesPerLocaleChannel: { stable: 620, beta: 639 },
   reviewedSourceOnlyRoutes: [
     {
       route: 'changelog',

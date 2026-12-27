@@ -398,6 +398,31 @@ keep OMP Hooks as inactive sidecars. This behavior was observed on Linux through
 and runner without a model call; macOS and Windows have not been run, and a full model-driven session has not been verified end to
 end.
 
+**Several Kits on Oh My Pi.** Each Kit installs its own Hook bridge, `extensions/agentkit-<kit>/`, and OMP
+loads all of them at project and user scope. From `ak` v3.5.0-beta.33, the
+bridges coordinate inside the running OMP process: for each OMP event, a Hook
+the Kits share runs once, in the first bridge that reaches it, and the other
+bridges skip it. Hooks that only one Kit has still run.
+
+- **Shared means identical.** The event, matcher, handler, timeout, Hook script,
+  the scripts it loads, the runtime marker and `.ckignore` must all match. Kits at different versions can run a
+  Hook twice, but never lose one.
+- **A skipped Hook still runs if the first run did not complete.** A shared Hook
+  that times out, fails to start, or exits with a code other than 0 or 2 runs
+  again in the next bridge, as does one whose tool input another Kit's Hook has
+  since changed. `SessionEnd` Hooks run detached and are not run again.
+- **Installing, refreshing, or removing one Kit leaves the other Kit's files and
+  guards as they are.** Nothing is merged at install time.
+- **Prompts are matched by content.** If another extension rewrites a submitted
+  prompt between two bridges, shared `UserPromptSubmit` Hooks run in both.
+- **Bridges written by an older `ak` do not coordinate.** `ak doctor --check
+  omp_hook_bridge` warns when shared Hooks would still run twice and names the
+  `ak kit refresh` or `ak update` command that rewrites the bridge; restart OMP
+  afterwards.
+
+Antigravity (`agy`) installs of several Kits have not been measured for the same
+overlap.
+
 Installation and dispatch are separate routes. `ak kit init ... --target omp`
 creates the discoverable Kit projection; `ak run <kit>/<skill> --target omp`
 runs one resolved Skill through the local OMP CLI without replacing that
