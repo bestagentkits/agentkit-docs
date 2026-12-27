@@ -70,7 +70,8 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // budget keeps the 1_087-file headroom dev had before it (30_609 / 31_696).
     // Those five Beta pages per locale add 130 files (32_689 -> 32_819); the
     // budget rises by the same 130 to keep the headroom unchanged.
-    fileCountBudget: 32_944,
+    // Beta desktop-app/deploy adds 26 files at the same per-page allowance.
+    fileCountBudget: 32_970,
     // Aggregate across the four locale/channel shards (recorded, not budgeted).
     searchBytes: 20_067_964,
     // Each shard is held to this budget on its own: a reader loads one shard.
@@ -82,8 +83,9 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // guides/plugin-delivery, guides/mcp-servers, guides/mcp-gateway,
     // guides/api-vault-credential-requests, troubleshooting/windows,
     // troubleshooting/network, the six `ak subscriptions` reference pages and the
-    // `ak self-uninstall`, `ak skills recover` and `ak skills prune-cache` pages ahead of the next promotion.
-    searchPagesPerLocaleChannel: { stable: 619, beta: 636 },
+    // `ak self-uninstall`, `ak skills recover` and `ak skills prune-cache` pages, and
+    // desktop-app/deploy, ahead of the next promotion.
+    searchPagesPerLocaleChannel: { stable: 619, beta: 637 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.

@@ -1,0 +1,138 @@
+---
+title: Triển khai
+description: Xem kế hoạch triển khai, phê duyệt và theo dõi đến trạng thái đã xác minh trên trang Triển khai của AgentKit Desktop.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Trang **Triển khai** (Deploy) là giao diện Desktop của `ak deploy`. Bạn chọn một
+dự án đã đăng ký và một môi trường, xem sẽ thay đổi gì, phê duyệt, rồi theo dõi
+thao tác cho đến khi kiểm tra sức khỏe đạt. Trang này dùng chung engine và trạng
+thái cục bộ với lệnh `ak deploy`.
+
+<Callout type="info">
+  Trang Triển khai xuất hiện trước ở các bản beta của AgentKit, từ bản sau
+  3.5.0-beta.33. Nếu sidebar
+  không có **Triển khai** dưới **Dự án**, bản Desktop của bạn chưa có tính năng
+  này. Browser dashboard không hiển thị trang này.
+</Callout>
+
+## Trước khi bắt đầu
+
+- Đăng ký dự án ở [trang Dự án](./projects-and-plans). Danh sách dự án trên trang
+  Triển khai gồm các dự án đã đăng ký mà thư mục vẫn còn.
+- Thêm đặc tả triển khai tại `.agentkit/deploy.yaml` trong dự án, hoặc nhờ agent
+  viết. Chạy `ak deploy --help` để xem đặc tả tối thiểu.
+- Bạn phải tự có quyền truy cập đích triển khai. Các provider hiện có là `docker`
+  (Docker Engine cục bộ hoặc `DOCKER_HOST`) và `kubernetes` (context `kubectl`
+  hiện tại).
+
+Cả hai provider chỉ chạy một service từ container image được ghim bằng digest.
+Chúng từ chối build từ mã nguồn, image tag, `command` hoặc service thứ hai. Mỗi
+môi trường chỉ định provider của nó, và AgentKit không bao giờ tự thay bằng
+provider khác.
+
+Một đặc tả nhỏ trông như sau. Hãy thay image và digest bằng của bạn:
+
+```yaml
+schema_version: 1
+app: shop
+build:
+  image: registry.example.com/shop@sha256:<digest>
+services:
+  web:
+    port: 8080
+    health:
+      path: /healthz
+environments:
+  staging:
+    provider: docker
+  production:
+    provider: kubernetes
+    protected: true
+```
+
+Hãy giữ kiểm tra `health` cho service. Không có nó, bản triển khai vẫn chạy được
+nhưng không bao giờ được báo là khỏe mạnh.
+
+## Xem và phê duyệt kế hoạch
+
+1. Chọn **Dự án** và **Môi trường**.
+2. Chọn **Xem kế hoạch**. Bước này không gửi gì đi.
+3. Kiểm tra provider, artifact, revision, **Mã băm kế hoạch**, chi phí ước tính,
+   những gì sẽ diễn ra, sai lệch và cảnh báo. Khi provider không cung cấp dữ liệu
+   giá, trang sẽ ghi là không có ước tính.
+4. Chọn **Phê duyệt và triển khai**. Với môi trường được bảo vệ, hãy gõ tên môi
+   trường trước.
+
+Môi trường được bảo vệ khi đặc tả ghi `protected: true` hoặc môi trường có tên
+`production` hay `prod`. Nếu kế hoạch thay đổi sau khi bạn đã xem, phê duyệt sẽ
+bị từ chối; hãy xem lại kế hoạch. Nếu panel hiện **Không thể triển khai**, hãy xử
+lý các mục đang chặn trước.
+
+Khi tệp `deploy/policy.json` tồn tại trong thư mục AgentKit home, việc triển khai
+và hoàn tác đều bị từ chối, vì cổng policy chưa đánh giá được các thao tác này.
+
+## Tự mình phê duyệt
+
+Phê duyệt trên trang này đại diện cho một con người. Khi AgentKit phát hiện một AI
+agent đã khởi chạy ứng dụng, cả triển khai lẫn hoàn tác đều bị từ chối, ở mọi môi
+trường. Hãy mở lại ứng dụng không qua agent, hoặc chạy lệnh trong terminal do
+chính bạn mở. Nếu ứng dụng không đọc được cây tiến trình, bước kiểm tra này không
+chạy.
+
+Đừng để agent bấm hoặc gõ trên trang này bằng công cụ điều khiển máy tính hay tự
+động hóa. Ứng dụng không phát hiện được thao tác nhập do tiến trình khác tạo ra.
+
+## Theo dõi thao tác gần nhất
+
+**Thao tác gần nhất** hiển thị thao tác mới nhất của môi trường đang chọn, kèm
+kiểm tra sức khỏe, URL, artifact và biên nhận khi đã ghi nhận. Trang tiếp tục hỏi
+provider khi câu trả lời còn có thể thay đổi, và nút **Làm mới** hỏi lại ngay.
+
+| Trạng thái | Ý nghĩa |
+| --- | --- |
+| **Đang chờ** | Đã ghi nhận hoặc được chấp nhận; chưa có gì chứng minh là đang chạy |
+| **Đang chạy, chưa xác minh** | Đang chạy, chưa có kiểm tra sức khỏe đạt |
+| **Chưa xác minh** | Đang chạy nhưng không thể xác minh |
+| **Khỏe mạnh** | Kiểm tra sức khỏe đạt trên một artifact digest đã biết |
+| **Thất bại** | Provider hoặc kiểm tra sức khỏe báo lỗi |
+| **Đã hủy** | Dừng trước khi gửi bất cứ thứ gì |
+
+Nếu provider chưa xác nhận yêu cầu, đừng triển khai lại. Hãy kiểm tra ở phía provider
+trước, rồi gửi lại đúng thao tác đó từ terminal trong thư mục dự án bằng
+`ak deploy apply --resume <operation-id>`.
+
+**Xem log** hiển thị các dòng log gần đây của provider, đã che secret.
+
+## Hoàn tác
+
+**Hoàn tác…** trước tiên hiển thị bản xem trước chỉ đọc: provider, đích và bản
+triển khai sẽ quay về. Không có gì thay đổi cho đến khi bạn gõ tên môi trường và
+chọn **Phê duyệt hoàn tác**. Hoàn tác cần một bản triển khai đã xác minh trước đó
+trên cùng đích.
+
+## Xem trước việc chuyển provider
+
+**Xem trước di chuyển** so sánh bản đang chạy với provider khác và liệt kê mức sẵn
+sàng, mục chặn, cảnh báo, những gì không tự chuyển khi triển khai lại và các bước.
+Nó không thay đổi gì. Chạy từng bước bằng `ak deploy migrate`.
+
+## Những việc vẫn làm trong terminal
+
+Desktop không cài lệnh `ak` vào `PATH`; hãy cài
+[CLI](../getting-started/installation) để dùng các lệnh này.
+
+- **Đặc tả đọc secret `env://` hoặc `akvault://`.** Bạn xem được kế hoạch, nhưng
+  Desktop không áp dụng được. Panel hiển thị lệnh `ak deploy apply`, kèm mã băm
+  kế hoạch và `--dir`; hãy chạy lệnh trong terminal do chính bạn mở. Giá trị
+  `env://` lấy từ shell đó, còn giá trị `akvault://` lấy từ
+  [vault secrets](../guides/secrets-vault).
+- **Tiếp tục** (resume) thao tác chưa được xác nhận:
+  `ak deploy apply --resume <operation-id>`.
+- **Gắn lại** (rebind) môi trường sang provider khác:
+  `ak deploy apply --rebind`.
+- **Xuất** (export) đặc tả khả chuyển và mô tả từ provider: `ak deploy export`.
+- **Các bước di chuyển**: `ak deploy migrate`.
+
+Chạy `ak deploy <command> --help` để xem chính xác cờ và yêu cầu phê duyệt.
