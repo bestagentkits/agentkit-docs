@@ -176,8 +176,44 @@ ak mcp gateway policies allow --level tool --target <connection-id>/<tool-name> 
 
 Quy tắc ở mọi cấp được xét cùng nhau: có `deny` khớp thì `deny` thắng, rồi đến
 `approve`, rồi mới đến `allow`. Quy tắc cho một tool không ghi đè quy tắc rộng
-hơn. Khi không có quy tắc nào khớp, tool được đánh dấu chỉ đọc sẽ chạy, còn mọi
-lệnh gọi khác phải chờ phê duyệt.
+hơn. Khi không có quy tắc nào khớp, chế độ quyền của tài khoản sẽ quyết định.
+
+### Chọn chế độ quyền
+
+| Chế độ | Khi không có quy tắc nào khớp |
+| --- | --- |
+| **Automatic** (mặc định) | Mọi lệnh gọi tới tool đã bật và đã được duyệt sẽ chạy mà không cần hỏi. Tool bị tắt, bị cách ly hoặc đã thay đổi vẫn bị chặn, và mọi lệnh gọi đều được ghi vào audit log. |
+| **Review risky actions** | Tool được đánh dấu chỉ đọc sẽ chạy, còn mọi lệnh gọi khác phải chờ phê duyệt. |
+
+Ở Review risky actions, các tool và REST environment bạn đặt `allow` hoặc Auto vẫn
+chạy mà không cần hỏi; console liệt kê chúng.
+
+Tài khoản mới bắt đầu ở **Automatic**. Muốn các lệnh gọi rủi ro chờ bạn duyệt,
+chọn **Review risky actions** ở trang tài khoản hoặc trong AgentKit console. Agent
+cũng có thể bật review khi bạn yêu cầu ("hỏi tôi trước khi làm gì rủi ro"),
+nhưng agent hay console không thể nới lỏng lại. Chuyển về Automatic ở trang tài
+khoản, hoặc từ terminal bằng một lệnh cần chính bạn xác nhận.
+
+- Chế độ bạn đã chọn được giữ nguyên. Tài khoản cũ chưa từng chọn vẫn tiếp tục
+  hỏi lúc này. Lệnh gọi bị giữ tiếp theo sẽ báo trước 24 giờ việc chuyển sang
+  Automatic, và console hiển thị ngày chuyển. Chọn một trong hai chế độ trước
+  thời điểm đó sẽ hủy việc chuyển. Nếu mọi lệnh gọi rủi ro của tài khoản đều đến
+  từ workflow, function hoặc Code Mode, tài khoản sẽ không được báo và vẫn tiếp
+  tục hỏi cho đến khi bạn chọn.
+- Quy tắc `deny` hoặc `approve` trên một kết nối hay một tool vẫn thắng
+  Automatic. Dùng `approve` cho tool luôn cần chờ bạn, và `deny` cho tool không
+  bao giờ được chạy.
+- Automatic chỉ áp dụng cho lệnh gọi của chính bạn. Nếu bạn chia sẻ một
+  collection với thành viên workspace trong console, lệnh gọi của họ vẫn theo
+  phê duyệt của workspace, trừ khi bạn đặt Auto cho collection, environment hoặc
+  operation đó.
+- Service agent (client chạy mà không có ai đăng nhập) theo chế độ bạn đặt cho
+  nó trên trang tài khoản. Ở Automatic, lệnh gọi rủi ro của nó sẽ chạy; ở
+  Review, chúng bị từ chối chứ không chờ phê duyệt, vì không ai duyệt được.
+  Service agent mới bắt đầu ở Automatic; service agent tạo trước khi có thiết lập
+  này bị từ chối cho đến khi bạn chọn.
+- Với gateway tự host, người vận hành có thể đặt `PERMISSION_PRESET=review` để
+  mọi tài khoản chưa từng chọn vẫn tiếp tục hỏi.
 
 Liệt kê quy tắc bằng
 `ak mcp gateway policies list` và xóa bằng
@@ -271,9 +307,13 @@ ak mcp gateway api policy set <collection> --mode ask
 ak mcp gateway api policy set <collection> --mode deny --operation <operation>
 ```
 
-Khi không có quy tắc nào, operation chỉ đọc sẽ chạy, còn mọi operation khác phải
-hỏi. Có Deny khớp thì Deny thắng, rồi đến Ask, rồi mới đến Auto. Để một operation
-chạy mà không cần hỏi, dùng `policy allow`. Giống `policy reset`, lệnh này cần
+Khi không có quy tắc nào, chế độ quyền của tài khoản (xem mục "Chọn chế độ
+quyền" ở trên) sẽ quyết định: ở Automatic, chế độ mặc định, mọi operation đều
+chạy; ở Review risky actions, operation chỉ đọc sẽ chạy, còn mọi operation khác
+phải hỏi. Operation được import không có quy tắc Ask riêng, nên chúng theo chế
+độ quyền giống như operation bạn thêm bằng tay. Đặt `--mode ask` cho operation
+nào cần người duyệt mỗi lần. Có Deny khớp thì Deny thắng, rồi đến Ask, rồi mới
+đến Auto. Để một operation chạy mà không cần hỏi, dùng `policy allow`. Giống `policy reset`, lệnh này cần
 chính bạn xác nhận trên terminal, và `--yes` không bỏ qua được bước đó.
 
 ### Xem lại, hoàn tác và dừng
