@@ -64,6 +64,11 @@ the warning becomes a block. Each intervention is recorded in a bounded,
 per-session record with credential values redacted. The firewall fails open:
 an unexpected Hook error lets the call proceed.
 
+Both `context-firewall` and `agent-behavior-linter` are on by default. To turn
+either Hook off, run `ak config prefs set hooks.context-firewall false` or
+`ak config prefs set hooks.agent-behavior-linter false`; see [Managing Hook
+preferences](../../../guides/managing-hook-preferences).
+
 ### Agent behavior linter
 
 The `agent-behavior-linter` Hook runs on `PostToolUse`, `PreCompact`, and
@@ -72,40 +77,56 @@ only event that can deny a tool call, so non-blocking observation is enforced
 by structure; every exit path prints `{"continue": true}`.
 
 On `PreCompact`, the Hook records the compaction and clears its tracked
-file-read, command-failure, and search maps, so re-reading files after context
-compaction is never flagged as waste. At `Stop`, when any detector fires, it
-emits an advisory summary in `systemMessage` alongside `{"continue": true}`,
-reporting session totals and findings sorted `medium` before `low`. Each
-finding names what was observed, what to do instead, and the guiding principle
-in `ak-context-engineering`. When no detector fires, it prints no report.
+file-read, command-failure, and search maps, so reads from before a compaction
+are not counted against re-reads after it. At `Stop`, when any detector fires,
+it emits an advisory summary in `systemMessage` alongside `{"continue":
+true}`, reporting session totals and findings sorted `medium` before `low`.
+Each finding names what was observed, what to do instead, and the guiding
+principle in `ak-context-engineering`. When no detector fires, it prints no
+report.
 
 | Detector | Severity | Trigger condition |
 | --- | --- | --- |
-| `repeated-unchanged-read` | `medium` | Same project file read 3 or more times with unchanged modification time and size, no edit in between, and every read covering the same single region (resets on edit, file change, or compaction). |
+| `repeated-unchanged-read` | `medium` | Same project file read 3 or more times with unchanged modification time and size, and every read covering the same single region. A file edited in the session is skipped; the count restarts when the file changes on disk or after compaction. |
 | `deterministic-retry` | `medium` | Same local deterministic command fails 2 or more times with the same normalized first-line error signature and no file edit between attempts. Network-bound commands and subcommands (such as `gh`, `curl`, `git fetch`/`push`, `npm install`, `go get`, and `docker pull`) are excluded. |
 | `broad-search-without-narrowing` | `low` | 4 or more broad searches in the session with no narrowed subdirectory search, and at least 2 broad searches targeting the same root. |
-| `low-yield-tool-output` | `low` | More than 200 KB of accumulated tool output with 0 file mutations (any write, including a plan or report, counts as yield). |
-| `oversized-verification-for-docs-only-change` | `low` | A repository-wide test suite (such as `go test ./...`, bare `pnpm`/`npm`/`yarn`/`bun test`, `turbo run test`, `vitest run`, or full preflight) runs when every modified file in the session is documentation (`.md`, `.mdx`, `.txt`, `.rst`, or under `docs/` or `plans/`). |
+| `low-yield-tool-output` | `low` | More than 200 KB of accumulated tool output with no write through `Write`, `Edit`, `MultiEdit`, or `NotebookEdit` (such a write to a plan or report counts as yield). |
+| `oversized-verification-for-docs-only-change` | `low` | A repository-wide test suite (such as `go test ./...`, bare `pnpm`/`npm`/`yarn`/`bun test`, `turbo run test`, `vitest run`, or full preflight) ran in the session, and every project file edit still on record at `Stop` is documentation (`.md`, `.mdx`, `.txt`, `.rst`, or under `docs/` or `plans/`). |
 
-The linter writes nothing into the repository and stores only redacted,
-LRU-bounded aggregates in private per-session state (capped at 200 tracked
-files, 200 commands, 200 searches, and 32 findings). It never stores file
-contents, tool output text, prompt text, raw search patterns, or absolute paths
-outside the project root: project paths stay relative to the working directory,
-outside paths become a truncated hash plus extension, commands become a hash
-plus executable class, output is recorded only as byte length, failures as a
-hash of the normalized first stderr line, and searches only as a broad/narrow
-verdict.
+For the linter, an edit is a write through the `Write`, `Edit`, `MultiEdit`,
+or `NotebookEdit` tool. A file changed by a shell command such as `sed -i`, or
+through a separate patch tool, is not counted as an edit. The
+documentation-only check compares what is on record at `Stop`, not at the
+moment the suite ran: a suite that ran before the documentation edit is also
+flagged, code edits from before a compaction are no longer on record, and only
+edits to project files are tracked.
+
+The linter writes nothing into the repository and keeps bounded aggregates in
+private per-session state:
+
+- session totals, including tool output as a byte length;
+- for up to 200 project files (least recently used are dropped first): the
+  relative path, modification time, size, regions read, whether it was edited
+  and is documentation, and timestamps;
+- for up to 200 failing commands (least recently used are dropped first): a
+  hash of the command, the executable name, the attempt count, a hash of the
+  normalized first stderr line, retry flags, and a timestamp; for the latest
+  full test suite, the executable name, command hash, and timestamp;
+- for the newest 200 searches: the search root (a project-relative path, or a
+  truncated hash plus extension when it is outside the project), the tool
+  name, the broad/narrow verdict, and a timestamp;
+- the first 32 findings.
+
+It does not store file contents, tool output text, prompt text, command text,
+or absolute paths outside the project root. The patterns passed to `Grep` and
+`Glob` are not stored. For a shell search, the linter infers the root from the
+command's arguments, so in some forms (such as `fd <pattern>` or `rg -A 3
+<pattern>`) the search word itself is recorded as the root.
 
 The Hook is projected without narrowing on Claude Code and Codex, and is
 admitted to the Pi reviewed Hook allowlist on `PostToolUse`, `PreCompact`, and
 `Stop` with `failureMode: open` (never on `PreToolUse`), so an unexpected Hook
 error cannot fail or block a tool call.
-
-Both `context-firewall` and `agent-behavior-linter` are on by default. To turn
-either Hook off, run `ak config prefs set hooks.context-firewall false` or
-`ak config prefs set hooks.agent-behavior-linter false`; see [Managing Hook
-preferences](../../../guides/managing-hook-preferences).
 
 ## Sensitive-file approval
 
