@@ -175,7 +175,42 @@ ak mcp gateway policies allow --level tool --target <connection-id>/<tool-name> 
 
 Rules at every level are combined: any matching `deny` wins, then any `approve`,
 then any `allow`. A rule for one tool does not override a wider one. When no rule
-matches, tools marked read-only run and every other call waits for approval.
+matches, your account's permission mode decides.
+
+### Choose a permission mode
+
+| Mode | When no rule matches |
+| --- | --- |
+| **Automatic** (the default) | Every call to an enabled, approved tool runs without asking. Disabled, quarantined and changed tools stay blocked, and every call is recorded in the audit log. |
+| **Review risky actions** | Tools marked read-only run, and every other call waits for approval. |
+
+Under Review risky actions, tools and REST environments you set to `allow` or Auto
+still run without asking; the console lists them.
+
+A new account starts in **Automatic**. To have risky calls wait for you, choose
+**Review risky actions** on your account page or in the AgentKit console. An agent
+can also turn review on when you ask it to ("ask me before anything risky"), but
+an agent or the console can't loosen it again. Switch back to Automatic on your
+account page, or from a terminal with a command that needs a person.
+
+- A mode you already chose is kept. An older account that never chose keeps
+  asking for now. Its next held call announces the switch to Automatic 24 hours
+  ahead, and the console shows the date. Choosing either mode before then
+  cancels the switch. If the account's risky calls all come from workflows,
+  functions or Code Mode, it is never told and keeps asking until you choose.
+- A `deny` or `approve` rule on a connection or a tool still wins over
+  Automatic. Use `approve` for any tool that should always wait for you, and
+  `deny` for one that must never run.
+- Automatic covers only your own calls. If you share a collection with workspace
+  members in the console, their calls keep the workspace's approvals unless you
+  set Auto on that collection, environment or operation.
+- A service agent (a client that works with nobody signed in) follows the mode
+  you set for it on the account page. In Automatic its risky calls run. In
+  Review they are refused, not held, because nobody can approve them. New
+  service agents start in Automatic; one created before this setting existed is
+  refused until you choose.
+- On a self-hosted gateway, the operator can set `PERMISSION_PRESET=review` so
+  every account that never chose keeps asking.
 
 List rules with
 `ak mcp gateway policies list`, and remove one with
@@ -269,7 +304,11 @@ ak mcp gateway api policy set <collection> --mode ask
 ak mcp gateway api policy set <collection> --mode deny --operation <operation>
 ```
 
-Without a rule, read operations run and every other operation asks. Any matching
+Without a rule, your account's [permission mode](#choose-a-permission-mode)
+decides: in Automatic, the default, every operation runs; in Review risky actions,
+read operations run and every other operation asks. Imported operations get no
+Ask rule of their own, so they follow the mode like operations you add by hand. Set
+`--mode ask` on an operation a person should approve every time. Any matching
 Deny wins, then Ask, then Auto. To let an operation run without asking, use
 `policy allow`. Like `policy reset`, it needs a person on a terminal, and `--yes`
 does not skip that.
