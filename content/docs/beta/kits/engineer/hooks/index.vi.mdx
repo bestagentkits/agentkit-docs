@@ -66,19 +66,49 @@ session, cảnh báo trở thành chặn. Mỗi lần can thiệp được ghi v
 theo session có giới hạn, với giá trị credential đã được che. Firewall luôn
 fail-open: nếu Hook gặp lỗi ngoài dự kiến, lệnh vẫn được thực hiện.
 
-Hook `agent-behavior-linter` quan sát hoạt động tool trong session và, tại
-`Stop`, có thể báo cáo các pattern mà nó chứng minh được từ hoạt động đó: đọc
-lại một tệp không thay đổi, chạy lại một lệnh thất bại với cùng lỗi, search
-rộng lặp lại, output tool lớn mà không tệp nào thay đổi, và chạy toàn bộ test
-suite sau một thay đổi chỉ liên quan tài liệu. Mỗi phát hiện nêu điều đã quan
-sát, việc nên làm thay thế và nguyên tắc tương ứng trong `ak-context-engineering`.
-Linter chỉ giữ số liệu tổng hợp có giới hạn trong trạng thái riêng theo
-session, không bao giờ chặn lệnh tool và không in báo cáo khi không có phát
-hiện nào.
+### Agent behavior linter
 
-Cả hai Hook đều bật theo mặc định. Để tắt một Hook, đặt `hooks.context-firewall`
-hoặc `hooks.agent-behavior-linter` thành `false`; xem [Quản lý preference của
-Hook](../../../guides/managing-hook-preferences).
+Hook `agent-behavior-linter` chạy trên `PostToolUse`, `PreCompact` và `Stop`
+(matcher `*`). Hook chủ động không bao giờ đăng ký trên `PreToolUse` — event
+duy nhất có thể từ chối lời gọi tool — nên việc chỉ quan sát mà không chặn được
+bảo đảm bằng cấu trúc; mọi nhánh thoát đều in `{"continue": true}`.
+
+Tại `PreCompact`, Hook ghi nhận lần compact và xóa các bảng theo dõi đọc tệp,
+lệnh thất bại và tìm kiếm đã lưu, để việc đọc lại tệp sau khi compact context
+không bị đánh dấu là lãng phí. Tại `Stop`, khi có detector phát hiện vấn đề,
+Hook xuất bản tóm tắt tư vấn qua `systemMessage` kèm `{"continue": true}`, báo
+tổng số liệu của session cùng các phát hiện xếp theo mức độ `medium` trước
+`low`. Mỗi phát hiện nêu điều đã quan sát, cách làm thay thế và nguyên tắc
+tương ứng trong `ak-context-engineering`. Khi không có phát hiện nào, Hook
+không in báo cáo.
+
+| Detector | Mức độ | Điều kiện kích hoạt |
+| --- | --- | --- |
+| `repeated-unchanged-read` | `medium` | Cùng một tệp trong dự án bị đọc từ 3 lần trở lên với thời gian sửa và kích thước không đổi, không có chỉnh sửa xen giữa, và mọi lần đọc đều rơi vào cùng một vùng duy nhất (được đặt lại khi tệp đổi, bị sửa hoặc sau khi compact). |
+| `deterministic-retry` | `medium` | Cùng một lệnh cục bộ mang tính tất định thất bại từ 2 lần trở lên với cùng chữ ký dòng lỗi đầu đã chuẩn hóa và không có chỉnh sửa tệp nào xen giữa. Các lệnh và lệnh con phụ thuộc mạng (như `gh`, `curl`, `git fetch`/`push`, `npm install`, `go get` và `docker pull`) được loại trừ. |
+| `broad-search-without-narrowing` | `low` | Từ 4 lần tìm kiếm rộng trở lên trong session mà chưa hề có lần tìm kiếm thu hẹp theo thư mục con nào, và có ít nhất 2 lần tìm kiếm rộng trên cùng một thư mục gốc. |
+| `low-yield-tool-output` | `low` | Tổng output của tool vượt quá 200 KB với 0 lần sửa tệp (mọi thao tác ghi, kể cả ghi plan hay báo cáo, đều được tính là có kết quả). |
+| `oversized-verification-for-docs-only-change` | `low` | Chạy bộ test toàn repository (như `go test ./...`, lệnh `pnpm`/`npm`/`yarn`/`bun test` trần, `turbo run test`, `vitest run` hoặc preflight đầy đủ) trong khi mọi tệp thay đổi trong session đều là tài liệu (`.md`, `.mdx`, `.txt`, `.rst`, hoặc nằm dưới `docs/` hay `plans/`). |
+
+Linter không ghi gì vào repository và chỉ lưu số liệu tổng hợp đã ẩn dữ liệu
+nhạy cảm, có giới hạn theo LRU trong trạng thái riêng theo session (tối đa 200
+tệp theo dõi, 200 lệnh, 200 lượt tìm kiếm và 32 phát hiện). Hook không bao giờ
+lưu nội dung tệp, văn bản output của tool, nội dung prompt, pattern tìm kiếm
+gốc hay đường dẫn tuyệt đối ngoài thư mục gốc dự án: đường dẫn trong dự án được
+lưu tương đối theo thư mục làm việc, đường dẫn ngoài dự án trở thành chuỗi băm
+rút gọn kèm phần mở rộng, lệnh trở thành chuỗi băm kèm nhóm lệnh thực thi,
+output chỉ lưu độ dài theo byte, lỗi chỉ lưu chuỗi băm của dòng stderr đầu đã
+chuẩn hóa, và lượt tìm kiếm chỉ giữ kết luận rộng/hẹp.
+
+Hook được project nguyên vẹn không thu hẹp trên Claude Code và Codex, đồng thời
+nằm trong allowlist Hook đã duyệt của Pi trên `PostToolUse`, `PreCompact` và
+`Stop` với `failureMode: open` (không bao giờ trên `PreToolUse`), nên lỗi Hook
+ngoài dự kiến không thể làm hỏng hay chặn lời gọi tool.
+
+Cả `context-firewall` và `agent-behavior-linter` đều bật theo mặc định. Để tắt
+từng Hook, chạy `ak config prefs set hooks.context-firewall false` hoặc
+`ak config prefs set hooks.agent-behavior-linter false`; xem [Quản lý
+preference của Hook](../../../guides/managing-hook-preferences).
 
 ## Phê duyệt truy cập tệp nhạy cảm
 
