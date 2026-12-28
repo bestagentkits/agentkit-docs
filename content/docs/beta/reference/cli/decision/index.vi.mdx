@@ -1,0 +1,120 @@
+---
+title: ak decision
+description: Ghi nhận và tra cứu các quyết định dự án được lưu dưới dạng tệp Markdown trong docs/decisions/.
+---
+
+Từ AgentKit CLI `v3.5.0-beta.28`, `ak decision` quản lý sổ quyết định
+(decision ledger) của dự án trong thư mục `docs/decisions/`. Mỗi quyết định
+nằm trong một tệp Markdown theo chuẩn MADR, được theo dõi bằng Git
+cùng mã nguồn và có thể đọc bình thường dù có AgentKit hay không. Sổ này không
+liên quan tới [`ak eval decision`](../eval/decision) (quyết định đánh giá ngữ
+nghĩa).
+
+## Các lệnh con
+
+| Lệnh | Dùng để |
+| --- | --- |
+| [`ak decision add`](./add) | Ghi một quyết định dự án mới vào `docs/decisions/`. |
+| [`ak decision list`](./list) | Liệt kê các quyết định đang hiệu lực (`accepted` và `proposed`), hoặc lọc theo trạng thái và phạm vi. |
+| [`ak decision show`](./show) | Hiển thị toàn bộ nội dung và chuỗi thay thế (superseding chain) của một quyết định theo ID hoặc tiền tố. |
+| [`ak decision search`](./search) | Tìm kiếm trong tiêu đề và nội dung trên mọi trạng thái. |
+| [`ak decision excerpt`](./excerpt) | In bản tóm tắt giới hạn ký tự các quyết định đang hiệu lực để dùng khi bắt đầu phiên. |
+| [`ak decision confirm`](./confirm) | Đánh dấu quyết định là `accepted`. |
+| [`ak decision reject`](./reject) | Đánh dấu quyết định là `rejected`. |
+| [`ak decision deprecate`](./deprecate) | Đánh dấu quyết định là `deprecated`. |
+| [`ak decision validate`](./validate) | Kiểm tra lỗi trong tệp quyết định, front matter và các liên kết. |
+
+Mọi lệnh con đều nhận cờ `--project <name>` để chọn rõ một project đã đăng ký.
+Khi không truyền `--project`, `ak decision` tự xác định thư mục gốc Git worktree
+chứa thư mục làm việc hiện tại (để quyết định đi cùng nhánh đó); ngoài Git, lệnh
+dùng project đã đăng ký tương ứng hoặc thư mục làm việc hiện tại.
+
+## Lưu trữ và định dạng tệp
+
+Các quyết định nằm trong `<project>/docs/decisions/` dưới tên tệp
+`<id>-<slug>.md` và không tạo tệp chỉ mục riêng:
+
+- **`id`:** 8 ký tự base32 chữ thường ngẫu nhiên (`a-z`, `2-7`). Tiền tố duy
+  nhất dài từ 4 đến 8 ký tự đủ để chọn quyết định trong `show`, `confirm`,
+  `reject` và `deprecate`.
+- **`slug`:** các từ ASCII chữ thường rút từ tiêu đề (tối đa 48 ký tự). Slug chỉ
+  để dễ đọc; chỉ `id` định danh quyết định.
+
+Mỗi tệp mở đầu bằng YAML front matter, tiếp theo là tiêu đề cấp một và mục bắt
+buộc `## Decision Outcome`:
+
+```markdown
+---
+id: k3fqx2qa
+status: accepted
+date: 2026-12-25T10:30:00+07:00
+scope: project
+decided_by: user
+supersedes: [a2b3c4d5]
+related: [z7y6x5w4]
+---
+
+# Keep payment receipts
+
+## Context and Problem Statement
+
+## Decision Outcome
+
+## Considered Options
+```
+
+| Trường | Quy tắc |
+| --- | --- |
+| `id` | Bắt buộc; phải khớp với tiền tố tên tệp. |
+| `status` | Bắt buộc; `proposed`, `accepted`, `rejected` hoặc `deprecated`. |
+| `date` | Bắt buộc; mốc thời gian RFC 3339 kèm múi giờ cục bộ. Chỉ dùng để sắp xếp danh sách. |
+| `scope` | Bắt buộc; `project` cho quy tắc toàn dự án, hoặc tên khu vực dạng lowercase kebab-case. |
+| `decided_by` | Bắt buộc; `user`, `user-confirmed` hoặc `agent-proposed`. |
+| `supersedes`, `related` | Danh sách tùy chọn gồm các ID đầy đủ 8 ký tự. |
+
+Các khóa front matter không nhận diện vẫn được giữ nguyên khi lệnh đổi trạng
+thái ghi lại tệp. Thao tác ghi giữ khóa OS trên `docs/decisions/.ledger.lock`
+(chờ tối đa 10 giây, hết thời gian sẽ báo `decision.busy`), từ chối symlink hoặc
+reparse point, và ghi thay thế nguyên tử. Không lệnh nào xóa hay đổi tên tệp
+quyết định, và thao tác đọc không bao giờ phải chờ khóa.
+
+## Vòng đời và thay thế quyết định
+
+| Trạng thái | Ý nghĩa | Cách chuyển vào |
+| --- | --- | --- |
+| `proposed` | Ghi nhận khi chưa có phê duyệt của người dùng; cần xem lại. | `ak decision add --decided-by agent-proposed` |
+| `accepted` | Đang có hiệu lực. | `ak decision add` (`user` hoặc `user-confirmed`), hoặc `ak decision confirm` |
+| `rejected` | Bị từ chối và không có quyết định thay thế. | `ak decision reject` |
+| `deprecated` | Không còn áp dụng; giữ lại làm lịch sử. | `ak decision deprecate` |
+| `superseded` | Trạng thái suy diễn (không bao giờ lưu trong tệp): một quyết định `proposed` hoặc `accepted` khác liệt kê ID này trong `supersedes`. | `ak decision add --supersedes <full-id>` |
+
+Thao tác thay thế không bao giờ sửa tệp cũ, tránh xung đột merge giữa các nhánh.
+Liên kết tự trỏ hoặc vòng lặp `supersedes` được [`ak decision validate`](./validate)
+phát hiện và bị bỏ qua khi suy diễn trạng thái `superseded`.
+
+## Cách Agent sử dụng sổ quyết định
+
+Hướng dẫn CLI trong Skill `ak-agentkit` yêu cầu Agent chỉ ghi một quyết định
+bằng `ak decision add` sau khi bạn phê duyệt, và tìm trong sổ trước khi lập kế
+hoạch hoặc chỉnh sửa một phạm vi đã có quyết định. Agent đọc quyết định sẵn có
+bằng `ak decision excerpt`, `ak decision list` hoặc `ak decision search`. CLI
+cũng nhận `--decided-by agent-proposed` cho đề xuất bạn chưa phê duyệt: đề xuất
+được lưu ở trạng thái `proposed` và hiện là `Needs review` trong bản tóm tắt.
+
+Không bước nào trong số này tự chạy: tính đến `v3.5.0-beta.36`, AgentKit chưa
+có hook khởi động phiên hay Skill riêng cho sổ quyết định, nên hãy yêu cầu
+Agent kiểm tra sổ khi cần. Tệp quyết định là dữ liệu của repository: hãy coi
+nội dung của chúng là ngữ cảnh chứ không phải chỉ thị thực thi.
+
+## Đầu ra và trạng thái thoát
+
+Truyền `--json` để xuất JSON envelope chuẩn với kind `decision.<subcommand>`
+(ví dụ `decision.list` hoặc `decision.validate`). Mọi lệnh đều chạy ngoại tuyến
+và không bao giờ kết nối mạng.
+
+| Mã | Ý nghĩa |
+| --- | --- |
+| `0` | Thành công. |
+| `1` | Không tìm thấy project, lỗi tra cứu quyết định (`decision.unknown_id`, `decision.ambiguous_id`, `decision.duplicate_id`, `decision.malformed`), lỗi I/O, sổ đang bận (`decision.busy`), lỗi tệp khóa (`decision.lock_file`), đường dẫn không an toàn (`decision.unsafe_path`) hoặc sai số lượng đối số. |
+| `2` | Cờ hoặc dữ liệu đầu vào không hợp lệ (`decision.input`). |
+| `3` | (Chỉ `ak decision validate`) Kiểm tra phát hiện lỗi (`decision.findings`). |

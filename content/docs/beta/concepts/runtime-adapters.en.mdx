@@ -236,7 +236,7 @@ surfaces differ:
 | Cursor | The adapter projects Skills, agents, rules, and hooks at project or user scope. Kit command files remain inactive supporting content, there is no AgentKit status-line surface, and the adapter does not expose a dedicated plan-management tool. Kit hook scripts also get runnable copies below `.cursor/scripts/`, beside the hooks, so a hook's `require('../scripts/...')` resolves; install and refresh keep those copies current and uninstall removes them, but Cursor does not load that tree on its own. Live install, update, and invocation coverage is not complete across provider setups, so do not infer full parity from source support alone. |
 | DeepSeek Harness | Signed registry Kit target with native projection under `<project>/.dsh/`, plus Skill dispatch through `ak run --target dsh`. Setup records the enabled adapter and resolves `AGENTKIT_DSH_BIN` or `dsh`; it does not install Kit packages. Confirm the user-scope destination from the install summary. Commands and unsupported exports remain inactive sidecars. Explicit local-source installs remain available for development and CI. |
 | Grok Build | Signed registry Kit target with native projection. Rules, Skills, agents, and supported Hooks go below `<project>/.grok` or `${GROK_HOME:-~/.grok}`; lifecycle metadata stays separately below `<project>/.agentkit/adapters/grok/<kit>` or `${AGENTKIT_HOME:-~/.agentkit}/adapters/grok/<kit>`. Kit hook scripts get runnable copies below `.grok/hooks/scripts/`, beside the hooks, so a hook's `require('../scripts/...')` resolves; install and refresh keep them current and uninstall removes them. Commands and unsupported exports remain inactive sidecars. Explicit local-source installs remain available for development and CI. |
-| Pi | Source-registered `--target pi` Kit projection. `ak setup --adapter` and onboard `--target` list `pi` as an emitter-only Kit target. Project installs write portable `ak-<slug>` Skills below `.pi/skills/`, remapped Agents below `.pi/agents/`, owned rules below `.pi/rules/`, and first-party extensions below `.pi/extensions/`. Conditional global installs write directly under the active Pi coding-agent profile. Pi remains a spike for dispatch: no `ak run --target pi`, no complete harness wrapper, no `.pi/commands/`, and inactive sidecars stay under lifecycle ownership. Pi keeps its native TUI footer by default; AgentKit calls `setFooter` only when an explicit non-`none` `statuslineMode` is supplied. |
+| Pi | Source-registered `--target pi` Kit projection. `ak setup --adapter` and onboard `--target` list `pi` as an emitter-only Kit target. Project installs write portable `ak-<slug>` Skills below `.pi/skills/`, remapped Agents below `.pi/agents/`, owned rules below `.pi/rules/`, and first-party extensions below `.pi/extensions/`. Conditional global installs write directly under the active Pi coding-agent profile. Pi remains a spike for dispatch: no `ak run --target pi`, no complete harness wrapper, no `.pi/commands/`, and inactive sidecars stay under lifecycle ownership. Pi keeps its [native footer](#pi-native-footer). |
 | Oh My Pi | Native install target for project or user scope, plus non-interactive Skill dispatch through `ak run --target omp`. Skills, Agents, rules, and Kit instructions use OMP-native discovery surfaces. From `ak` v3.4.0-beta.19, Kit Hooks run through an AgentKit-owned extension in `extensions/agentkit-<kit>/`; earlier versions keep them as inactive sidecars. Commands and other unsupported exports remain inactive sidecars. Oh My Pi owns its configured backend and credentials. |
 | OpenCode | Native projection (Production, beta channel). Skills, Agents, and commands go below `<project>/.opencode/` or `$XDG_CONFIG_HOME/opencode` (default `~/.config/opencode`, override `AGENTKIT_OPENCODE_HOME`), and rules merge into one marker-bounded Kit section of `AGENTS.md`; uninstall removes only that section. Agents project as `mode: subagent` without a model, so the session or `opencode.json` model applies. From `v3.3.0-beta.17`, Kit MCP servers merge into the project or global `opencode.json` with per-server ownership. From `v3.3.0-beta.20`, Hooks run on OpenCode 2.x through an AgentKit-owned plugin in `plugins/agentkit-<kit>/`. Hooks on OpenCode 1.x, the status line, output styles, schemas, and scripts stay inactive sidecars. OpenCode also loads `.claude/skills` and `.agents/skills`, so a same-named Claude Code or Codex Skill is offered twice; a project install warns with the overlapping path and touches neither. |
 
@@ -254,8 +254,8 @@ coding-level files, the emitted kit statusline `.cjs`, runnable scripts, and
 sidecars live under `.pi/extensions/agentkit-hooks-<kit>/`; the shared Agent
 runner lives under `.pi/extensions/agentkit-agent/`. AgentKit does not write
 `.pi/commands/` or register Pi slash commands. The kit statusline file is
-emitted beside the extension; Pi keeps its native TUI footer unless you pass an
-explicit non-`none` `statuslineMode`.
+emitted beside the extension, but Pi keeps its
+[native footer](#pi-native-footer).
 
 Successful asset projection does not guarantee an active extension bridge.
 If the adapted Hook closure falls below the required failure-closed security
@@ -291,6 +291,55 @@ deciding to authorize the overwrite. `ak update --global` refreshes a global Pi
 install from the registry or a local source, like the other registry runtimes.
 Pi projection is separate from Oh My Pi dispatch: this release does not provide `ak run --target pi` or wrap Pi's agent
 loop.
+
+### Pi native footer
+
+Pi keeps its own footer after you install a Kit. AgentKit copies the Kit status
+line script, `ak-<kit>-statusline.cjs`, beside the extension but does not
+register it as a Pi footer, so there is nothing to turn off. The `statusline`
+and `statusline_layout` preferences do not change what Pi shows.
+
+If Pi shows a different footer, check these two causes:
+
+- **An extension from AgentKit CLI `v2.13.0` or `v2.14.0`.** Those releases
+  replaced Pi's footer by default. [Update AgentKit](../guides/updating), then
+  refresh the Kit with `ak kit refresh <kit> --target pi`. Add `--global` for a
+  global install.
+- **Another Pi extension.** An extension such as
+  [statusline-pi](../guides/pi-extensions) registers its own footer. Run
+  `pi list` to find it, then toggle or remove it through Pi.
+
+If you must stay on `v2.13.0` or `v2.14.0`, turn the AgentKit footer off in
+`$AGENTKIT_HOME/config.yaml` (normally `~/.agentkit/config.yaml`) for every
+project, or in `<project>/.agentkit/config.yaml` for one project. These two
+releases read the project file only when you start Pi from the folder that
+holds `.agentkit`. The project value wins when both files set the same key:
+
+```yaml
+statusline: none
+```
+
+A saved Status Line Builder layout overrides that value, whichever file holds
+it. If either file has a `statusline_layout` block, set `base_mode` to `none`
+too, in the file you edit and in any project file that sets `base_mode`:
+
+```yaml
+statusline: none
+statusline_layout:
+  base_mode: none
+```
+
+Check the result with
+[`ak config prefs validate`](../reference/cli/config/prefs/validate) and
+[`ak config prefs resolve --json`](../reference/cli/config/prefs/resolve). Both
+only read your configuration. The same preferences control the AgentKit status
+line in Claude Code, so a user-level `none` hides it there as well.
+
+Pi chooses its footer when a terminal UI session starts, so open a new Pi
+session after any of these changes. Print, JSON, and RPC modes have no footer.
+Do not delete or edit `ak-<kit>-statusline.cjs`, and do not change Pi's own
+settings, to control the footer. A refresh writes a deleted script back, and an
+edited one can keep the whole Hook extension at its previous version.
 
 ### Oh My Pi projection and discovery
 
