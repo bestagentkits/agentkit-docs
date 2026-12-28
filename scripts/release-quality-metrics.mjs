@@ -63,15 +63,23 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Beta `ak self-uninstall`, `ak skills recover` and `ak skills prune-cache`
     // per locale (634 -> 637 Beta routes); the Linux fresh build is
     // 5_650_439_283 bytes, rounded up to the next 10 MB.
-    outputBudgetBytes: 5_660_000_000,
+    // Beta desktop-app/deploy and kits/marketing/skills/page-cro per locale
+    // (637 -> 639 Beta routes). ESTIMATE, to be confirmed by the Linux CI build:
+    // about 5_659_100_000 bytes measured by Linux CI with desktop-app/deploy
+    // alone, plus about 900_000 for the v3.5.0-beta.21 sync and 8_800_000 for
+    // page-cro and its navigation entry, rounded up to the next 10 MB.
+    outputBudgetBytes: 5_670_000_000,
     fileCount: 23_584,
     // Grows with the same per-route file allowance as the 485 -> 517 step.
     // After the v3.2.0 promotion the Linux CI fresh build has 31_727 files; the
     // budget keeps the 1_087-file headroom dev had before it (30_609 / 31_696).
     // Those five Beta pages per locale add 130 files (32_689 -> 32_819); the
     // budget rises by the same 130 to keep the headroom unchanged.
-    // Beta desktop-app/deploy adds 26 files at the same per-page allowance.
-    fileCountBudget: 32_970,
+    // Beta kits/marketing/skills/page-cro and desktop-app/deploy each add 13
+    // files per locale, 52 in total. Linux CI measured 32_949 files with
+    // desktop-app/deploy alone, so 32_975 are expected with both; the budget
+    // rises by the same 52 (32_944 -> 32_996), as in 5203ecd97.
+    fileCountBudget: 32_996,
     // Aggregate across the four locale/channel shards (recorded, not budgeted).
     searchBytes: 20_067_964,
     // Each shard is held to this budget on its own: a reader loads one shard.
@@ -82,10 +90,10 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Stable. Beta indexes guides/host-pressure, guides/traceable-figures,
     // guides/plugin-delivery, guides/mcp-servers, guides/mcp-gateway,
     // guides/api-vault-credential-requests, troubleshooting/windows,
-    // troubleshooting/network, the six `ak subscriptions` reference pages and the
-    // `ak self-uninstall`, `ak skills recover` and `ak skills prune-cache` pages, and
-    // desktop-app/deploy, ahead of the next promotion.
-    searchPagesPerLocaleChannel: { stable: 619, beta: 637 },
+    // troubleshooting/network, the six `ak subscriptions` reference pages, the
+    // `ak self-uninstall`, `ak skills recover` and `ak skills prune-cache` pages,
+    // kits/marketing/skills/page-cro and desktop-app/deploy ahead of the next promotion.
+    searchPagesPerLocaleChannel: { stable: 619, beta: 638 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.
