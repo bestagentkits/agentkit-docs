@@ -97,6 +97,10 @@ editorial cũ cho đầu vào JSON.
 Typed IR là đường ưu tiên cho system map. HTML tương tác xác định được và tôn
 trọng `prefers-reduced-motion: reduce`.
 
+Archetype, preset và các tương tác của reader cho typed IR được thiết kế theo dự
+án [archify](https://github.com/tt-a1i/archify) (giấy phép MIT). Compiler và
+reader là mã của AgentKit, không kèm mã nguồn của archify.
+
 ## Tách static rendering khỏi video recording
 
 Static rendering helper luôn ghi `<basename>.html` và mặc định còn ghi:
@@ -216,6 +220,68 @@ npx -y -p @bestagentkits/render@0.3.0 node <ak-diagram-dir>/scripts/render-page.
 - JSON summary liệt kê `diagramErrors` và `themeProblems`. Panel bị lỗi giữ
   fallback có cấu trúc của AK Render, vì vậy hãy sửa IR rồi compile lại.
 
-## Layout và chuyển động
+## Hiểu layout và cách đặt node
 
-Mô tả topology và vai trò ngữ nghĩa; compiler bố trí theo lớp và định tuyến cạnh vuông góc. Đọc legend để hiểu vai trò node. Entrance mặc định hữu hạn, kết thúc dưới tám giây; trace tùy chọn cũng hữu hạn. Dùng Replay hoặc `M` để phát lại; reduced-motion hiển thị thẳng frame cuối. `--step` là CSS custom property nội bộ, không phải flag của CLI `ak`.
+Hãy mô tả topology và vai trò; bạn không bao giờ cung cấp tọa độ. Compiler đặt node
+theo cột, sắp thứ tự để giảm giao cắt (trừ `workflow` và `sequence`) và đi cạnh
+vuông góc vòng qua các node không liên quan. Cùng một IR luôn cho cùng geometry.
+Muốn dời một phần tử, hãy đổi trường điều khiển nó:
+
+| Archetype | Cột | Hàng hoặc nhóm |
+| --- | --- | --- |
+| `architecture` | `layer` nếu có (dùng 0 đến 10; compiler không từ chối số khác), nếu không thì theo đường dài nhất từ các node nguồn; số không dùng tới không tạo cột trống | Các thành viên của một boundary nằm cạnh nhau trong khung nét đứt |
+| `workflow` | Đường dài nhất dọc theo các transition | `lane`, theo thứ tự bạn liệt kê; các step cùng lane và cột giữ thứ tự bạn khai báo |
+| `dataflow` | `order` của `stage` chứa node; node không có stage vào cột **Processing** ở cuối | Sắp thứ tự để giảm giao cắt trong stage |
+| `lifecycle` | State `initial` mở đầu diagram, sau đó theo đường dài nhất | Sắp thứ tự để giảm giao cắt |
+| `sequence` | Thứ tự participant | Mỗi message một hàng, theo thứ tự message |
+
+Chu trình được vẽ thành đường quay về, nên cạnh retry hoặc feedback không đẩy node
+đích sang cột phía sau.
+
+Trong sequence diagram, `sync-call` mở một activation bar trên participant được
+gọi, và `return` do chính participant đó gửi sẽ đóng bar đang mở gần nhất của nó.
+`return` và `async-signal` có nét đứt, còn `error` dùng màu failure.
+
+## Đọc legend vai trò
+
+Mỗi role hoặc kind ứng với một nhóm hiển thị có màu, biểu tượng và mục legend riêng.
+Legend chỉ liệt kê các nhóm có trong diagram.
+
+Với `architecture` và `workflow`, giá trị không hợp lệ gây lỗi compile kèm danh
+sách giá trị được phép. `dataflow` và `lifecycle` từ chối nhưng không liệt kê.
+Role của participant trong `sequence` không được kiểm tra: compiler khớp theo từ
+khóa (ví dụ `client`, `database`, `queue`, `gateway`, `external` hoặc `auth`),
+còn lại được vẽ như service.
+
+| Archetype | Role hoặc kind → nhóm |
+| --- | --- |
+| `architecture` | `frontend` → client; `backend` → service; `database`, `storage` → data; `auth` → security; `cache`, `queue`, `gateway`, `external` và `worker` giữ nguyên tên |
+| `workflow` | `start` → start; `action` → process; `decision` → decision; `wait` → waiting; `subprocess` → service; `terminal-success` → success; `terminal-failure` → failure |
+| `dataflow` | `source` → external; `store` → data; `sink` → queue; `consumer` → client; `transform`, `filter` và `governance` giữ nguyên tên |
+| `lifecycle` | `initial` → start; `active` → process; `waiting` → waiting; `terminal-success` → success; `failure-recoverable`, `failure-fatal`, `terminal-cancelled` → failure |
+
+Participant của sequence dùng cùng các nhóm này. Trong output, mỗi phần tử
+`.ak-node` mang nhóm trong `data-family` và role hoặc kind bạn đã viết trong
+`data-role`; bạn có thể dùng chúng để chọn node trong SVG đã nhúng.
+
+## Điều khiển chuyển động và phát lại
+
+- **Entrance.** Mỗi typed diagram phát một entrance: node hiện theo từng cột, sau đó
+  các cạnh tự vẽ. Trong sequence diagram, các participant hiện cùng lúc và message
+  được vẽ lần lượt. Trong trang AK Render, mọi phần tử chuyển động cùng lúc.
+- **Trace.** Đặt `meta.animation` thành `"trace"` để thêm hiệu ứng dòng chảy ngắn,
+  lặp ba lần, dọc mọi route sau entrance.
+- **Giới hạn.** Không có gì lặp vô hạn. Entrance kết thúc dưới tám giây; khi bật
+  trace, diagram có hơn khoảng 30 cột hoặc 30 message trong sequence có thể chạy
+  lâu hơn một chút (tối đa khoảng chín giây).
+- **Phát lại.** Trong HTML reader, chọn **Replay** hoặc nhấn `M` để phát lại.
+- **Giảm chuyển động.** Với `prefers-reduced-motion: reduce`, frame cuối hiện ngay.
+
+Chuyển động chỉ dùng CSS, nên SVG compile bằng `--format svg` vẫn chạy mà không
+cần script của reader. Share card và SVG do `render.py` trích từ trang HTML đã
+compile không mang theo chuyển động. Giá trị `--step` trong output là CSS custom
+property nội bộ, không phải flag của CLI `ak`.
+
+Các phím khác của reader là `/` để tìm kiếm, `R` cho route ngắn nhất từ node đầu
+tiên tới node cuối cùng mà bạn liệt kê, `L` cho role lens, `F` cho chế độ toàn cửa
+sổ, `[` và `]` cho các chapter có hướng dẫn, và `Escape` để xóa focus.

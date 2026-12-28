@@ -21,8 +21,9 @@ The verdict is the most severe signal. A metric that cannot be sampled is
 reported as `null` with a reason, never guessed. Every verdict exits `0`; read
 it from the output.
 
-Tune the levels for your machine with environment variables, which
-`ak host status`, `ak host watch`, and `ak host gate` all read:
+Tune the host commands for your machine with environment variables.
+`ak host status`, `ak host watch`, and `ak host gate` all read them, unless an
+entry names one command:
 
 - `AK_HOST_MIN_FREE_GB` sets the free-space floor. Use one number for every
   volume, or add per-volume floors for a small temp or scratch disk, for
@@ -38,9 +39,16 @@ Tune the levels for your machine with environment variables, which
   `disk_throttle_active`, `disk_hold_latency_ms`, and
   `disk_throttle_latency_ms`. Keys you leave out keep their defaults, and each
   throttle level must stay at or below its hold level.
+- `AK_HOST_LOW_PRIORITY` (read by `ak host gate`, from AgentKit CLI
+  `v3.4.0-beta.5`) sets the default priority rule when `--low-priority` is not
+  passed: `auto` (default, low priority only when the host was under pressure
+  before start), `on` (or `true`, `1`, `yes`, `always`), or `off` (or `false`,
+  `0`, `no`, `never`), case-insensitive.
 
-`--min-free-gb` and `--path` take the same values for one command, and a flag
-wins over its variable. Each variable handles an invalid value differently:
+`--min-free-gb` and `--path` take the same values for one command, and
+`--low-priority` or `--low-priority=false` overrides `AK_HOST_LOW_PRIORITY` for
+one `ak host gate` call; a flag always wins over its variable. Each variable
+handles an invalid value differently:
 
 - An invalid `AK_HOST_MIN_FREE_GB` makes `ak host status` and `ak host watch`
   exit `2` before they sample anything, so a watcher started without
@@ -49,6 +57,8 @@ wins over its variable. Each variable handles an invalid value differently:
   and uses the default floor, so a bad value never blocks a gated command.
 - An invalid `AK_HOST_THRESHOLDS` is ignored: every command uses the default
   levels and adds a warning to the report's reasons.
+- An invalid `AK_HOST_LOW_PRIORITY` prints a warning on stderr and falls back
+  to `auto`, so a bad value never blocks `ak host gate`.
 
 Set the variables where your agents start: a running watcher keeps the settings it
 started with, and the Engineer Kit Hook starts one without flags.

@@ -6,14 +6,24 @@ description: "Wait out a saturated host, then run a heavy command, at low priori
 Use `ak host gate -- <cmd>` for builds, test suites, preflights, and installs.
 While the verdict is `hold` or `clean`, it waits with backoff; `throttle`, `go`,
 and `unknown` never block, and after `--max-wait` it runs anyway with a
-warning, so a gate never hangs a script. The command runs at low CPU and I/O
-priority only when the host was under pressure before it started (the gate
-waited on `hold` or `clean`, or the verdict is `throttle`); at `go` or
-`unknown`, and with `--max-wait 0`, it runs at normal priority. `--low-priority`
-or `--low-priority=false` always decides, and otherwise
-`AK_HOST_LOW_PRIORITY=on` or `off` replaces that rule. On macOS, low priority
-confines the command to the efficiency cores on Apple Silicon and stays on any
-daemon it starts, such as a Gradle daemon. Its exit status is passed on. From AgentKit CLI
+warning, so a gate never hangs a script. From AgentKit CLI `v3.4.0-beta.5`, the
+command runs at low CPU and I/O priority only when the host was under pressure
+before it started (the gate waited on `hold` or `clean` — including when a later
+status read fails after a wait — or the verdict is `throttle`, `hold`, or
+`clean`); at `go` or `unknown` with no earlier wait, and with `--max-wait 0`
+(which skips sampling even when a watcher notice is printed), it runs at normal
+priority.
+`--low-priority` or `--low-priority=false` always decides; otherwise
+`AK_HOST_LOW_PRIORITY` replaces that rule (`auto` by default; `on`, `true`, `1`,
+`yes`, or `always` to force low priority; `off`, `false`, `0`, `no`, or `never`
+to keep normal priority — case-insensitive). An invalid `AK_HOST_LOW_PRIORITY`
+prints a warning and falls back to `auto`. When the default picks low priority,
+the gate prints a stderr note naming the pressure reason and the rerun command
+`ak host gate --low-priority=false -- <cmd>`. On macOS, low priority uses
+`taskpolicy -b`, which confines the command to the efficiency cores on Apple
+Silicon and stays on any daemon it starts (such as a Gradle or Kotlin daemon)
+after the gate exits; pass `--no-daemon` to gated builds there or use
+`--low-priority=false`. Its exit status is passed on. From AgentKit CLI
 `v3.3.0-beta.20`, `--pause-on-hold` also pauses the running command while the
 host stays on `hold`. `--min-free-gb` sets the free-space floor, and the gate
 uses the watcher's snapshot only when the watcher runs with the same floor and

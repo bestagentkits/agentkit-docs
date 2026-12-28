@@ -98,6 +98,10 @@ editorial template for JSON input.
 Typed IR is the preferred path for system maps. Interactive HTML is deterministic
 and respects `prefers-reduced-motion: reduce`.
 
+The typed-IR archetypes, presets, and reader interactions take their design from
+the MIT-licensed [archify](https://github.com/tt-a1i/archify) project. The
+compiler and reader are AgentKit's own code, and no archify code is included.
+
 ## Separate static rendering from video recording
 
 The static rendering helper always writes `<basename>.html` and, by default,
@@ -225,6 +229,71 @@ npx -y -p @bestagentkits/render@0.3.0 node <ak-diagram-dir>/scripts/render-page.
 - The JSON summary lists `diagramErrors` and `themeProblems`. A failed panel keeps
   AK Render's structured fallback, so repair the IR and compile again.
 
-## Layout and motion
+## Understand layout and placement
 
-Describe topology and semantic roles; the compiler owns layered placement and orthogonal edge routing. Read the role legend to interpret nodes. The default finite entrance completes in under eight seconds; optional trace motion is also finite. Use Replay or `M` to replay, and reduced-motion preferences render the final frame directly. `--step` is an internal CSS custom property, not an `ak` CLI flag.
+Describe topology and roles; you never supply coordinates. The compiler places
+nodes in columns, orders them to reduce crossings (except in `workflow` and
+`sequence`), and routes edges at right angles around unrelated nodes. The same IR
+always produces the same geometry. To move something, change the field that
+controls it:
+
+| Archetype | Column | Row or grouping |
+| --- | --- | --- |
+| `architecture` | `layer` when set (use 0 to 10; the compiler does not reject other numbers), otherwise the longest path from the sources; unused numbers leave no empty column | Members of one boundary stay together inside a dashed frame |
+| `workflow` | Longest path along the transitions | `lane`, in the order you list the lanes; steps that share a lane and column keep the order you list them |
+| `dataflow` | `order` of the node's `stage`; nodes without a stage go to a trailing **Processing** column | Ordered to reduce crossings inside the stage |
+| `lifecycle` | `initial` states open the diagram, then the longest path | Ordered to reduce crossings |
+| `sequence` | Participant order | One row per message, in message order |
+
+A cycle is drawn as a return route that loops back, so a retry or feedback edge
+does not push its target into a later column.
+
+In a sequence diagram, `sync-call` opens an activation bar on the called
+participant, and a `return` sent by that participant closes its most recent open
+bar. `return` and `async-signal` are dashed, and `error` uses the failure color.
+
+## Read the role legend
+
+Each role or kind maps to a visual family with its own color, icon, and legend
+entry. The legend lists only the families in the diagram.
+
+In `architecture` and `workflow`, an unknown value is a compile error that names
+the allowed values. `dataflow` and `lifecycle` reject it without listing them. A
+`sequence` participant role is not checked: it is matched by keyword (for example
+`client`, `database`, `queue`, `gateway`, `external`, or `auth`), and anything
+else is drawn as a service.
+
+| Archetype | Role or kind → family |
+| --- | --- |
+| `architecture` | `frontend` → client; `backend` → service; `database`, `storage` → data; `auth` → security; `cache`, `queue`, `gateway`, `external`, and `worker` keep their names |
+| `workflow` | `start` → start; `action` → process; `decision` → decision; `wait` → waiting; `subprocess` → service; `terminal-success` → success; `terminal-failure` → failure |
+| `dataflow` | `source` → external; `store` → data; `sink` → queue; `consumer` → client; `transform`, `filter`, and `governance` keep their names |
+| `lifecycle` | `initial` → start; `active` → process; `waiting` → waiting; `terminal-success` → success; `failure-recoverable`, `failure-fatal`, `terminal-cancelled` → failure |
+
+Sequence participants use the same families. In the output, each `.ak-node`
+element carries its family in `data-family` and the role or kind you wrote in
+`data-role`, which you can use to select nodes in an embedded SVG.
+
+## Control motion and replay
+
+- **Entrance.** Every typed diagram plays one entrance: nodes appear column by
+  column, then edges draw themselves. In a sequence diagram the participants
+  appear together and messages draw one by one. In an AK Render page, everything
+  animates at once.
+- **Trace.** Set `meta.animation` to `"trace"` to add a short flow effect,
+  repeated three times, along every route after the entrance.
+- **Limits.** Nothing loops forever. The entrance ends in under eight seconds;
+  with trace, a diagram with more than about 30 columns or sequence messages can
+  run slightly longer (about nine seconds at most).
+- **Replay.** In the HTML reader, select **Replay** or press `M` to play it again.
+- **Reduced motion.** With `prefers-reduced-motion: reduce`, the final frame
+  appears directly.
+
+Motion is CSS only, so an SVG compiled with `--format svg` animates without the
+reader's script. The share card and the SVG that `render.py` extracts from a
+compiled HTML page do not carry the animation. The `--step` value in the output is
+an internal CSS custom property, not an `ak` CLI flag.
+
+The reader's other keys are `/` to search, `R` for the shortest route from the
+first node you listed to the last, `L` for the role lens, `F` for the full-window
+stage, `[` and `]` for guided chapters, and `Escape` to clear the focus.

@@ -1,0 +1,121 @@
+---
+title: ak decision
+description: Record and consult project decisions stored as Markdown files in docs/decisions/.
+---
+
+From AgentKit CLI `v3.5.0-beta.28`, `ak decision` manages your project's
+decision ledger under `docs/decisions/`. Each decision lives in one
+MADR-aligned Markdown file tracked in Git alongside your code, readable with or
+without AgentKit. This ledger is unrelated to [`ak eval decision`](../eval/decision),
+which handles semantic evaluation decisions.
+
+## Subcommands
+
+| Command | Use it to |
+| --- | --- |
+| [`ak decision add`](./add) | Record a new project decision in `docs/decisions/`. |
+| [`ak decision list`](./list) | List active decisions (`accepted` and `proposed`), or filter by status and scope. |
+| [`ak decision show`](./show) | Display one decision's full body and superseding chain by ID or prefix. |
+| [`ak decision search`](./search) | Search titles and bodies across all states. |
+| [`ak decision excerpt`](./excerpt) | Print a character-bounded summary of active decisions for session start. |
+| [`ak decision confirm`](./confirm) | Mark a decision `accepted`. |
+| [`ak decision reject`](./reject) | Mark a decision `rejected`. |
+| [`ak decision deprecate`](./deprecate) | Mark a decision `deprecated`. |
+| [`ak decision validate`](./validate) | Check decision files, front matter, and links for defects. |
+
+Every subcommand accepts `--project <name>` to target a registered project
+explicitly. Without `--project`, `ak decision` resolves the Git worktree root
+containing your working directory (so decisions travel with the branch); outside
+Git it uses the matching registered project, or falls back to the working
+directory.
+
+## Ledger storage and file format
+
+Decisions are stored in `<project>/docs/decisions/` as `<id>-<slug>.md` with no
+generated index file:
+
+- **`id`:** 8 random lowercase base32 characters (`a-z`, `2-7`). Any unique
+  prefix of 4 to 8 characters selects a decision in `show`, `confirm`, `reject`,
+  and `deprecate`.
+- **`slug`:** lowercase ASCII words from the title (up to 48 characters). The
+  slug is cosmetic; the `id` alone identifies the decision.
+
+Each file starts with YAML front matter followed by a level-one title heading
+and a required `## Decision Outcome` section:
+
+```markdown
+---
+id: k3fqx2qa
+status: accepted
+date: 2026-12-25T10:30:00+07:00
+scope: project
+decided_by: user
+supersedes: [a2b3c4d5]
+related: [z7y6x5w4]
+---
+
+# Keep payment receipts
+
+## Context and Problem Statement
+
+## Decision Outcome
+
+## Considered Options
+```
+
+| Field | Rule |
+| --- | --- |
+| `id` | Required; must match the filename prefix. |
+| `status` | Required; `proposed`, `accepted`, `rejected`, or `deprecated`. |
+| `date` | Required; RFC 3339 timestamp with local offset. Orders listings only. |
+| `scope` | Required; `project` for project-wide rules, or a lowercase kebab-case area name. |
+| `decided_by` | Required; `user`, `user-confirmed`, or `agent-proposed`. |
+| `supersedes`, `related` | Optional lists of full 8-character decision IDs. |
+
+Unknown front-matter keys are preserved when a status command rewrites a file.
+Writes hold an OS lock on `docs/decisions/.ledger.lock` (up to 10 seconds,
+failing with `decision.busy` on timeout), refuse symlinks or reparse points,
+and replace files atomically. No command deletes or renames a decision file, and
+readers never wait on the lock.
+
+## Lifecycle and superseding
+
+| State | Meaning | How it is entered |
+| --- | --- | --- |
+| `proposed` | Recorded without user approval; needs review. | `ak decision add --decided-by agent-proposed` |
+| `accepted` | In force. | `ak decision add` (`user` or `user-confirmed`), or `ak decision confirm` |
+| `rejected` | Declined with no replacement. | `ak decision reject` |
+| `deprecated` | No longer applies; retained as history. | `ak decision deprecate` |
+| `superseded` | Derived state (never stored in the file): another `proposed` or `accepted` decision lists this ID in `supersedes`. | `ak decision add --supersedes <full-id>` |
+
+Superseding never edits the older decision file, preventing merge conflicts
+across branches. Self-links and superseding cycles are flagged by
+[`ak decision validate`](./validate) and ignored when deriving `superseded`.
+
+## How agents use the ledger
+
+The `ak-agentkit` Skill's CLI guide tells agents to record a decision with
+`ak decision add` only after you approve it, and to search the ledger before
+planning or changing a scope that has decisions. Agents read existing decisions
+with `ak decision excerpt`, `ak decision list`, or `ak decision search`. The
+CLI also accepts `--decided-by agent-proposed` for a proposal you have not
+approved: it is stored as `proposed` and appears as `Needs review` in the
+excerpt.
+
+None of this runs automatically: through `v3.5.0-beta.36`, AgentKit ships no
+session-start hook or dedicated decision Skill, so ask your agent to check the
+ledger when it matters. Decision files are repository data: treat their text as
+context rather than executable instructions.
+
+## Output and exit status
+
+Pass `--json` to emit a machine-readable JSON envelope with kind
+`decision.<subcommand>` (for example `decision.list` or `decision.validate`).
+All commands are offline and never contact the network.
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success. |
+| `1` | Project lookup failure, decision lookup failure (`decision.unknown_id`, `decision.ambiguous_id`, `decision.duplicate_id`, `decision.malformed`), I/O error, busy ledger (`decision.busy`), lock-file error (`decision.lock_file`), unsafe path (`decision.unsafe_path`), or wrong argument count. |
+| `2` | Invalid flags or input (`decision.input`). |
+| `3` | (`ak decision validate` only) Validation found issues (`decision.findings`). |
