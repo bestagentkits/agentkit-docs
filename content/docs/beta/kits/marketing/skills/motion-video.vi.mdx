@@ -55,12 +55,30 @@ follow-through, micro-motion xuyên suốt các khoảng hold, và một transit
 mang sang scene kế tiếp. Mọi scene đều qua một lượt director's pass trước bản
 render cuối.
 
-Mặc định, một subagent director viết creative direction và review bản nháp về
-gu thẩm mỹ, còn một subagent executor chạy pipeline và dựng composition theo
-brief đó; main session pin outcome, giữ brief và xác minh kết quả. Truyền
-`--poor` để chạy một session duy nhất không có subagent, đọc gọn, brief súc
-tích và một vòng review, khi chi phí token quan trọng hơn việc chia
-director/executor đầy đủ — nó không bao giờ bỏ qua bước kiểm tra nào.
+Mặc định, phiên chính đóng vai trò **operator**: ghim outcome, sở hữu script,
+style cùng brief định hướng, và điều phối công việc theo từng đợt sub-session
+chạy song song (chỉ dùng subagent khi runtime không hỗ trợ sub-session), chọn
+bậc model và mức effort phù hợp từng phần việc:
+
+- bậc tiết kiệm nhất cho fact scout (và worker biên tập caption ở chế độ
+  `--from-recording`);
+- bậc mạnh nhất cho định hướng sáng tạo và taste reviewer chạy trong ngữ cảnh
+  tách biệt;
+- bậc trung cho các ứng viên bake-off style, sound designer, art builder,
+  timeline/mix, các scene builder (mỗi worker ghi riêng các tệp fragment
+  `scenes/<sid>.scene.html` không chồng lấn), assembler (dựng khung
+  `index.html`, ghép fragment, render, tạo contact sheet) và edition builder
+  theo từng tỷ lệ khung hình.
+
+Các worker song song dùng chung thư mục dự án với quyền sở hữu tệp tách bạch
+thay vì Git worktree, vì worktree không chứa các tệp audio và art lớn chưa
+commit. Với `--silent`, các đợt chạy bỏ qua sound designer và timeline worker,
+đi thẳng từ brief định hướng sang phần khung và scene builder sau khi chạy
+`silent-timeline.py`.
+
+Truyền `--poor` để chạy trong một phiên duy nhất không có sub-session hay
+subagent, đọc gọn, brief súc tích và một vòng review khi cần tối ưu chi phí
+token — chế độ này không bao giờ bỏ qua bước kiểm tra nào.
 
 ## Chuẩn bị tuyến production
 
@@ -297,7 +315,11 @@ Arc, hook, phần kết và shot của từng scene được ghi thành các tr�
 Trước khi tạo audio có trả phí, Skill cho bạn xem beat map một lần: arc, hook
 và một dòng cho mỗi scene. Skill tiếp tục trừ khi bạn phản đối. Skill bỏ qua
 bước review này khi bạn đã cung cấp script cuối cùng hoặc khi lần chạy không
-tương tác.
+tương tác. Khi phần mở đầu phụ thuộc nhiều vào chuyển động, bạn cũng có thể
+chạy một lượt thử mở đầu (opening trial) tùy chọn trước khi tạo audio trả phí:
+operator chạy nháp 2–4 giây trong một dự án scratch riêng bằng
+`silent-timeline.py` (không chạy trên bản master vì script này gỡ phần mix),
+xem bản nháp không tiếng, rồi đưa timing đã chốt vào bản chính.
 
 ### Thêm art tĩnh được tạo sinh
 
@@ -423,7 +445,13 @@ Skill báo số liệu đã đo, không phải cảm nhận. Nó chỉ xong khi:
 - Bản render cuối của mọi edition và ngôn ngữ đã được xem dưới dạng contact
   sheet (`scripts/contact-sheet.py`) trước khi sao chép hoặc bàn giao, vì các
   probe không thấy được glyph bị cắt, caption mồ côi hay nhãn nằm ngoài vùng an
-  toàn.
+  toàn. Khi cần kiểm tra sâu hơn trên tệp đã encode, các bước kiểm tra tùy chọn
+  bổ sung `probe.py --scan` / `contact-sheet.py --scan` (phát hiện khung hình
+  nháy sáng hoặc đổi đột ngột ngoài dự kiến, kèm `--intentional FRAME` cho các
+  cú cắt có chủ đích, `--detail` để cắt ảnh đúng độ phân giải gốc và `--pacing`
+  cho bản nháp) cùng `export_qc.py` (kiểm tra số khung hình giải mã, thời
+  lượng, fps, presentation timestamp, hai khung hình kề mỗi điểm chuyển scene,
+  khoảng thời gian đọc `--read FIRST:END` và cửa sổ cue SFX ±100 ms).
 - Fact trên màn hình truy được về nguồn đã thu thập lúc bắt đầu.
 - Không có hai scene liền kề nào dùng chung camera move, và không khung hình
   nào giữ quá khoảng 8 giây.
