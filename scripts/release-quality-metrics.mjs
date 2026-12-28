@@ -63,7 +63,9 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Beta `ak self-uninstall`, `ak skills recover` and `ak skills prune-cache`
     // per locale (634 -> 637 Beta routes); the Linux fresh build is
     // 5_650_439_283 bytes, rounded up to the next 10 MB.
-    outputBudgetBytes: 5_660_000_000,
+    // Ten Beta `ak decision` reference pages per locale (638 -> 648 Beta
+    // routes); allow ~9 MB per new route for the pages and shared nav.
+    outputBudgetBytes: 5_750_000_000,
     fileCount: 23_584,
     // Grows with the same per-route file allowance as the 485 -> 517 step.
     // After the v3.2.0 promotion the Linux CI fresh build has 31_727 files; the
@@ -71,7 +73,8 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Those five Beta pages per locale add 130 files (32_689 -> 32_819); the
     // budget rises by the same 130 to keep the headroom unchanged.
     // Beta desktop-app/deploy adds 26 files at the same per-page allowance.
-    fileCountBudget: 32_970,
+    // Ten Beta `ak decision` pages add 260 files at the same per-page allowance.
+    fileCountBudget: 33_230,
     // Aggregate across the four locale/channel shards (recorded, not budgeted).
     searchBytes: 20_067_964,
     // Each shard is held to this budget on its own: a reader loads one shard.
@@ -82,10 +85,10 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Stable. Beta indexes guides/host-pressure, guides/traceable-figures,
     // guides/plugin-delivery, guides/mcp-servers, guides/mcp-gateway,
     // guides/api-vault-credential-requests, troubleshooting/windows,
-    // troubleshooting/network, the six `ak subscriptions` reference pages and the
-    // `ak self-uninstall`, `ak skills recover` and `ak skills prune-cache` pages, and
-    // desktop-app/deploy, ahead of the next promotion.
-    searchPagesPerLocaleChannel: { stable: 619, beta: 637 },
+    // troubleshooting/network, the six `ak subscriptions` reference pages, the
+    // `ak self-uninstall`, `ak skills recover` and `ak skills prune-cache` pages,
+    // desktop-app/deploy, and the ten `ak decision` pages ahead of the next promotion.
+    searchPagesPerLocaleChannel: { stable: 619, beta: 647 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.
