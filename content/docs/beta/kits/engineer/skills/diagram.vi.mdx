@@ -106,15 +106,17 @@ reader là mã của AgentKit, không kèm mã nguồn của archify.
 Static rendering helper luôn ghi `<basename>.html` và mặc định còn ghi:
 
 - `<basename>.png` — screenshot 2× với animation được freeze ở final frame;
-- `<basename>.svg` — chỉ khi trang đã render có SVG và có thể extract.
+- `<basename>.svg` — với typed IR là SVG độc lập của compiler; với Mermaid là SVG
+  của Pele; các đầu vào khác chỉ có khi trang đã render chứa SVG có thể extract.
 
 Control `--no-png` và `--no-svg` bỏ các output tương ứng. `--dry-run` ghi HTML
-mà không khởi động browser, và đầu vào `.mmd` kèm `--no-png` (khi Pele render được diagram) cũng
-không dùng browser (để xuất SVG từ typed IR không cần browser, dùng `--format svg` của
-compiler). HTML là animated surface; PNG là static frame đã
-freeze. SVG extraction serialize SVG đầu tiên được tìm thấy trong rendered DOM; bước này
-không bảo đảm mọi input đều có SVG hoặc page-level CSS, font, asset hay animation
-context vẫn hoạt động độc lập. Hãy kiểm tra static artifact đã extract.
+mà không khởi động browser. Khi có `--no-png`, typed IR và đầu vào `.mmd` (khi
+Pele render được diagram) cũng không dùng browser. HTML là animated surface; PNG
+là static frame đã freeze. Với các đầu vào khác, SVG extraction serialize SVG đầu
+tiên được tìm thấy trong rendered DOM. Khi extract từ trang typed IR đã compile,
+SVG giữ style của reader và bỏ chuyển động. Bước này không bảo đảm mọi input đều
+có SVG hoặc CSS, font, asset của trang khác vẫn hoạt động độc lập. Hãy kiểm tra
+static artifact đã extract.
 
 Video là bước recording riêng trên HTML input. MP4 là default; `--gif` của
 recording helper chọn GIF được tạo bằng palette. Helper pause browser animation,
@@ -123,6 +125,19 @@ temporary PNG frame rồi dùng `ffmpeg` để ghép kết quả. Mermaid không
 animation primitive trong workflow này: animated Mermaid connector cần
 post-processing, còn HTML đã chuẩn bị có thể dùng tám bundled CSS connector
 effect. Các effect này freeze khi `prefers-reduced-motion: reduce` hoạt động.
+
+Mỗi frame chứa toàn bộ trang, và nội dung chỉ hiện khi cuộn cũng được hiển thị:
+
+- **Kích thước frame.** Frame lớn hơn 1400×900 để chứa trang cao hoặc rộng.
+  Diagram rộng được dàn theo đúng chiều rộng của nó, tối đa 4096 px, nếu trang cho
+  phép nó giãn ra. Vượt 4096 px mỗi cạnh hoặc tổng 4096×2304 px thì frame được
+  thu nhỏ.
+- **Độ dễ đọc.** Helper cảnh báo khi diagram được hiển thị dưới 90% kích thước,
+  hoặc khi nội dung trang khác phải thu nhỏ. Hãy tách diagram nếu chữ nhỏ không
+  đọc được.
+- **Thời lượng.** Không có `--duration` thì clip kết thúc một giây sau animation
+  cuối cùng, dài tối thiểu 5 giây và tối đa 30 giây. `--duration` ngắn hơn thời
+  gian animation cần sẽ in cảnh báo.
 
 ## Probe dependency mà không cài đặt
 
@@ -141,8 +156,8 @@ browser đã sẵn sàng và tìm thấy thêm `ffmpeg`. Probe kiểm tra:
 | `mmdc` | Báo optional fast-path availability; editorial renderer vẫn dùng shared HTML pipeline |
 
 Typed-IR compiler (`--format svg`, `fragment` hoặc `html`),
-`render.py --dry-run` và đầu vào `.mmd` kèm `--no-png` (khi Pele render được
-diagram) không dùng browser. Xuất
+`render.py --dry-run`, và typed IR hoặc đầu vào `.mmd` kèm `--no-png` (với `.mmd`
+là khi Pele render được diagram) không dùng browser. Xuất
 PNG hoặc DOM-SVG qua browser (`render.py`) và quay MP4 hoặc GIF (`record.py`)
 cần Playwright và Chromium; quay video cần thêm `ffmpeg`.
 
@@ -219,6 +234,35 @@ npx -y -p @bestagentkits/render@0.3.0 node <ak-diagram-dir>/scripts/render-page.
   đọc, ghi, môi trường và lỗi nội bộ.
 - JSON summary liệt kê `diagramErrors` và `themeProblems`. Panel bị lỗi giữ
   fallback có cấu trúc của AK Render, vì vậy hãy sửa IR rồi compile lại.
+- Cảnh báo của compiler về một diagram, ví dụ property không xác định, được in ra
+  stderr kèm tiêu đề diagram.
+
+## Sửa lỗi validation và cảnh báo
+
+Compiler từ chối đầu vào mà nó không thể vẽ đúng như đã viết. Compiler in thông
+báo `Compilation Error:` và thoát với mã `1`. Các trường hợp bị từ chối:
+
+- `role`, `kind`, `classification`, role của boundary, `meta.visual_preset`,
+  `meta.theme` hoặc `meta.animation` (`none` hoặc `trace`) nằm ngoài danh sách cho
+  phép. Thông báo liệt kê các giá trị được phép.
+- `layer` của architecture không phải số nguyên từ 0 đến 10, hoặc `order` của
+  stage trong dataflow không phải số nguyên không âm.
+- `lane` của step hoặc `stage` của node chưa được khai báo trong `lanes` hoặc
+  `stages`, kể cả khi bạn bỏ hẳn danh sách đó. ID của lane và ID của stage phải
+  duy nhất.
+- Boundary có danh sách `components` rỗng hoặc nhắc tới component chưa khai báo.
+- Thiếu mảng `connections`, `transitions`, `messages` hoặc `flows`. `messages` còn
+  phải có ít nhất một phần tử.
+- Boundary, lane hoặc stage thiếu `id` hoặc `label`.
+- Chapter trong `meta.views` thiếu `id` duy nhất hoặc `title` khác rỗng, hoặc có
+  hơn năm chapter.
+
+Một số vấn đề chỉ in `Warning:` ra stderr, diagram vẫn được compile:
+
+- **Property không xác định.** Cảnh báo cho biết property không có tác dụng hay
+  vẫn đang được vẽ làm nhãn cạnh. Hãy đổi tên theo hướng dẫn trong cảnh báo.
+- **Lane trong lifecycle.** `lanes` và `lane` của state được chấp nhận nhưng không
+  được vẽ. Dùng `workflow` khi cần hiển thị lane.
 
 ## Hiểu layout và cách đặt node
 
@@ -229,14 +273,18 @@ Muốn dời một phần tử, hãy đổi trường điều khiển nó:
 
 | Archetype | Cột | Hàng hoặc nhóm |
 | --- | --- | --- |
-| `architecture` | `layer` nếu có (dùng 0 đến 10; compiler không từ chối số khác), nếu không thì theo đường dài nhất từ các node nguồn; số không dùng tới không tạo cột trống | Các thành viên của một boundary nằm cạnh nhau trong khung nét đứt |
-| `workflow` | Đường dài nhất dọc theo các transition | `lane`, theo thứ tự bạn liệt kê; các step cùng lane và cột giữ thứ tự bạn khai báo |
+| `architecture` | `layer` nếu có (số nguyên từ 0 đến 10), nếu không thì theo đường dài nhất từ các node nguồn; số không dùng tới không tạo cột trống | Các thành viên của một boundary nằm cạnh nhau trong khung nét đứt |
+| `workflow` | Đường dài nhất dọc theo các transition | `lane`, theo thứ tự bạn liệt kê; các step cùng lane và cột giữ thứ tự bạn khai báo, step không có lane vào lane **Unassigned** ở cuối |
 | `dataflow` | `order` của `stage` chứa node; node không có stage vào cột **Processing** ở cuối | Sắp thứ tự để giảm giao cắt trong stage |
 | `lifecycle` | State `initial` mở đầu diagram, sau đó theo đường dài nhất | Sắp thứ tự để giảm giao cắt |
 | `sequence` | Thứ tự participant | Mỗi message một hàng, theo thứ tự message |
 
 Chu trình được vẽ thành đường quay về, nên cạnh retry hoặc feedback không đẩy node
 đích sang cột phía sau.
+
+Nhãn cạnh tránh đè lên node và nhãn khác khi còn chỗ; với diagram quá dày đặc,
+nhãn có thể chồng nhau, nên hãy tách diagram hoặc rút ngắn nhãn. Tiêu đề hoặc
+phụ đề dài được xuống dòng thay vì làm diagram bị thu nhỏ.
 
 Trong sequence diagram, `sync-call` mở một activation bar trên participant được
 gọi, và `return` do chính participant đó gửi sẽ đóng bar đang mở gần nhất của nó.
@@ -247,11 +295,10 @@ gọi, và `return` do chính participant đó gửi sẽ đóng bar đang mở 
 Mỗi role hoặc kind ứng với một nhóm hiển thị có màu, biểu tượng và mục legend riêng.
 Legend chỉ liệt kê các nhóm có trong diagram.
 
-Với `architecture` và `workflow`, giá trị không hợp lệ gây lỗi compile kèm danh
-sách giá trị được phép. `dataflow` và `lifecycle` từ chối nhưng không liệt kê.
-Role của participant trong `sequence` không được kiểm tra: compiler khớp theo từ
-khóa (ví dụ `client`, `database`, `queue`, `gateway`, `external` hoặc `auth`),
-còn lại được vẽ như service.
+Role hoặc kind không hợp lệ gây lỗi compile kèm danh sách giá trị được phép.
+Role của participant trong `sequence` là một trong `client`, `service`,
+`database`, `gateway`, `external` hoặc `queue`; nếu không khai báo, participant
+được vẽ như service.
 
 | Archetype | Role hoặc kind → nhóm |
 | --- | --- |
@@ -260,7 +307,8 @@ còn lại được vẽ như service.
 | `dataflow` | `source` → external; `store` → data; `sink` → queue; `consumer` → client; `transform`, `filter` và `governance` giữ nguyên tên |
 | `lifecycle` | `initial` → start; `active` → process; `waiting` → waiting; `terminal-success` → success; `failure-recoverable`, `failure-fatal`, `terminal-cancelled` → failure |
 
-Participant của sequence dùng cùng các nhóm này. Trong output, mỗi phần tử
+Participant của sequence dùng cùng các nhóm này: `database` → data, năm giá trị
+còn lại giữ nguyên tên. Trong output, mỗi phần tử
 `.ak-node` mang nhóm trong `data-family` và role hoặc kind bạn đã viết trong
 `data-role`; bạn có thể dùng chúng để chọn node trong SVG đã nhúng.
 
@@ -270,17 +318,21 @@ Participant của sequence dùng cùng các nhóm này. Trong output, mỗi ph�
   các cạnh tự vẽ. Trong sequence diagram, các participant hiện cùng lúc và message
   được vẽ lần lượt. Trong trang AK Render, mọi phần tử chuyển động cùng lúc.
 - **Trace.** Đặt `meta.animation` thành `"trace"` để thêm hiệu ứng dòng chảy ngắn,
-  lặp ba lần, dọc mọi route sau entrance.
-- **Giới hạn.** Không có gì lặp vô hạn. Entrance kết thúc dưới tám giây; khi bật
-  trace, diagram có hơn khoảng 30 cột hoặc 30 message trong sequence có thể chạy
-  lâu hơn một chút (tối đa khoảng chín giây).
+  lặp hai lần, dọc mọi route sau entrance.
+- **Giới hạn.** Không có gì lặp vô hạn. Entrance, kể cả trace, kết thúc dưới tám
+  giây.
 - **Phát lại.** Trong HTML reader, chọn **Replay** hoặc nhấn `M` để phát lại.
 - **Giảm chuyển động.** Với `prefers-reduced-motion: reduce`, frame cuối hiện ngay.
 
 Chuyển động chỉ dùng CSS, nên SVG compile bằng `--format svg` vẫn chạy mà không
-cần script của reader. Share card và SVG do `render.py` trích từ trang HTML đã
-compile không mang theo chuyển động. Giá trị `--step` trong output là CSS custom
+cần script của reader, SVG mà `render.py` ghi cho typed IR cũng vậy. Share card
+và SVG do `render.py` trích từ trang HTML đã compile không mang theo chuyển
+động. Giá trị `--step` trong output là CSS custom
 property nội bộ, không phải flag của CLI `ak`.
+
+Nút **Card** của reader export một SVG 1200×630 tự chứa gồm toàn bộ diagram theo
+theme hiện tại. SVG này hiển thị frame cuối, không kèm hiệu ứng làm mờ do focus,
+search, route hay chapter đang bật.
 
 Các phím khác của reader là `/` để tìm kiếm, `R` cho route ngắn nhất từ node đầu
 tiên tới node cuối cùng mà bạn liệt kê, `L` cho role lens, `F` cho chế độ toàn cửa

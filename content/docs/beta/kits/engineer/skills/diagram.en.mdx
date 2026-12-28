@@ -109,16 +109,18 @@ also writes:
 
 - `<basename>.png` — a 2× screenshot with animations frozen at their final
   frame;
-- `<basename>.svg` — only when an SVG exists in the rendered page and can be
+- `<basename>.svg` — for typed IR, the compiler's standalone SVG; for Mermaid,
+  the Pele SVG; otherwise only when the rendered page has an SVG that can be
   extracted.
 
 Its `--no-png` and `--no-svg` controls suppress those outputs. `--dry-run`
-writes HTML without launching the browser, and `.mmd` input with `--no-png`
-(when Pele can render the diagram) also stays browser-free (for typed-IR SVG without a browser, use the compiler's
-`--format svg`). HTML is the animated surface; PNG is
-a frozen static frame. SVG extraction serializes the first SVG found in the rendered DOM; it does not
-promise that every input contains an SVG or that page-level CSS, fonts, assets,
-or animation context remain standalone. Inspect the extracted static artifact.
+writes HTML without launching the browser. With `--no-png`, typed IR and `.mmd`
+input (when Pele can render the diagram) also stay browser-free. HTML is the
+animated surface; PNG is a frozen static frame. For other inputs, SVG extraction
+serializes the first SVG found in the rendered DOM. From a compiled typed-IR page
+it keeps the reader's styles and drops the motion. It does not promise that every
+input contains an SVG or that another page's CSS, fonts, or assets remain
+standalone. Inspect the extracted static artifact.
 
 Video is a separate recording step over an HTML input. MP4 is the default; the
 recording helper's `--gif` selects a palette-generated GIF. It pauses browser
@@ -128,6 +130,18 @@ result. Mermaid has no native animation primitives in this workflow: animated
 Mermaid connectors require post-processing, while prepared HTML can use the
 eight bundled CSS connector effects. Those effects freeze when
 `prefers-reduced-motion: reduce` is active.
+
+Every frame holds the whole page, and content revealed on scroll is shown:
+
+- **Frame size.** Frames grow past 1400×900 to fit a tall or wide page. A wide
+  diagram is laid out at its own width, up to 4096 px, where the page lets it
+  grow. Beyond 4096 px a side or 4096×2304 px in all, frames are scaled down.
+- **Legibility.** The helper warns when a diagram is shown below 90% of its size,
+  or when other page content has to be scaled down. Split the diagram if small
+  text is unreadable.
+- **Length.** Without `--duration`, the clip ends one second after the last
+  animation, and lasts at least 5 and at most 30 seconds. A shorter `--duration`
+  than the animations need prints a warning.
 
 ## Probe dependencies without installing them
 
@@ -147,8 +161,8 @@ also found. It checks:
 | `mmdc` | Optional fast-path availability report; the editorial renderer still uses its shared HTML pipeline |
 
 The typed-IR compiler (`--format svg`, `fragment`, or `html`),
-`render.py --dry-run`, and `.mmd` input with `--no-png` (when Pele can render the
-diagram) stay browser-free.
+`render.py --dry-run`, and typed IR or `.mmd` input with `--no-png` (for `.mmd`,
+when Pele can render the diagram) stay browser-free.
 Browser-backed PNG or DOM-SVG capture (`render.py`) and MP4 or GIF recording
 (`record.py`) need Playwright and Chromium; video recording additionally needs
 `ffmpeg`.
@@ -228,6 +242,34 @@ npx -y -p @bestagentkits/render@0.3.0 node <ak-diagram-dir>/scripts/render-page.
   read, write, environment, and internal failures.
 - The JSON summary lists `diagramErrors` and `themeProblems`. A failed panel keeps
   AK Render's structured fallback, so repair the IR and compile again.
+- Compiler warnings about a diagram, such as an unknown property, are printed on
+  stderr with the diagram's title.
+
+## Fix validation errors and warnings
+
+The compiler refuses input it cannot draw as written. It prints a
+`Compilation Error:` message and exits `1`. It refuses:
+
+- A `role`, `kind`, `classification`, boundary role, `meta.visual_preset`,
+  `meta.theme`, or `meta.animation` (`none` or `trace`) outside the allowed list.
+  The message names the allowed values.
+- An architecture `layer` that is not an integer from 0 to 10, or a dataflow
+  stage `order` that is not a non-negative integer.
+- A step `lane` or node `stage` that is not declared in `lanes` or `stages`,
+  including when you leave that list out. Lane IDs and stage IDs must be unique.
+- A boundary whose `components` list is empty or names an undeclared component.
+- A missing `connections`, `transitions`, `messages`, or `flows` array.
+  `messages` also needs at least one entry.
+- A boundary, lane, or stage without an `id` and a `label`.
+- A `meta.views` chapter without a unique `id` and a non-blank `title`, or more
+  than five chapters.
+
+Some problems only print a `Warning:` on stderr, and the diagram still compiles:
+
+- **Unknown property.** The warning says whether it has no effect or is still
+  drawn as an edge label. Rename it as the warning tells you.
+- **Lifecycle lanes.** `lanes` and a state's `lane` are accepted but not drawn.
+  Use `workflow` when lanes have to show.
 
 ## Understand layout and placement
 
@@ -239,14 +281,18 @@ controls it:
 
 | Archetype | Column | Row or grouping |
 | --- | --- | --- |
-| `architecture` | `layer` when set (use 0 to 10; the compiler does not reject other numbers), otherwise the longest path from the sources; unused numbers leave no empty column | Members of one boundary stay together inside a dashed frame |
-| `workflow` | Longest path along the transitions | `lane`, in the order you list the lanes; steps that share a lane and column keep the order you list them |
+| `architecture` | `layer` when set (an integer from 0 to 10), otherwise the longest path from the sources; unused numbers leave no empty column | Members of one boundary stay together inside a dashed frame |
+| `workflow` | Longest path along the transitions | `lane`, in the order you list the lanes; steps that share a lane and column keep the order you list them, and steps without a lane join a trailing **Unassigned** lane |
 | `dataflow` | `order` of the node's `stage`; nodes without a stage go to a trailing **Processing** column | Ordered to reduce crossings inside the stage |
 | `lifecycle` | `initial` states open the diagram, then the longest path | Ordered to reduce crossings |
 | `sequence` | Participant order | One row per message, in message order |
 
 A cycle is drawn as a return route that loops back, so a retry or feedback edge
 does not push its target into a later column.
+
+Edge labels stay clear of nodes and other labels where there is room; in a very
+dense diagram they can overlap, so split it or shorten the labels. A long title or
+subtitle wraps instead of shrinking the diagram.
 
 In a sequence diagram, `sync-call` opens an activation bar on the called
 participant, and a `return` sent by that participant closes its most recent open
@@ -257,11 +303,9 @@ bar. `return` and `async-signal` are dashed, and `error` uses the failure color.
 Each role or kind maps to a visual family with its own color, icon, and legend
 entry. The legend lists only the families in the diagram.
 
-In `architecture` and `workflow`, an unknown value is a compile error that names
-the allowed values. `dataflow` and `lifecycle` reject it without listing them. A
-`sequence` participant role is not checked: it is matched by keyword (for example
-`client`, `database`, `queue`, `gateway`, `external`, or `auth`), and anything
-else is drawn as a service.
+An unknown role or kind is a compile error that names the allowed values. A
+`sequence` participant role is one of `client`, `service`, `database`, `gateway`,
+`external`, or `queue`; without one, the participant is drawn as a service.
 
 | Archetype | Role or kind → family |
 | --- | --- |
@@ -270,7 +314,8 @@ else is drawn as a service.
 | `dataflow` | `source` → external; `store` → data; `sink` → queue; `consumer` → client; `transform`, `filter`, and `governance` keep their names |
 | `lifecycle` | `initial` → start; `active` → process; `waiting` → waiting; `terminal-success` → success; `failure-recoverable`, `failure-fatal`, `terminal-cancelled` → failure |
 
-Sequence participants use the same families. In the output, each `.ak-node`
+Sequence participants use the same families: `database` → data, and the other
+five keep their names. In the output, each `.ak-node`
 element carries its family in `data-family` and the role or kind you wrote in
 `data-role`, which you can use to select nodes in an embedded SVG.
 
@@ -281,18 +326,22 @@ element carries its family in `data-family` and the role or kind you wrote in
   appear together and messages draw one by one. In an AK Render page, everything
   animates at once.
 - **Trace.** Set `meta.animation` to `"trace"` to add a short flow effect,
-  repeated three times, along every route after the entrance.
-- **Limits.** Nothing loops forever. The entrance ends in under eight seconds;
-  with trace, a diagram with more than about 30 columns or sequence messages can
-  run slightly longer (about nine seconds at most).
+  repeated twice, along every route after the entrance.
+- **Limits.** Nothing loops forever. The entrance, including the trace, ends in
+  under eight seconds.
 - **Replay.** In the HTML reader, select **Replay** or press `M` to play it again.
 - **Reduced motion.** With `prefers-reduced-motion: reduce`, the final frame
   appears directly.
 
 Motion is CSS only, so an SVG compiled with `--format svg` animates without the
-reader's script. The share card and the SVG that `render.py` extracts from a
-compiled HTML page do not carry the animation. The `--step` value in the output is
+reader's script, and so does the SVG that `render.py` writes for typed IR. The
+share card and an SVG that `render.py` extracts from a compiled HTML page do not
+carry the animation. The `--step` value in the output is
 an internal CSS custom property, not an `ak` CLI flag.
+
+The reader's **Card** button exports a self-contained 1200×630 SVG of the whole
+diagram in the current theme. It shows the final frame, without any active focus,
+search, route, or chapter dimming.
 
 The reader's other keys are `/` to search, `R` for the shortest route from the
 first node you listed to the last, `L` for the role lens, `F` for the full-window
