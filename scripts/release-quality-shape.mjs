@@ -18,12 +18,13 @@ export const RELEASE_SHAPE_BASELINE = Object.freeze({
   // The v3.4.0 promotion whole-copied the docs/v3.4.0-beta.31 Beta snapshot
   // into Stable. Beta adds guides/host-pressure, guides/traceable-figures,
   // guides/plugin-delivery, guides/mcp-servers, guides/mcp-gateway,
-  // guides/api-vault-credential-requests, troubleshooting/windows,
+  // guides/api-vault-credential-requests, guides/review-page-conversions, troubleshooting/windows,
   // troubleshooting/network, the six reference/cli/subscriptions pages, reference/cli/self-uninstall,
-  // reference/cli/skills/recover, reference/cli/skills/prune-cache, kits/marketing/skills/page-cro
-  // and desktop-app/deploy ahead of the next promotion.
-  sourceRoutesPerLocaleChannel: { stable: 621, beta: 640 },
-  routesPerLocaleChannel: { stable: 620, beta: 639 },
+  // reference/cli/skills/recover, reference/cli/skills/prune-cache,
+  // kits/marketing/skills/page-cro and desktop-app/deploy ahead of the next
+  // promotion.
+  sourceRoutesPerLocaleChannel: { stable: 621, beta: 641 },
+  routesPerLocaleChannel: { stable: 620, beta: 640 },
   reviewedSourceOnlyRoutes: [
     {
       route: 'changelog',
