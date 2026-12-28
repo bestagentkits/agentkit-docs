@@ -211,6 +211,9 @@ Each job needs:
   external/destructive effect.
 - **Bounds:** A timeout and any explicit runtime, model, Agent, tool, or budget
   constraint.
+- **Authority:** For high-impact, destructive, or approval-required jobs, the
+  approval you gave. See
+  [Keep approval and safety with you](#keep-approval-and-safety-with-you).
 
 An explicit runtime or model is a constraint, not proof that it is present or
 safe. If the live candidate cannot satisfy the required capability and control
@@ -284,12 +287,16 @@ ak orchestrate advance ./run --json
 ```
 
 `prepare` validates the plan and starts nothing. `advance` starts what is ready
-and returns two lists:
+and returns two lists under `data`:
 
 - `internal[]` holds each session job with its `attempt_id`. Your harness must
   start that session. Save this payload: a later `advance` does not list the
   same attempt again.
-- `run_ids[]` holds the supervisor run that owns the CLI jobs just started.
+- `run_ids[]` holds the supervisor run that owns the CLI jobs just started. It
+  does not list their attempt IDs. Read `data.jobs[].attempt_id` from
+  `ak orchestrate status <run-id> --json`, or the `id` of the last entry in
+  `data.state.jobs.<job-id>.attempts[]` from
+  `ak orchestrate plan-status <run-dir> --json`.
 
 ### Observe it by cursor
 
@@ -362,12 +369,16 @@ ak orchestrate plan-status ./run --json
 ak orchestrate diagnose <run-id> --json > ./run/diagnostic.json
 ```
 
+Resume with the same or a newer `ak`. From AgentKit CLI `v3.5.0-beta.30`, the run
+directory saves version 3 of `state.json`, and older builds refuse it with
+`plan state/spec mismatch`.
+
 | Job status | Meaning | Next step |
 | --- | --- | --- |
 | `dispatched` | The attempt may still be running. `advance` keeps it and starts no copy. | Reattach to the session, or keep observing the supervisor run. |
 | `awaiting-accept` | The CLI process exited cleanly. | Check the artifacts and send the receipt. |
 | `uncertain` | The writer cannot be proven stopped: its supervisor died, or a session passed its deadline. | Treat its owned paths as occupied. Follow the steps below. |
-| `failed` | The attempt ended without an accepted result. | Read `reason`. Only the job's `retry:` policy starts another attempt. |
+| `failed` | The attempt ended without an accepted result. | Read `reason`. A CLI job that exited with an error or timed out usually has none, so read `error_class` on its last attempt and `exit_code` in `status <run-id>`. Only the job's `retry:` policy starts another attempt. |
 
 For an `uncertain` job:
 
@@ -523,6 +534,15 @@ Every CLI process receives a coordinator-owned timeout. Session timeouts are
 only accounting limits unless the live harness proves cancellation; the Skill
 must not launch another writer into the same ownership while a timed-out Agent
 may still be running.
+
+A job that sets `effect: high-impact-write` or `external-destructive`,
+`destructive: true`, or `approval: require` needs recorded user authority in its
+`authority:` field, or `prepare` rejects the plan. Write what you approved and
+its exact scope, for example
+`authority: "Repository owner approved deleting old preview deployments only"`.
+AgentKit saves that text on each attempt. It records your decision and grants
+nothing: AgentKit does not check the wording or widen any permission. High-impact
+and destructive jobs also never retry automatically.
 
 Permission bypasses stay off by default. A headless runtime that auto-approves
 writes is constrained to read/report work or stronger isolated treatment. No

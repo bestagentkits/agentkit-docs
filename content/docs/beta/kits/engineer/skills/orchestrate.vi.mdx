@@ -207,6 +207,9 @@ Mỗi job cần:
 - **Risk:** Read-only, scoped write, isolated high-impact write hoặc
   external/destructive effect.
 - **Bounds:** Timeout và runtime, model, Agent, tool hoặc budget constraint rõ.
+- **Authority:** Với job high-impact, destructive hoặc cần approval, ghi lại phê
+  duyệt bạn đã đưa ra. Xem
+  [Giữ quyền phê duyệt và an toàn ở bạn](#giữ-quyền-phê-duyệt-và-an-toàn-ở-bạn).
 
 Runtime hoặc model pin là constraint, không phải bằng chứng nó hiện diện hay an
 toàn. Nếu live candidate không đạt capability cùng control floor, job block
@@ -281,12 +284,16 @@ ak orchestrate advance ./run --json
 ```
 
 `prepare` validate plan và không khởi chạy gì. `advance` khởi chạy những job đã
-sẵn sàng rồi trả về hai danh sách:
+sẵn sàng rồi trả về hai danh sách nằm dưới `data`:
 
 - `internal[]` chứa từng job session kèm `attempt_id`. Harness của bạn phải khởi
   chạy session đó. Hãy lưu payload này: lần `advance` sau không liệt kê lại cùng
   attempt.
-- `run_ids[]` chứa supervisor run sở hữu các job CLI vừa khởi chạy.
+- `run_ids[]` chứa supervisor run sở hữu các job CLI vừa khởi chạy. Danh sách này
+  không kèm attempt ID của chúng. Hãy đọc `data.jobs[].attempt_id` từ
+  `ak orchestrate status <run-id> --json`, hoặc `id` của phần tử cuối trong
+  `data.state.jobs.<job-id>.attempts[]` từ
+  `ak orchestrate plan-status <run-dir> --json`.
 
 ### Theo dõi bằng cursor
 
@@ -358,12 +365,16 @@ ak orchestrate plan-status ./run --json
 ak orchestrate diagnose <run-id> --json > ./run/diagnostic.json
 ```
 
+Hãy resume bằng `ak` cùng phiên bản hoặc mới hơn. Từ AgentKit CLI
+`v3.5.0-beta.30`, run directory lưu `state.json` phiên bản 3, và các bản cũ hơn từ
+chối với `plan state/spec mismatch`.
+
 | Trạng thái job | Ý nghĩa | Bước tiếp theo |
 | --- | --- | --- |
 | `dispatched` | Attempt có thể vẫn đang chạy. `advance` giữ nguyên và không khởi chạy bản sao. | Gắn lại vào session, hoặc tiếp tục theo dõi supervisor run. |
 | `awaiting-accept` | Process CLI đã thoát sạch. | Kiểm tra artifact rồi gửi receipt. |
 | `uncertain` | Không chứng minh được writer đã dừng: supervisor của nó đã chết, hoặc session đã quá deadline. | Xem các owned path là vẫn đang bị chiếm. Làm theo các bước bên dưới. |
-| `failed` | Attempt kết thúc mà không có kết quả được accept. | Đọc `reason`. Chỉ policy `retry:` của job mới khởi chạy attempt khác. |
+| `failed` | Attempt kết thúc mà không có kết quả được accept. | Đọc `reason`. Job CLI thoát với lỗi hoặc quá thời gian thường không có trường này, nên hãy đọc `error_class` của attempt cuối và `exit_code` trong `status <run-id>`. Chỉ policy `retry:` của job mới khởi chạy attempt khác. |
 
 Với job `uncertain`:
 
@@ -513,6 +524,15 @@ khi có bất đồng hoặc provider gặp lỗi.
 Mỗi CLI process có timeout do coordinator sở hữu. Session timeout chỉ là
 accounting limit trừ khi live harness chứng minh cancellation; Skill không được
 launch writer khác vào cùng ownership khi timed-out Agent có thể vẫn chạy.
+
+Job đặt `effect: high-impact-write` hoặc `external-destructive`,
+`destructive: true`, hoặc `approval: require` cần ghi lại thẩm quyền của người dùng
+trong trường `authority:`, nếu không `prepare` từ chối plan. Hãy ghi điều bạn đã
+phê duyệt và phạm vi chính xác, ví dụ
+`authority: "Chủ repository đã duyệt: chỉ xóa các preview deployment cũ"`.
+AgentKit lưu đoạn text này cùng mỗi attempt. Đây là bản ghi quyết định của bạn và
+không cấp thêm quyền nào: AgentKit không kiểm tra nội dung hay mở rộng permission.
+Job high-impact và destructive cũng không bao giờ được tự động retry.
 
 Permission bypass mặc định tắt. Headless runtime auto-approve write bị giới hạn
 ở read/report work hoặc treatment isolate mạnh hơn. Không job nào được đặt
