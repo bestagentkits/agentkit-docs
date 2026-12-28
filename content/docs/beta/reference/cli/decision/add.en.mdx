@@ -1,0 +1,59 @@
+---
+title: ak decision add
+description: Record a new project decision as a Markdown file in docs/decisions/.
+---
+
+`ak decision add <title>` creates a new Markdown decision file under
+`<project>/docs/decisions/<id>-<slug>.md` with a generated 8-character base32
+ID.
+
+## Usage
+
+```bash
+ak decision add "Keep payment receipts" \
+  --context "Billing disputes require the original gateway receipt." \
+  --decision "Store gateway receipt IDs alongside every invoice." \
+  --option "Store receipt IDs" \
+  --option "Fetch receipts on demand" \
+  --scope payments
+
+# Supersede an older decision without modifying its file
+ak decision add "Store full signed webhooks" \
+  --decision "Persist verified webhook payloads for 90 days." \
+  --scope payments \
+  --supersedes a2b3c4d5
+
+# Supply a Markdown body on stdin
+cat decision-body.md | ak decision add "Use one Go core" --stdin --decided-by user-confirmed
+```
+
+## Flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--context <text>` | `""` | Text for the `## Context and Problem Statement` section. |
+| `--decision <text>` | `""` | Text for the `## Decision Outcome` section. |
+| `--option <text>` | — | Entry under `## Considered Options` (repeatable). |
+| `--stdin` | `false` | Read the Markdown body from stdin instead of `--context`, `--decision`, or `--option`. If stdin lacks a `## Decision Outcome` heading, the body is placed under one automatically. |
+| `--scope <name>` | `project` | `project` or a lowercase kebab-case area/feature name. |
+| `--decided-by <who>` | `user` | `user`, `user-confirmed`, or `agent-proposed`. `agent-proposed` sets initial status to `proposed`; the other two set `accepted`. |
+| `--supersedes <ids>` | — | Comma-separated or repeated full 8-character decision IDs this decision supersedes. |
+| `--related <ids>` | — | Comma-separated or repeated full 8-character related decision IDs. |
+| `--project <name>` | current project | Registered project name. |
+
+`--stdin` cannot be combined with `--context`, `--decision`, or `--option`, and
+an empty stdin body exits `2`. Titles must be a single line without closing
+Markdown heading markers.
+
+## Output and exit status
+
+Prints `<id> <state> <scope> <title>` in text mode, or a `decision.add` JSON
+envelope containing the created summary with `--json`.
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Decision file created. |
+| `1` | Project lookup failure, busy ledger (`decision.busy`), lock-file error (`decision.lock_file`), unsafe path, ID collision exhaustion, or I/O error. |
+| `2` | Invalid flags, empty or malformed title, invalid scope/`--decided-by`, short link ID, or conflicting `--stdin` flags. |
+
+See [`ak decision`](./index) for the file format, locking rules, and lifecycle.
