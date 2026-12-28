@@ -183,3 +183,102 @@ test('rebases non-CLI relatives from the legacy flat authored directory', () => 
     'stable/reference/cli-samples/__legacy__.vi.mdx',
   );
 });
+
+test('a one-segment relative link to a real file wins over the command stem', () => {
+  for (const locale of locales) {
+    const pages = channels.flatMap((channel) => inventory(channel, locale));
+    for (const [href, parentPath, expected] of [
+      // `index` is the parent group, not the first index page in the list.
+      ['./index', 'beta/reference/cli/skills/unlink', 'beta/reference/cli/skills'],
+      ['../index', 'beta/reference/cli/skills/link/index', 'beta/reference/cli/skills'],
+      [
+        './index#add-a-new-skill',
+        'beta/reference/cli/skills/kit/init',
+        'beta/reference/cli/skills/kit#add-a-new-skill',
+      ],
+      // A sibling wins over the top-level command of the same name.
+      ['./watch', 'beta/reference/cli/host/gate', 'beta/reference/cli/host/watch'],
+      ['./watch', 'stable/reference/cli/host/index', 'stable/reference/cli/host/watch'],
+      ['../audit', 'beta/reference/cli/skills/security/index', 'beta/reference/cli/skills/audit'],
+      // A group directory resolves through its index file.
+      ['./link', 'beta/reference/cli/skills/unlink', 'beta/reference/cli/skills/link'],
+    ]) {
+      assert.equal(
+        resolveCliReferenceHref(href, pages, `${parentPath}.${locale}.mdx`),
+        `/${locale}/${expected}`,
+        `${locale} ${parentPath} ${href}`,
+      );
+    }
+  }
+});
+
+test('an untranslated sibling is found by its English path', () => {
+  const pages = [
+    {
+      path: 'beta/reference/cli/host/watch.en.mdx',
+      url: '/vi/beta/reference/cli/host/watch',
+      data: { title: 'ak host watch' },
+    },
+  ];
+  assert.equal(
+    resolveCliReferenceHref('./watch', pages, 'beta/reference/cli/host/gate.vi.mdx'),
+    '/vi/beta/reference/cli/host/watch',
+  );
+});
+
+// Every page of a channel as the site lists it for one locale: the translated
+// file where there is one, the English file otherwise.
+function channelPages(channel, locale) {
+  const files = new Map();
+  for (const name of readdirSync(path.join('content/docs', channel), { recursive: true })) {
+    const match = /^(.+?)(?:\.(en|vi))?\.mdx$/.exec(name.split(path.sep).join('/'));
+    if (!match) continue;
+    const [file, route, language = 'en'] = match;
+    if (language === locale || (language === 'en' && !files.has(route))) {
+      files.set(route, file);
+    }
+  }
+  return [...files].map(([route, file]) => {
+    const source = readFileSync(path.join('content/docs', channel, file), 'utf8');
+    const title = /^title:\s+(.+)$/m.exec(source)?.[1]?.trim();
+    const slugs = [channel, ...route.split('/')];
+    if (slugs.at(-1) === 'index') slugs.pop();
+    return {
+      route: `${channel}/${route}`,
+      path: `${channel}/${file}`,
+      source,
+      data: { title },
+      slugs,
+      url: `/${locale}/${slugs.join('/')}`,
+    };
+  });
+}
+
+test('no relative link to an existing page is resolved to another one', () => {
+  for (const channel of channels) {
+    for (const locale of locales) {
+      const pages = channelPages(channel, locale);
+      const byRoute = new Map(pages.map((page) => [page.route, page]));
+      const wrong = [];
+      let checked = 0;
+      for (const page of pages) {
+        const prose = page.source.replace(/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1/gm, '');
+        for (const [, href] of prose.matchAll(/\]\((\.\.?\/[^)\s]*)/g)) {
+          const [relativePath] = href.split('#');
+          const hash = href.slice(relativePath.length);
+          const target = path.posix.join(path.posix.dirname(page.path), relativePath);
+          const sibling = byRoute.get(target) ?? byRoute.get(`${target}/index`);
+          if (!sibling) continue;
+          checked += 1;
+          // `undefined` leaves the href to ordinary relative resolution.
+          const actual = resolveCliReferenceHref(href, pages, page.path);
+          if (actual !== undefined && actual !== `${sibling.url}${hash}`) {
+            wrong.push(`${page.path}: ${href} -> ${actual}, not ${sibling.url}${hash}`);
+          }
+        }
+      }
+      assert.ok(checked > 0, `${channel}/${locale} has no relative links to check`);
+      assert.deepEqual(wrong, [], `${channel}/${locale} misresolved links`);
+    }
+  }
+});

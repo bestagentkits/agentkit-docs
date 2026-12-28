@@ -63,7 +63,7 @@ The command has no alias.
 | `--rebuild-ownership` | `false` | Rebuild an unreadable or missing native ownership record after the recovery snapshot. Refused with `--no-backup` when something will be rebuilt. See [Rebuild an unreadable ownership record](#rebuild-an-unreadable-ownership-record). |
 | `--registry-url <url>` | Environment or release default | Override the registry base URL. |
 | `--remote` | `true` | Use the authenticated remote registry; explicit use is unnecessary. |
-| `--switch-to-plugin` | `false` | Select Claude Code plugin delivery at project or user scope. For how other runtimes' plugin installs refresh, see [Plugin delivery by runtime](../../../guides/plugin-delivery). From AgentKit CLI `v3.5.0-beta.14`, an Antigravity (`agy`) plugin also refreshes with `--target agy`, at project or user scope. |
+| `--switch-to-plugin` | `false` | Select Claude Code plugin delivery at project or user scope. For how other runtimes' plugin installs refresh, see [Plugin delivery by runtime](../../../guides/plugin-delivery). From AgentKit CLI `v3.5.0-beta.15`, an Antigravity (`agy`) plugin also refreshes with `--target agy`, at project or user scope. |
 | `--target <ids>` | Detected installed targets | Select one or more comma-separated emitter targets, including `grok` and `pi`. |
 | `--version <version>` | Channel latest | Select a remote kit version. |
 
@@ -98,7 +98,7 @@ ak kit refresh engineer --global --switch-to-plugin --yes
 An installed Claude plugin is not silently treated as native output, even when
 another target is also present. Project and user scopes remain independent.
 
-From AgentKit CLI `v3.5.0-beta.14`, a Claude plugin refresh also finishes an activation or update that an earlier
+From AgentKit CLI `v3.5.0-beta.15`, a Claude plugin refresh also finishes an activation or update that an earlier
 plugin install or refresh left pending because `ak` could not run the `claude`
 CLI. That run's warning, and `ak doctor --check claude_plugin_activation_pending`,
 name the exact refresh command. See
@@ -242,17 +242,15 @@ known secret shapes and URL query strings redacted and paths preserved.
 | Exit | Meaning |
 | --- | --- |
 | `0` | The selected route was reconciled successfully. |
-| `1` | Validation, source, authentication, entitlement, mode, ownership, emission, snapshot, write, or TTY-decline failure. Current runtime also uses `1` for most local-kit-not-found and unsafe-target errors. When the refresh runs one pass per runtime (`kind=kit.refresh`), `1` means that a runtime is `declined`, `not_attempted`, or `failed`, or that every runtime is `skipped` with `runtime_cli_unavailable`. |
-| `2` | Cobra rejected flags, arguments, or a flag combination. |
-| `3` | A shared cancellation or interrupt path returned cancellation. |
+| `1` | Validation, source, authentication, entitlement, mode, ownership, emission, snapshot, write, or TTY-decline failure, or an interrupt (Ctrl-C or SIGTERM). A kit that is missing from the local kit directory, and most unsafe-target errors, also exit `1`. When the refresh runs one pass per runtime (`kind=kit.refresh`), `1` means that a runtime is `declined`, `not_attempted`, or `failed`, or that every runtime is `skipped` with `runtime_cli_unavailable`. A wrong `--target` or `--channel` value, a wrong number of arguments, and `--switch-to-plugin` with a native Claude Code install, with Pi, or without `--target` when the detected install is Codex, Grok Build, omp, OpenCode, or dsh also exit `1`. |
+| `2` | An unknown or unparsable flag; `--switch-to-plugin` refused for a `--target` of Codex, Grok Build, omp, OpenCode, or dsh, or for a project-scope Cursor plugin; `--rebuild-ownership` with `--no-backup` when a record has to be rebuilt; an OpenCode plugin folder whose install record is gone; or a single Codex plugin refresh refused before any write because the Codex CLI cannot run. |
 | `4` | Another kit lifecycle mutation holds the lock. |
 | `6` | No installed target could be detected for the selected scope, or the project route resolves to the user-level install. With `AGENTKIT_SKILL_STORE=1`, the skill alias preflight can also refuse the change before anything is written, with `skill.alias_collision`, `ownership.modified`, or `target.link_refused`. For `skill.alias_collision` between installed Kits, refresh them together with `ak update`; see [Shared skills across kits](../../../guides/upgrading-to-v3#shared-skills-across-kits). |
 | `15` | Nothing was refreshed because the registry refused a release that the kit's update window does not cover (`renewal_required`). **One pass per runtime (`kind=kit.refresh`):** no runtime is `refreshed`, `declined`, `not_attempted`, or `failed`, and at least one is `skipped` with `renewal_required`. With `--json`, read `data.targets[]` on stdout; no error envelope is added. **Single pass:** the requested `--version` is outside the window, or you gave no `--version` and no covered version could be installed instead. With `--json`, the error envelope on stderr has `error_code` set to `renewal_required`. Its `updates` object can carry `kit_id`, `latest_entitled_version`, `updates_through`, `renew_url`, and `founder_legacy`; each field is optional. |
 
-Command help reserves `5` for a missing local kit and describes `6` more
-broadly, but only the no-detected-target path, the user-level route refusal, and the skill alias preflight refusal
-are explicitly classified as `6`;
-do not assume every source or ownership error uses the help-reserved code.
+Command help lists `5` for a missing kit, but this command exits `1` for it, so
+do not branch on `5`. Help also describes `6` more broadly than the three cases
+above; other source and ownership errors exit `1`.
 
 ## Effects and stale-file safety
 

@@ -1,15 +1,16 @@
 ---
 title: Preserve session context with ak-handoff
-description: Create a concise, redacted handoff that records goals, decisions, evidence, blockers, and open state for a fresh agent session.
+description: Write a redacted continuation file that records the mission, guardrails, current state, decisions, verification, blockers, and next actions for a fresh agent session.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 
 Use `ak-handoff` when a fresh agent session must continue the same work without
-rediscovering its purpose, decisions, evidence, and blockers. The Skill produces
-a compact conversation handoff, shows it in the response, and saves the same
-redacted content as a project report.
+rediscovering its purpose, decisions, evidence, and blockers. The Skill writes
+one redacted Markdown file under `plans/handoffs/`, then prints the file path and
+a one-line instruction for the next session. It does not print the file contents
+in the response.
 
 ## Choose ak-handoff for session continuity
 
@@ -23,8 +24,8 @@ redacted content as a project report.
 
 ### Choose another workflow when
 
-- You want a Git-derived status report across branches, worktrees, plans, and
-  repository history. Use `ak-watzup`.
+- You want a status report for a person, derived from branches, worktrees,
+  plans, and repository history. Use `ak-watzup`.
 - You need to commit, push, or open a pull request. Use `ak-git`.
 - You want an implementation plan rather than session context. Use `ak-plan`.
 
@@ -60,9 +61,11 @@ Before you start:
   Engineer Kit is installed for the runtime and scope you are using.
 - Open the project and make its instructions and relevant plans available.
 - Identify the next session's focus and the current goal.
-- Locate a previous handoff for the same focus when one exists.
+- Locate a previous handoff for the same focus when one exists, usually in
+  `plans/handoffs/`. The Skill can also read `plans/reports/handoff-*.md` files
+  saved by earlier AgentKit versions.
 - Review the conversation for secrets, private URLs, customer data, and personal
-  data that must not enter the report.
+  data that must not enter the file.
 
 | Runtime | Invocation | Availability boundary |
 | --- | --- | --- |
@@ -100,73 +103,100 @@ The optional argument names the next-session focus. By default the Skill only
 captures the handoff. To also hand the work to a runtime, see
 [Dispatch to a selected runtime](#dispatch-to-a-selected-runtime).
 
+## Choose what to capture
+
+| Argument or flag | What it does |
+| --- | --- |
+| `"<task focus>"` | Optional single string. It is quoted in the mission section and used in the filename. Without it, the filename comes from the branch name or a short summary of the goal. A focus that looks like it contains a credential is refused. |
+| `--output PATH` | Writes to this path instead of the default. The path must be inside the workspace. Missing parent folders are created, and no timestamp or slug is added. |
+| `--include-diff` | Appends a redacted diff summary: `git diff --stat` and the first 200 lines of `git diff`, with any truncation marked. |
+| `--include-status` | Appends a redacted `git status --short` snapshot. |
+| `--force` | Allows overwriting an existing file at the target path. Without it, the Skill refuses and shows when that file was last modified. |
+
+```text
+/ak-handoff "Finish the OAuth callback fix" --output plans/handoffs/oauth-callback.md --include-diff --include-status
+```
+
 ## Understand what happens during a run
 
-1. **The Skill reads project authority.** It checks repository instructions,
-   relevant plans, and the previous handoff for the same focus when available.
-2. **The Skill captures the goal and current state.** It distinguishes completed,
-   in-progress, blocked, and unverified work.
-3. **The Skill records decisions.** It preserves rationale, rejected approaches,
-   dependencies, and known traps without inventing new decisions.
-4. **The Skill points to evidence.** It references plans, issues, decisions,
-   commits, diffs, tests, and files instead of copying them.
-5. **The Skill redacts sensitive material.** It removes secrets, credentials,
-   private URLs, customer data, and personal data while retaining safe location
-   pointers when needed.
-6. **The Skill writes two matching outputs.** It returns one fenced Markdown
-   block and saves the same content as a timestamped report.
-7. **The Skill prepares re-entry.** It ends with a short prompt telling the fresh
-   agent which files to read and to verify the handoff before acting.
+1. **The Skill probes the workspace.** Read-only Git commands record the
+   repository root, branch, HEAD, and changed files. Outside a Git repository it
+   still writes the file and marks the Git fields as not captured.
+2. **The Skill collects session context.** It gathers decisions, your
+   constraints, and commands already run, and can read earlier handoffs. It keeps
+   observed facts apart from what you or the agent stated, and never copies raw
+   transcripts or hidden reasoning.
+3. **The Skill redacts sensitive material.** API keys, tokens, session cookies,
+   private keys, credential-like `.env` values, passwords, database URLs with
+   credentials, private or signed URLs, and customer or personal data are
+   replaced with markers such as `[REDACTED:jwt]`.
+4. **The Skill writes one file**, at
+   `plans/handoffs/<YYYYMMDD-HHmm>-<slug>.md` unless you pass `--output`.
+5. **The Skill prints how to continue.** You get the absolute file path and one
+   line to give the next session:
 
-## Keep the report safe
+```text
+Read <path> and verify the Current state section against the repo before acting.
+```
 
-<Callout type="warn" title="A handoff always creates a project artifact">
-  The Skill writes
-  `plans/reports/handoff-YYYYMMDD-HHmm-&lt;slug&gt;.md`. If the project has no
-  `plans/` directory, it asks you for a safe output location before writing.
+Without `--dispatch`, that file is the only change: the Skill makes no commits
+or code edits, and starts no runtime or subagent.
+
+## Keep the handoff file safe
+
+<Callout type="warn" title="A handoff always creates a project file">
+  The Skill writes `plans/handoffs/<YYYYMMDD-HHmm>-<slug>.md` and creates
+  `plans/handoffs/` inside an existing `plans/` directory. If the project has no
+  `plans/` directory, it asks you for a safe output location before writing. It
+  never writes outside the project workspace.
 </Callout>
 
-The handoff must stay inside the agreed project or report location. It must not
-duplicate root instructions, include credentials or private data, introduce new
-decisions, or turn open work into unverified commands for the next agent.
+The file can be committed like any other project file, so review its redaction
+before staging or sharing it.
 
 Capture alone does not require Git mutation, network access, publication, an
 external provider, or a paid service.
 
 ## Verify the result
 
-A complete handoff contains:
+Open the printed path. The file has a `# HANDOFF: <short title>` heading,
+optionally preceded by frontmatter such as the generation time, focus, branch,
+and HEAD. Nine sections follow in this order:
 
-- The short title, generation time, and next-session focus.
-- The goal and why it matters.
-- The factual current state.
-- Key decisions and their rationale.
-- Rejected approaches and known traps.
-- Verification status, including checks not yet run or not yet passing.
-- Relevant files and source pointers.
-- Open work expressed as state and dependencies.
-- A short fresh-agent verification prompt.
+| Section | What it holds |
+| --- | --- |
+| `Mission and current status` | Desired outcome, what is done, what remains, and urgency when known |
+| `Scope and guardrails` | Workspace, permitted and prohibited changes, your constraints, and safety boundaries |
+| `Current state` | Branch, HEAD, worktree, changed and untracked files, and whether local changes are intentional |
+| `Decisions and rationale` | Decisions made, alternatives rejected, and links to specs, issues, or pull requests |
+| `Work performed` | Changes made, commands run, meaningful output and errors, and the number of redactions applied |
+| `Verification` | Checks run and their outcomes, checks not run and why, and known failures or flaky behavior |
+| `Open risks and blockers` | Unresolved questions, dependencies, review requirements, and external approvals |
+| `Exact next actions` | Ordered steps, with the first one marked `**First safe step**` |
+| `Source pointers` | Paths and URLs the next agent needs to validate or continue |
 
-Confirm that the fenced response and saved report match and that redacted values
-cannot be reconstructed from the text.
+A section with no trustworthy information keeps its heading and reads
+`Not captured in this session`.
 
 ## Troubleshoot or continue
 
 | Symptom | Safe next step |
 | --- | --- |
-| The handoff reads like a task list | Restate open work as current state, dependencies, and evidence still needed. |
+| A section reads `Not captured in this session` | The Skill had nothing reliable for it. Have the next agent gather that evidence before it acts. |
+| The target file already exists | Pass `--force` to overwrite it, or choose another `--output` path. |
+| The Skill refuses the task focus | Rephrase it without the value that looks like a credential. |
 | It duplicates project instructions | Replace copied rules with a pointer to the owning instruction file. |
-| It contains a secret or private URL | Stop, remove the sensitive value from both outputs, and keep only a safe location reference if necessary. |
-| No `plans/` directory exists | Choose and approve a safe project-local report location before writing. |
-| Current Git status is missing | Use `ak-watzup` for a repository-derived status report; do not expand the handoff into one. |
+| It contains a secret or private URL | Remove the value from the file before anyone shares or commits it, and keep only a safe location reference if necessary. |
+| No `plans/` directory exists | Choose and approve a safe project-local location before writing. |
+| You want a status report for a person | Use `ak-watzup`; do not expand the handoff into one. |
 | The runtime does not recognize the Skill | Confirm target and scope, restart the runtime session, then follow [Runtime cannot find a Skill or Agent](../../../troubleshooting/runtime-cannot-find-skill-or-agent). |
 
 ## Know the current limits
 
-- The handoff reflects the conversation, inspected plans, and available evidence;
-  the next session must verify it against the repository.
-- Redaction protects the report only when sensitive material is recognized and
-  removed; review the artifact before sharing it.
+- The handoff reflects the conversation, workspace probes, and available
+  evidence; the next session must verify it against the repository.
+- Redaction protects the file only when sensitive material is recognized and
+  removed; review the file before sharing it.
 - The Skill preserves session context, not a complete repository audit.
 - Cursor slash invocation is user-verified evidence, not proof of full runtime
   parity.
@@ -192,4 +222,15 @@ In Codex, type `$ak-handoff` instead of `/ak-handoff`.
 | `--cwd PATH` | The workspace for the job. Defaults to the current workspace. The job runs in a separate Git worktree unless you pass `--cwd .` on a clean tree. |
 | `--handoff PATH` | Reuses an existing handoff file instead of capturing a new one. The file must pass the Skill's section and redaction checks. |
 | `--model NAME` | Sets the model for a CLI runtime. Rejected with `--agent internal`. |
-| `--yes` | Approves the job's scoped write work. Work that the handoff marks as destructive still needs approval. |
+| `--yes` | Approves the job's scoped write work. Without it, the job asks for approval before writing unless authorization you already gave covers that exact action. Work that the handoff marks as destructive still needs approval. |
+
+Before launching anything, the Skill checks the handoff file: the nine section
+headings are spelled exactly, the first next action is marked
+`**First safe step**`, and no unredacted secret pattern remains. A failed check
+stops the dispatch and names the check and the file. A failed runtime preflight
+also stops it, and the captured file is kept.
+
+When the job ends, the Skill prints a **Handoff Dispatch Result** block with the
+handoff file, the orchestration run folder, the runtime and model, the job
+result, a verification summary, the first safe step, the next action, and any
+blockers.

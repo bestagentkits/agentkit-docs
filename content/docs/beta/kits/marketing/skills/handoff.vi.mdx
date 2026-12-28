@@ -1,6 +1,6 @@
 ---
 title: Lưu trạng thái session với ak-handoff
-description: Tạo handoff ngắn gọn đã redaction để agent mới tiếp tục mà không coi memory hội thoại là trạng thái repository.
+description: Ghi một tệp tiếp nối đã redaction để agent mới làm tiếp cùng công việc và đối chiếu với project trước khi hành động.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
@@ -8,8 +8,9 @@ import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 
 Dùng `ak-handoff` khi kết thúc session, chuyển context hoặc giao công việc cho
 agent mới. Skill giữ goal, trạng thái hiện tại, quyết định, bằng chứng, blocker
-và dependency từ hội thoại làm việc, sau đó lưu cùng nội dung handoff ngắn gọn
-vào project.
+và hành động tiếp theo từ hội thoại làm việc trong một tệp dưới
+`plans/handoffs/`, sau đó in đường dẫn tệp và một dòng chỉ dẫn cho session tiếp
+theo.
 
 ## Chọn ak-handoff để duy trì hội thoại
 
@@ -24,7 +25,7 @@ vào project.
 
 ### Chọn workflow khác khi
 
-- Bạn cần báo cáo trạng thái lấy từ repository trên branch, worktree, plan,
+- Bạn cần báo cáo trạng thái cho người đọc, lấy từ branch, worktree, plan,
   roadmap và history. Dùng `ak-watzup`.
 - Bạn cần reflection theo thời gian sau công việc đáng kể. Dùng `ak-journal`.
 - Bạn cần quyết định product bền vững hoặc policy hiện hành. Cập nhật ADR hay
@@ -60,15 +61,16 @@ Trước khi bắt đầu:
 - Hoàn thành [Làm quen](../../../getting-started/onboarding) và cài Marketing
   Kit cho runtime cùng scope hiện tại.
 - Mở project và đọc instruction, plan liên quan cùng handoff trước đó cho cùng
-  focus nếu có.
+  focus nếu có. Tìm trong `plans/handoffs/`, và `plans/reports/handoff-*.md` cho
+  các tệp do phiên bản AgentKit trước lưu lại.
 - Xác định source artifact chứng minh trạng thái hiện tại và verification.
 - Quyết định focus cho session tiếp theo; mục này không bắt buộc nhưng giúp giữ
-  báo cáo đúng scope.
+  handoff đúng scope.
 - Loại secret, token, password, private URL, customer data và personal data
   khỏi nội dung hội thoại cần giữ lại.
 
-Project phải có thư mục `plans` để dùng output chuẩn. Nếu không có, Skill hỏi
-một vị trí output an toàn trong project trước khi ghi.
+Skill tạo `plans/handoffs/` bên trong thư mục `plans` đã có. Nếu project không có
+thư mục `plans`, Skill hỏi một vị trí output an toàn trong project trước khi ghi.
 
 ## Gọi Skill
 
@@ -105,58 +107,79 @@ $ak-handoff "Tiếp tục review launch brief. Giữ quyết định audience đ
 Đọc [Runtime adapter](../../../concepts/runtime-adapters) trước khi giả định mỗi
 runtime cung cấp cùng lượng hội thoại trước đó hoặc context project.
 
+### Chọn nội dung cần capture
+
+| Đối số hoặc cờ | Tác dụng |
+| --- | --- |
+| `"<task focus>"` | Một chuỗi tùy chọn. Chuỗi này được trích trong section nhiệm vụ và dùng trong tên tệp. Nếu không truyền, tên tệp lấy từ tên branch hoặc tóm tắt ngắn của goal. Focus trông như chứa credential sẽ bị từ chối. |
+| `--output PATH` | Ghi vào đường dẫn này thay cho mặc định. Đường dẫn phải nằm trong workspace. Thư mục cha còn thiếu được tạo, và không thêm timestamp hay slug. |
+| `--include-diff` | Thêm vào tệp bản tóm tắt diff đã redaction: `git diff --stat` và 200 dòng đầu của `git diff`, phần bị cắt được đánh dấu. |
+| `--include-status` | Thêm vào tệp ảnh chụp `git status --short` đã redaction. |
+| `--force` | Cho phép ghi đè tệp đã có tại đường dẫn đích. Không có cờ này, Skill từ chối và cho biết tệp đó được sửa lần cuối khi nào. |
+
 ## Dispatch cần ak-orchestrate
 
 `ak-handoff` cũng nhận `--dispatch --agent <id>`: Skill capture handoff rồi giao
-việc cho runtime khác qua `ak-orchestrate`. Marketing Kit có `ak-handoff` nhưng
-không có `ak-orchestrate`. Khi chỉ cài Marketing Kit, Skill lưu handoff, dừng lại
-và báo dispatch không khả dụng. Hãy tiếp tục thủ công từ tệp đã lưu, hoặc cài
-thêm Engineer Kit rồi làm theo
+việc cho runtime bạn chỉ định qua `ak-orchestrate`. Marketing Kit có
+`ak-handoff` nhưng không có `ak-orchestrate`. Khi chỉ cài Marketing Kit, Skill
+lưu handoff, dừng lại và báo dispatch không khả dụng. Hãy tiếp tục thủ công từ
+tệp đã lưu, hoặc cài thêm Engineer Kit rồi làm theo
 [Giao việc cho runtime được chọn](../../engineer/skills/handoff#giao-việc-cho-runtime-được-chọn).
 
 ## Hiểu các giai đoạn
 
-1. **Load context chi phối.** Skill đọc instruction project, plan liên quan và
-   handoff trước đó cho cùng focus khi có.
-2. **Trích xuất trạng thái session.** Skill xác định goal, lý do quan trọng,
-   trạng thái hiện tại, quyết định chính cùng rationale, rejected approach,
-   blocker, verification và dependency còn mở.
-3. **Thay bản sao bằng pointer.** Skill tham chiếu source file, plan, issue,
-   ADR, commit, diff và test thay vì nhúng artifact lớn.
-4. **Redact nội dung nhạy cảm.** Skill loại secret, credential, private URL,
-   customer data và personal data. Khi credential quan trọng, Skill chỉ nêu vị
-   trí an toàn đã được duyệt.
-5. **Render đúng cấu trúc bắt buộc.** Handoff gồm chính xác các section bên dưới
-   và kết thúc bằng prompt ngắn yêu cầu agent tiếp theo đọc, xác minh các nguồn
-   đã liệt kê trước khi hành động.
-6. **Lưu một báo cáo.** Skill output một fenced Markdown block và lưu cùng nội
-   dung vào `plans/reports/handoff-YYYYMMDD-HHmm-<slug>.md`.
+1. **Kiểm tra workspace.** Các lệnh Git chỉ đọc ghi lại gốc repository, branch,
+   HEAD và tệp đã thay đổi. Ngoài Git repository, Skill vẫn ghi tệp và đánh dấu
+   các trường Git là chưa được ghi lại.
+2. **Trích xuất trạng thái session.** Skill gom goal, ràng buộc, quyết định cùng
+   phương án bị loại, công việc đã làm, check, blocker và hành động tiếp theo.
+   Skill có thể đọc handoff trước đó và không bao giờ chép transcript thô hay
+   suy luận ẩn.
+3. **Trỏ tới nguồn.** Skill liệt kê đường dẫn và URL cần để kiểm chứng hoặc làm
+   tiếp công việc, không tự dựng context.
+4. **Redact nội dung nhạy cảm.** Secret, credential, private URL hoặc URL đã ký,
+   customer data và personal data được thay bằng nhãn `[REDACTED:...]`.
+5. **Ghi một tệp.** Đường dẫn mặc định là
+   `plans/handoffs/<YYYYMMDD-HHmm>-<slug>.md`.
+6. **In cách tiếp tục.** Phản hồi cho biết đường dẫn tuyệt đối của tệp và một
+   dòng cho session tiếp theo, không kèm nội dung tệp:
+
+```text
+Read <path> and verify the Current state section against the repo before acting.
+```
+
+Tệp có heading `# HANDOFF: <short title>` và chín section theo đúng thứ tự:
 
 | Section bắt buộc | Nội dung được giữ |
 | --- | --- |
-| `Goal` và `Why This Matters` | Outcome dự kiến và context của nó |
-| `Current State` | Phần đã hoàn thành, đang làm hoặc bị chặn |
-| `Key Decisions and Why` | Quyết định đã có cùng rationale |
-| `Rejected Approaches and Traps` | Hướng không nên lặp lại nếu chưa có bằng chứng mới |
-| `Verification Status` | Check đã chạy, kết quả và bằng chứng còn thiếu |
-| `Relevant Files and Pointers` | Nguồn session tiếp theo phải kiểm tra |
-| `Open Work and Dependencies` | Trạng thái và dependency còn lại, không phải danh sách lệnh chưa xác minh |
+| `Mission and current status` | Outcome dự kiến, phần đã xong, phần còn lại và mức độ khẩn khi biết |
+| `Scope and guardrails` | Thay đổi được phép và bị cấm, ràng buộc của bạn và ranh giới an toàn |
+| `Current state` | Branch, HEAD, worktree, tệp đã sửa hoặc chưa được theo dõi |
+| `Decisions and rationale` | Quyết định đã có, lý do và phương án bị loại |
+| `Work performed` | Thay đổi đã làm, lệnh đã chạy, kết quả và số lần redaction |
+| `Verification` | Check đã chạy cùng kết quả, check chưa chạy và lý do, lỗi đã biết |
+| `Open risks and blockers` | Câu hỏi chưa giải quyết, dependency, review và phê duyệt bên ngoài |
+| `Exact next actions` | Các bước theo thứ tự, bước đầu được đánh dấu `**First safe step**` |
+| `Source pointers` | Nguồn session tiếp theo cần để kiểm chứng hoặc làm tiếp |
+
+Section không có thông tin đáng tin cậy vẫn giữ heading và ghi
+`Not captured in this session`.
 
 ## Giữ handoff riêng tư và không có thẩm quyền
 
 <Callout type="warn" title="Handoff có thể đi vào lịch sử repository">
-  Báo cáo là tệp được lưu trong project. Hãy review redaction trước khi stage
+  Handoff là tệp được lưu trong project. Hãy review redaction trước khi stage
   hoặc chia sẻ. Fact riêng tư được sao chép vào handoff sau đó có thể bị commit,
   push, index hoặc hiển thị cho provider khác dù chính Skill không thực hiện
   những hành động đó.
 </Callout>
 
-- Chỉ ghi trong project hoặc vị trí reports đã thống nhất.
-- Không sao chép root instruction, diff lớn, plan đầy đủ, customer record hay
-  giá trị credential vào báo cáo.
-- Ghi quyết định thực sự đã được đưa ra; không tạo quyết định mới trong handoff.
-- Mô tả phần việc mở dưới dạng trạng thái và dependency. Prompt cho agent mới
-  phải yêu cầu xác minh repository trước khi hành động.
+- Skill chỉ ghi bên trong workspace của project.
+- Không đưa customer record, raw export hay giá trị credential vào tệp. Khi dùng
+  `--include-diff`, hãy kiểm tra phần diff được thêm trước khi chia sẻ.
+- Kiểm tra rằng tệp chỉ ghi những quyết định thực sự đã được đưa ra.
+- Coi `Exact next actions` là các bước đề xuất. Chúng không cấp quyền, và agent
+  tiếp theo nên xác minh repository trước khi hành động.
 - Thao tác ghi tệp không cấp quyền Git staging, commit, push, publication,
   deployment, outreach, account mutation, spend hoặc truy cập mạng bên ngoài.
 - Handoff không chứng minh branch, provider, campaign hay repository state vẫn
@@ -166,27 +189,28 @@ thêm Engineer Kit rồi làm theo
 
 Một lần chạy hoàn tất nên cung cấp:
 
-- Một fenced Markdown block ngắn gọn trong response.
-- Cùng nội dung tại `plans/reports/handoff-YYYYMMDD-HHmm-<slug>.md`, hoặc ở vị
-  trí an toàn được duyệt riêng khi project không có thư mục `plans`.
-- Đủ mọi section bắt buộc, trạng thái verification cụ thể và source pointer.
+- Đường dẫn tuyệt đối của tệp và dòng tiếp tục trong phản hồi.
+- Một tệp tại `plans/handoffs/<YYYYMMDD-HHmm>-<slug>.md`, tại đường dẫn
+  `--output` của bạn, hoặc ở vị trí an toàn được duyệt riêng khi project không có
+  thư mục `plans`.
+- Đủ chín section, trạng thái verification cụ thể và source pointer.
 - Blocker cùng dependency chưa giải quyết được nêu rõ.
 - Secret, private URL, customer data và personal data đã được redact.
-- Prompt cuối cho agent mới yêu cầu đọc tệp được liệt kê và đối chiếu handoff
-  với trạng thái repository hiện tại.
 
-Mở tệp đã lưu và so sánh với block trong response. Sau đó review diff
-repository trước khi quyết định báo cáo có nên vào version control không.
+Mở tệp đã lưu và kiểm tra nội dung. Sau đó review diff repository trước khi quyết
+định handoff có nên vào version control không.
 
 ## Xử lý sự cố an toàn
 
 | Triệu chứng | Bước tiếp theo an toàn |
 | --- | --- |
 | Runtime không nhận diện `ak-handoff` | Xác nhận target và scope Marketing, khởi động lại runtime rồi làm theo [Runtime không tìm thấy Skill hoặc Agent](../../../troubleshooting/runtime-cannot-find-skill-or-agent). |
-| Không có thư mục `plans` | Không tự tạo vị trí global. Chọn và duyệt path báo cáo an toàn trong project. |
-| Handoff giống báo cáo Git status | Dừng và dùng `ak-watzup`, hoặc ghi rõ claim repository là trạng thái hội thoại chưa xác minh. |
-| Báo cáo chứa secret hoặc record riêng tư | Loại chúng trước khi lưu; chỉ giữ source pointer an toàn khi cần. |
-| Tệp đã lưu khác response | Coi tệp là chưa xác minh, đối chiếu nội dung và kiểm tra lại redaction. |
+| Không có thư mục `plans` | Không tự tạo vị trí global. Chọn và duyệt một đường dẫn an toàn trong project. |
+| Tệp đích đã tồn tại | Truyền `--force` để ghi đè, hoặc chọn đường dẫn `--output` khác. |
+| Skill từ chối task focus | Diễn đạt lại, bỏ giá trị trông như credential. |
+| Một section ghi `Not captured in this session` | Để agent tiếp theo thu thập bằng chứng đó trước khi hành động. |
+| Bạn cần báo cáo trạng thái cho người đọc | Dùng `ak-watzup`. |
+| Tệp chứa secret hoặc record riêng tư | Loại chúng trước khi có ai chia sẻ hoặc commit; chỉ giữ source pointer an toàn khi cần. |
 | Session tiếp theo thấy trạng thái đã cũ | Tin bằng chứng repository và provider hiện tại, sau đó cập nhật hoặc thay handoff thay vì làm theo instruction đã cũ. |
 
 Tiếp tục với [Tổng quan Marketing Kit](../../marketing) hoặc
