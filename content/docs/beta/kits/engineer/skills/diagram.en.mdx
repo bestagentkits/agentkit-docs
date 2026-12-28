@@ -225,6 +225,60 @@ npx -y -p @bestagentkits/render@0.3.0 node <ak-diagram-dir>/scripts/render-page.
 - The JSON summary lists `diagramErrors` and `themeProblems`. A failed panel keeps
   AK Render's structured fallback, so repair the IR and compile again.
 
-## Layout and motion
+## Understand layout and placement
 
-Describe topology and semantic roles; the compiler owns layered placement and orthogonal edge routing. Read the role legend to interpret nodes. The default finite entrance completes in under eight seconds; optional trace motion is also finite. Use Replay or `M` to replay, and reduced-motion preferences render the final frame directly. `--step` is an internal CSS custom property, not an `ak` CLI flag.
+Describe topology and roles; you never supply coordinates. The compiler places
+nodes in columns, orders them to reduce crossings, and routes edges at right
+angles around unrelated nodes. The same IR always produces the same geometry.
+To move something, change the field that controls it:
+
+| Archetype | Column | Row or grouping |
+| --- | --- | --- |
+| `architecture` | `layer` (0 to 10) when set, otherwise the longest path from the sources; unused numbers leave no empty column | Members of one boundary stay together inside a dashed frame |
+| `workflow` | Longest path along the transitions | `lane`, in the order you list the lanes |
+| `dataflow` | `order` of the node's `stage`; nodes without a stage go to a trailing **Processing** column | Ordered to reduce crossings inside the stage |
+| `lifecycle` | `initial` states open the diagram, then the longest path | Ordered to reduce crossings |
+| `sequence` | Participant order | One row per message, in message order |
+
+A cycle is drawn as a return route that loops back, so a retry or feedback edge
+does not push its target into a later column.
+
+In a sequence diagram, `sync-call` opens an activation bar that the next `return`
+closes. `return` and `async-signal` are dashed, and `error` uses the failure color.
+
+## Read the role legend
+
+Each role or kind maps to a visual family with its own color, icon, and legend
+entry. The legend lists only the families in the diagram. An unknown role is a
+compile error that names the allowed values.
+
+| Archetype | Role or kind → family |
+| --- | --- |
+| `architecture` | `frontend` → client; `backend` → service; `database`, `storage` → data; `auth` → security; `cache`, `queue`, `gateway`, `external`, and `worker` keep their names |
+| `workflow` | `start` → start; `action` → process; `decision` → decision; `wait` → waiting; `subprocess` → service; `terminal-success` → success; `terminal-failure` → failure |
+| `dataflow` | `source` → external; `store` → data; `sink` → queue; `consumer` → client; `transform`, `filter`, and `governance` keep their names |
+| `lifecycle` | `initial` → start; `active` → process; `waiting` → waiting; `terminal-success` → success; `failure-recoverable`, `failure-fatal`, `terminal-cancelled` → failure |
+
+Sequence participants use the same families, such as client, service, data, and
+gateway. In the output, each `.ak-node` element carries its family in `data-family`
+and the role or kind you wrote in `data-role`, which you can use to select nodes in an
+embedded SVG.
+
+## Control motion and replay
+
+- **Entrance.** Every typed diagram plays one entrance: nodes appear column by
+  column, then edges draw themselves.
+- **Trace.** Set `meta.animation` to `"trace"` to add one pass along every route
+  after the entrance.
+- **Limits.** Nothing loops, and the whole sequence ends in under eight seconds.
+- **Replay.** In the HTML reader, select **Replay** or press `M` to play it again.
+- **Reduced motion.** With `prefers-reduced-motion: reduce`, the final frame
+  appears directly.
+
+Motion is CSS only, so an exported SVG animates without the reader's script. The
+`--step` value in the output is an internal CSS custom property, not an `ak` CLI
+flag.
+
+The reader's other keys are `/` to search, `R` for the shortest route, `L` for the
+role lens, `F` for the full-window stage, `[` and `]` for guided chapters, and
+`Escape` to clear the focus.

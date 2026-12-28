@@ -216,6 +216,58 @@ npx -y -p @bestagentkits/render@0.3.0 node <ak-diagram-dir>/scripts/render-page.
 - JSON summary liệt kê `diagramErrors` và `themeProblems`. Panel bị lỗi giữ
   fallback có cấu trúc của AK Render, vì vậy hãy sửa IR rồi compile lại.
 
-## Layout và chuyển động
+## Hiểu layout và cách đặt node
 
-Mô tả topology và vai trò ngữ nghĩa; compiler bố trí theo lớp và định tuyến cạnh vuông góc. Đọc legend để hiểu vai trò node. Entrance mặc định hữu hạn, kết thúc dưới tám giây; trace tùy chọn cũng hữu hạn. Dùng Replay hoặc `M` để phát lại; reduced-motion hiển thị thẳng frame cuối. `--step` là CSS custom property nội bộ, không phải flag của CLI `ak`.
+Hãy mô tả topology và vai trò; bạn không bao giờ cung cấp tọa độ. Compiler đặt node
+theo cột, sắp thứ tự để giảm giao cắt và đi cạnh vuông góc vòng qua các node không
+liên quan. Cùng một IR luôn cho cùng geometry. Muốn dời một phần tử, hãy đổi trường
+điều khiển nó:
+
+| Archetype | Cột | Hàng hoặc nhóm |
+| --- | --- | --- |
+| `architecture` | `layer` (0 đến 10) nếu có, nếu không thì theo đường dài nhất từ các node nguồn; số không dùng tới không tạo cột trống | Các thành viên của một boundary nằm cạnh nhau trong khung nét đứt |
+| `workflow` | Đường dài nhất dọc theo các transition | `lane`, theo thứ tự bạn liệt kê |
+| `dataflow` | `order` của `stage` chứa node; node không có stage vào cột **Processing** ở cuối | Sắp thứ tự để giảm giao cắt trong stage |
+| `lifecycle` | State `initial` mở đầu diagram, sau đó theo đường dài nhất | Sắp thứ tự để giảm giao cắt |
+| `sequence` | Thứ tự participant | Mỗi message một hàng, theo thứ tự message |
+
+Chu trình được vẽ thành đường quay về, nên cạnh retry hoặc feedback không đẩy node
+đích sang cột phía sau.
+
+Trong sequence diagram, `sync-call` mở một activation bar và `return` kế tiếp đóng
+lại. `return` và `async-signal` có nét đứt, còn `error` dùng màu failure.
+
+## Đọc legend vai trò
+
+Mỗi role hoặc kind ứng với một nhóm hiển thị có màu, biểu tượng và mục legend riêng.
+Legend chỉ liệt kê các nhóm có trong diagram. Role không hợp lệ gây lỗi compile kèm
+danh sách giá trị được phép.
+
+| Archetype | Role hoặc kind → nhóm |
+| --- | --- |
+| `architecture` | `frontend` → client; `backend` → service; `database`, `storage` → data; `auth` → security; `cache`, `queue`, `gateway`, `external` và `worker` giữ nguyên tên |
+| `workflow` | `start` → start; `action` → process; `decision` → decision; `wait` → waiting; `subprocess` → service; `terminal-success` → success; `terminal-failure` → failure |
+| `dataflow` | `source` → external; `store` → data; `sink` → queue; `consumer` → client; `transform`, `filter` và `governance` giữ nguyên tên |
+| `lifecycle` | `initial` → start; `active` → process; `waiting` → waiting; `terminal-success` → success; `failure-recoverable`, `failure-fatal`, `terminal-cancelled` → failure |
+
+Participant của sequence dùng cùng các nhóm này, chẳng hạn client, service, data và
+gateway. Trong output, mỗi phần tử `.ak-node` mang nhóm trong `data-family` và role
+hoặc kind bạn đã viết trong `data-role`; bạn có thể dùng chúng để chọn node trong SVG đã nhúng.
+
+## Điều khiển chuyển động và phát lại
+
+- **Entrance.** Mỗi typed diagram phát một entrance: node hiện theo từng cột, sau đó
+  các cạnh tự vẽ.
+- **Trace.** Đặt `meta.animation` thành `"trace"` để thêm một lượt chạy dọc mọi route
+  sau entrance.
+- **Giới hạn.** Không có gì lặp vô hạn và toàn bộ chuỗi kết thúc dưới tám giây.
+- **Phát lại.** Trong HTML reader, chọn **Replay** hoặc nhấn `M` để phát lại.
+- **Giảm chuyển động.** Với `prefers-reduced-motion: reduce`, frame cuối hiện ngay.
+
+Chuyển động chỉ dùng CSS, nên SVG đã export vẫn chạy mà không cần script của reader.
+Giá trị `--step` trong output là CSS custom property nội bộ, không phải flag của CLI
+`ak`.
+
+Các phím khác của reader là `/` để tìm kiếm, `R` cho route ngắn nhất, `L` cho role
+lens, `F` cho chế độ toàn cửa sổ, `[` và `]` cho các chapter có hướng dẫn, và
+`Escape` để xóa focus.
