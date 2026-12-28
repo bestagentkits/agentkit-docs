@@ -85,7 +85,9 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // rises by the same amount.
     // Beta guides/swarm adds 13 files per locale (33_287 files); the budget
     // rises by the same 26.
-    fileCountBudget: 33_308,
+    // Beta engineer/skills/disk-cleanup adds 13 files per locale; the budget
+    // rises by the same 26.
+    fileCountBudget: 33_334,
     // Aggregate across the four locale/channel shards (recorded, not budgeted).
     searchBytes: 20_067_964,
     // Each shard is held to this budget on its own: a reader loads one shard.
@@ -100,8 +102,9 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // `ak subscriptions` reference pages, the `ak self-uninstall`,
     // `ak skills recover` and `ak skills prune-cache` pages,
     // kits/marketing/skills/page-cro, desktop-app/deploy, guides/swarm and the
-    // ten `ak decision` pages ahead of the next promotion.
-    searchPagesPerLocaleChannel: { stable: 619, beta: 650 },
+    // ten `ak decision` pages and engineer/skills/disk-cleanup ahead of the next
+    // promotion.
+    searchPagesPerLocaleChannel: { stable: 619, beta: 651 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.

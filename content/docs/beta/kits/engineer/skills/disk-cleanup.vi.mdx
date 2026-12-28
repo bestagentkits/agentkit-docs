@@ -1,0 +1,137 @@
+---
+title: Giải phóng ổ cứng với ak-disk-cleanup
+description: Xem trước thư mục dependency và build của các dự án không còn hoạt động, rồi chỉ xóa vĩnh viễn những thư mục bạn chọn.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
+
+Dùng `ak-disk-cleanup` khi ổ cứng đầy hoặc các dự án cũ vẫn giữ thư mục
+dependency và build lớn. Skill cho biết mỗi thư mục giải phóng bao nhiêu dung
+lượng và cách build lại, rồi chỉ xóa những thư mục bạn chọn.
+
+## Chọn ak-disk-cleanup cho dự án không còn hoạt động
+
+### Dùng ak-disk-cleanup khi
+
+- Các dự án nhiều tuần không ai đụng tới vẫn giữ `node_modules`, `target` hoặc
+  thư mục build của framework.
+- Bạn muốn xem dung lượng và lệnh build lại trước khi xóa bất cứ thứ gì.
+
+### Chọn workflow khác khi
+
+- Bạn muốn xóa Git worktree. Dùng [`ak-worktree`](./worktree).
+- Bạn muốn dọn cache hoặc thư mục tạm của một lượt chạy song song. Dùng
+  [`ak-orchestrate`](./orchestrate).
+- Bạn muốn giải phóng dữ liệu Docker, cache hệ thống, model AI hoặc file cá
+  nhân. Skill không đụng tới những thứ này.
+
+## Chuẩn bị máy
+
+- Hoàn thành [Làm quen](../../../getting-started/onboarding) và xác nhận Kit
+  chứa `ak-disk-cleanup` đã được cài cho runtime cùng scope đang dùng.
+- Dùng Linux hoặc macOS với Python 3.9 trở lên và Git 2.31 trở lên. Windows bị
+  từ chối vì script không kiểm tra được dự án nào đang được dùng.
+- Biết thư mục nào chứa các dự án của bạn. Skill từ chối thư mục home và thư mục
+  gốc của hệ thống file.
+
+## Chạy Skill
+
+<Tabs items={['Claude Code', 'Cursor', 'Codex']}>
+  <Tab value="Claude Code">
+
+```text
+/ak-disk-cleanup ~/projects --older-than 60
+```
+
+  </Tab>
+  <Tab value="Cursor">
+
+```text
+/ak-disk-cleanup ~/projects --older-than 60
+```
+
+  </Tab>
+  <Tab value="Codex">
+
+```text
+$ak-disk-cleanup ~/projects --older-than 60
+```
+
+  </Tab>
+</Tabs>
+
+| Đầu vào | Hành vi |
+| --- | --- |
+| `[projects-folder...]` | Một hoặc nhiều thư mục cần tìm |
+| `--older-than DAYS` | Số ngày tối thiểu không có hoạt động; mặc định là 30 |
+
+Skill tìm `node_modules`, `target`, `dist`, `build`, `.next`, `.nuxt`,
+`.svelte-kit` và `.turbo` nằm cạnh manifest phù hợp của dự án.
+
+## Hiểu quy trình
+
+1. **Skill cho xem trước.** Skill liệt kê từng thư mục kèm đường dẫn, dung lượng
+   giải phóng, số ngày không hoạt động và lệnh build lại. Chưa có gì bị xóa.
+2. **Skill giải thích những gì được giữ lại.** Các thư mục bị bỏ qua được tóm
+   tắt theo lý do.
+3. **Bạn chọn.** Yêu cầu chung chung như "dọn ổ cứng" không phải là lựa chọn.
+   Nếu bạn chưa trả lời, Skill dừng ở bước xem trước.
+4. **Skill kiểm tra lại rồi xóa.** Mỗi thư mục đã chọn được kiểm tra lại ngay
+   trước khi xóa.
+5. **Skill báo cáo.** Bạn nhận được dung lượng đã giải phóng và lý do của từng
+   thư mục bị bỏ qua hoặc xóa lỗi.
+
+Một thư mục được giữ lại khi có bất kỳ điều nào sau đây:
+
+- Git track một file bên trong, hoặc không ignore thư mục đó.
+- Manifest của dự án nằm cạnh nó không được Git track, ví dụ một thư viện bên
+  trong `vendor`.
+- Dự án có commit, chỉnh sửa hoặc lần cài đặt gần đây.
+- Một process hoặc container đang dùng nó.
+- Nó chứa Git repository hoặc mount point.
+- Nó đã bị thay thế sau bước xem trước.
+
+## Giữ quyền phê duyệt và an toàn ở bạn
+
+<Callout type="warn" title="Xóa là vĩnh viễn">
+  Thư mục đã xóa không vào thùng rác. Chúng chỉ có lại khi bạn chạy lệnh build
+  lại. `dist` và `build` có thể chứa file phát hành không build lại được giống
+  hệt, nên hãy giữ chúng trừ khi bạn chắc chắn.
+</Callout>
+
+Đọc hai cảnh báo trong bản xem trước rồi mới chọn:
+
+- **Một container nhìn thấy thư mục.** Kiểm tra xem container đó có phục vụ dự án
+  không.
+- **Có process không đọc được.** Process của người dùng khác chưa được kiểm tra
+  đầy đủ, nên hãy xác nhận không ai khác đang dùng dự án.
+
+Nếu script từ chối một thư mục, đừng tự tay xóa thư mục đó để né lời từ chối.
+
+## Xác minh kết quả
+
+- Chỉ những thư mục bạn chọn bị xóa.
+- Báo cáo nêu dung lượng đã giải phóng và liệt kê từng thư mục bị bỏ qua hoặc xóa
+  lỗi kèm lý do. Nếu việc xóa dừng giữa chừng, báo cáo cũng cho biết các file còn
+  lại nằm ở đâu.
+- Trước khi làm việc lại với dự án đã dọn, chạy lệnh build lại của nó.
+
+File hard link tới package store không được tính là dung lượng giải phóng, nên
+con số báo cáo có thể nhỏ hơn kích thước thư mục.
+
+## Xử lý sự cố hoặc tiếp tục
+
+| Triệu chứng | Bước tiếp theo an toàn |
+| --- | --- |
+| Skill từ chối thư mục | Truyền thư mục chứa các dự án, không phải thư mục home hay thư mục gốc của hệ thống file. |
+| Dự án cũ không có trong bản xem trước | Xem các lý do bỏ qua; dự án có thể vừa có hoạt động hoặc manifest chưa được track. |
+| Thư mục đã chọn bị bỏ qua | Nó đã thay đổi hoặc bắt đầu được dùng sau bước xem trước. Hãy xem trước lại. |
+| Skill dừng trước khi liệt kê thư mục | Không đọc được process, thư mục làm việc hoặc mount của container. Sửa nguyên nhân được báo; không né bước kiểm tra. |
+| Runtime không nhận diện Skill | Xác nhận target cùng scope, mở lại session, rồi làm theo [Runtime không tìm thấy Skill hoặc Agent](../../../troubleshooting/runtime-cannot-find-skill-or-agent). |
+
+## Biết các giới hạn hiện tại
+
+- Chỉ tìm được container khi lệnh `docker` có trong `PATH`.
+- Chỉ xét những tên thư mục đã liệt kê ở trên.
+- Build lại có thể cần mạng và đúng toolchain của dự án.
