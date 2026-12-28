@@ -63,8 +63,12 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Beta `ak self-uninstall`, `ak skills recover` and `ak skills prune-cache`
     // per locale (634 -> 637 Beta routes); the Linux fresh build is
     // 5_650_439_283 bytes, rounded up to the next 10 MB.
-    // Ten Beta `ak decision` reference pages per locale (641 -> 651 Beta
-    // source routes); allow ~9 MB per new route for the pages and shared nav.
+    // Beta desktop-app/deploy and kits/marketing/skills/page-cro per locale
+    // (637 -> 639 Beta routes); the Linux fresh build is 5_669_446_953 bytes,
+    // rounded up to the next 10 MB.
+    // Beta guides/review-page-conversions and ten `ak decision` reference pages
+    // per locale (639 -> 650 Beta routes); the Linux fresh build is
+    // 5_762_451_272 bytes, rounded up to the next 10 MB.
     outputBudgetBytes: 5_770_000_000,
     fileCount: 23_584,
     // Grows with the same per-route file allowance as the 485 -> 517 step.
@@ -72,7 +76,11 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // budget keeps the 1_087-file headroom dev had before it (30_609 / 31_696).
     // Those five Beta pages per locale add 130 files (32_689 -> 32_819); the
     // budget rises by the same 130 to keep the headroom unchanged.
-    // Ten Beta `ak decision` pages add 260 files at the same per-page allowance.
+    // Beta kits/marketing/skills/page-cro and desktop-app/deploy each add 13
+    // files per locale (32_975 files; budget 32_944 -> 32_996).
+    // Beta guides/review-page-conversions and ten `ak decision` pages add 13
+    // files per page and locale, 286 in total (32_975 -> 33_261); the budget
+    // rises by the same amount.
     fileCountBudget: 33_282,
     // Aggregate across the four locale/channel shards (recorded, not budgeted).
     searchBytes: 20_067_964,
