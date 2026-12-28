@@ -101,7 +101,8 @@ average agent steps. First require sufficient task-specific success. Then
 compare cost per first-attempt success and duration. Use raw cost for budget
 planning and steps to diagnose waste. Do not blend correlated metrics into one
 score. Missing fields stay unknown; there is no hardcoded ranking or automatic
-model switch.
+model switch. [Measure efficiency from outcomes](#measure-efficiency-from-outcomes)
+defines each metric.
 
 ### Optional local analyzers
 
@@ -136,6 +137,99 @@ model-based judging for a production implementation.
 6. **It checks quality.** Probe-based checks test factual recall, artifacts,
    continuation, and decision rationale instead of trusting token reduction
    alone.
+
+## Measure efficiency from outcomes
+
+### Keep four quantities apart
+
+A number from one row cannot stand in for another:
+
+| Quantity | What it counts | Use it to |
+| --- | --- | --- |
+| Context headroom | Verified context window minus the tokens the current request occupies | Decide whether the next step fits or a checkpoint is due |
+| Cumulative task tokens | Every token spent across calls, agents, and retries | Allocate a task budget |
+| Provider quota | A provider-specific rolling limit | Pace and schedule work |
+| Monetary cost | An invoice, or an estimate from dated prices | Compare spend |
+
+Compaction frees headroom but does not refund task tokens. Cached input still
+occupies the window even when it is billed differently.
+
+### Read the four model-selection metrics
+
+All four metrics use first attempts only. Retries are reported separately and
+never turn a failed first attempt into a success.
+
+| Metric | Definition | What to watch |
+| --- | --- | --- |
+| Average cost per task | Total first-attempt cost ÷ number of first attempts | Includes failed attempts |
+| Average task duration | Mean first-attempt duration | Wall-clock time and decode time are not interchangeable |
+| Estimated cost per successful first attempt | Total first-attempt cost ÷ number of first-attempt successes | Not the average cost of the successful runs, and not a forecast for retrying until success |
+| Average agent steps | Mean first-attempt steps | Shows loops and waste, not correctness |
+
+For example, three first attempts cost $0.20, $0.40, and $0.10, and the $0.40
+attempt fails. The average cost per task is $0.70 ÷ 3, about $0.23. The estimated
+cost per successful first attempt is $0.70 ÷ 2 = $0.35.
+
+Set a success floor for the task before you compare cost or speed. The floor is
+your policy: the Skill does not supply a default, and a cheap configuration below
+the floor is not a candidate.
+
+### Compare matched runs
+
+Two averages are comparable only when they describe the same work. Use the same
+task and trial IDs for each configuration, and record:
+
+- the model, reasoning effort, and harness;
+- the benchmark version, source, date, and run limits;
+- the definitions of success, duration, and step;
+- the currency, pricing source, and whether cache and tool costs are included.
+
+The benchmark aggregator refuses to compare runs whose recorded methodology
+differs. When the methodology matches, it recalculates every metric on the tasks
+and trials the configurations share and lists what it excluded. It returns a
+shortlist, not a winner, and never switches the model.
+
+### Read null as unknown
+
+`null` means the evidence is missing. It never means zero, safe, or passed.
+
+| Output | When it is `null` |
+| --- | --- |
+| A benchmark cost, duration, or step average | At least one first attempt lacks that value |
+| Estimated cost per successful first attempt | No first attempt succeeded, or a cost or success value is missing |
+| Context utilization | You did not supply a verified token limit |
+| `health_score`, `degradation_risk`, `poisoning_risk` | Always, in context analysis schema version 2 |
+| Compression `quality_score` | No external grades were supplied; `quality_status` is `ungraded` |
+
+Compression stays ungraded until you supply reviewed probes and a grade file. The
+grade file names the judge and carries hashes of the exact source, summary, and
+probes, so grades cannot be reused after any of them changes. Text overlap is
+not a grade: a summary that says "Do not keep TLS verification enabled" contains
+every word of the source "Keep TLS verification enabled" and means the opposite.
+
+### Trim output without losing the exit status
+
+In Bash, `command | tail` returns the status of `tail`, so a failed check can look
+successful. Prefer the runtime's own output limit when it keeps the exit status.
+Otherwise save the full log, show the end of it, and return the original status:
+
+```bash
+bash -c '
+  log=$(mktemp "${TMPDIR:-/tmp}/check.XXXXXX")
+  status=0
+  "$@" >"$log" 2>&1 || status=$?
+  tail -n 40 "$log"
+  printf "exit_code=%s full_log=%s\n" "$status" "$log"
+  exit "$status"
+' _ your-command --its-flag
+```
+
+If the last lines do not show the failure, search the saved log before you decide.
+Redact secrets before you share it, and delete it when you no longer need it.
+
+The Skill's own `references/model-selection.md`, `references/evaluation.md`,
+`references/context-compression.md`, and `references/session-protocol.md` hold the
+full input formats and rules.
 
 ## Keep context and credentials safe
 
