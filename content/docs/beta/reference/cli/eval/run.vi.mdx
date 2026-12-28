@@ -10,6 +10,150 @@ measurement và xóa workspace tạm. Workspace isolation không phải OS sandb
 
 Dùng `ak eval run` với đối số và tùy chọn dưới đây. Phần help nguyên bản giữ nguyên thuật ngữ, cú pháp, tác động và điều kiện thực thi của CLI để đối chiếu chính xác.
 
+## So sánh hai biến thể
+
+Một suite chạy bản gốc (baseline) và bản ứng viên (candidate) trên cùng các tác
+vụ, rồi một bộ chấm riêng kiểm tra từng kết quả. Dùng suite để kiểm chứng một
+thay đổi, ví dụ một bản sửa đổi Skill. Hãy bật
+[thu thập cục bộ](../insights/index#chọn-điều-bạn-cho-phép) trước; nếu chưa bật,
+lệnh từ chối chạy.
+
+Ví dụ này không gọi model, nên bạn xem được toàn bộ quy trình mà không tốn phí.
+Tạo thư mục `fixture` chứa `answer.txt` với nội dung `todo`, rồi thêm hai tệp sau
+bên cạnh thư mục đó:
+
+```json title="suite.json"
+{
+  "schemaVersion": 1,
+  "id": "answer-suite",
+  "revision": "1",
+  "track": "common-capability",
+  "trials": 3,
+  "tasks": [
+    {
+      "id": "write-done",
+      "type": "edit",
+      "cohort": "answers",
+      "split": "regression",
+      "fixture": "fixture",
+      "prompt": "Replace the text in answer.txt with done.",
+      "grader": ["node", "grade.mjs"],
+      "timeoutSeconds": 60,
+      "costBudgetMicros": null
+    }
+  ],
+  "variants": [
+    {
+      "id": "baseline",
+      "command": ["node", "-e", "0"],
+      "runtime": "codex",
+      "agent": { "id": "main" },
+      "skills": [],
+      "harnessRevision": ""
+    },
+    {
+      "id": "candidate",
+      "command": ["node", "-e", "require('fs').writeFileSync('answer.txt', 'done')"],
+      "runtime": "codex",
+      "agent": { "id": "main" },
+      "skills": [],
+      "harnessRevision": ""
+    }
+  ]
+}
+```
+
+```js title="grade.mjs"
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const file = join(process.env.AK_EVAL_WORKSPACE, 'answer.txt');
+process.exit(readFileSync(file, 'utf8').trim() === 'done' ? 0 : 1);
+```
+
+```bash
+ak eval run suite.json --json
+ak insights compare --experiment <experiment-id> --baseline baseline --candidate candidate --json
+```
+
+Lấy ID của thử nghiệm từ output của lệnh đầu. Output đó báo 6 lượt thử hoàn tất,
+trong đó 3 lượt thất bại vì bản gốc giữ nguyên nội dung. Lượt thử thất bại không
+làm đổi mã thoát, vì vậy hãy đọc số `failed`. Khi thử nghiệm thật, thay mỗi
+`command` bằng lệnh khởi động runtime của bạn.
+
+## Biết một lượt thử làm gì
+
+1. AgentKit sao chép fixture vào một workspace tạm mới. Tệp gốc của bạn không
+   thay đổi.
+2. Lệnh của biến thể chạy trong workspace đó và nhận `prompt` của tác vụ qua
+   standard input. Output của lệnh bị bỏ đi.
+3. Bộ chấm chạy từ thư mục của suite và lấy đường dẫn workspace trong
+   `AK_EVAL_WORKSPACE`. Mã thoát `0` nghĩa là chấp nhận kết quả; mã khác nghĩa là
+   từ chối. Bộ chấm hết thời gian thì không có kết luận.
+4. Workspace tạm bị xóa.
+
+Mỗi lượt thử còn có thư mục home rỗng và runtime home rỗng, nên thông tin đăng
+nhập hoặc Skill lưu trong home của bạn không có ở đó. Các biến môi trường khác,
+gồm cả khóa của provider, vẫn được truyền vào. Cách ly này không phải sandbox bảo
+mật: chỉ chạy suite bạn tin tưởng.
+
+| Trường của suite | Giới hạn |
+| --- | --- |
+| `trials` | 1 đến 100 |
+| `tasks` và `variants` | Tối đa 1.000 tác vụ và 2 đến 20 biến thể, tổng cộng không quá 10.000 lượt thử |
+| `timeoutSeconds` | 1 đến 3.600, áp dụng riêng cho biến thể và bộ chấm |
+| `fixture` | Tối đa 64 MiB và 10.000 tệp, không có symbolic link. Các thư mục `.git`, `node_modules`, `.agentkit`, `.codex` và `.claude` bên trong không được sao chép. |
+
+`requestedModel` chỉ ghi điều bạn yêu cầu. Để báo model, token và chi phí thực
+tế, biến thể có thể ghi chúng vào tệp có đường dẫn trong `AK_EVAL_RECEIPT`:
+
+```json
+{
+  "model": "actual-model",
+  "provider": "example",
+  "usage": { "input": 1200, "output": 300, "cacheRead": 0, "cacheWrite": 0, "reasoning": 0 },
+  "cost": { "micros": 4200, "currency": "USD", "kind": "billed" }
+}
+```
+
+Nếu không có tệp đó, các giá trị này vẫn là chưa biết.
+
+## Đọc kết quả so sánh
+
+Các lượt thử lặp lại được tính trung bình trong từng tác vụ, nên thêm lượt thử
+không có nghĩa là thêm tác vụ. Hai biến thể chỉ được so sánh ở những tác vụ mà cả
+hai có cùng lượt thử và đều có kết luận; `unpairedTasks` đếm phần còn lại.
+
+| `conclusion` | Ý nghĩa |
+| --- | --- |
+| `candidate-quality-improvement` | Toàn bộ khoảng 95% nằm trên 0. |
+| `candidate-quality-regression` | Toàn bộ khoảng 95% nằm dưới 0. |
+| `no-clear-quality-difference` | Khoảng này chứa 0. Điều đó không chứng minh hai biến thể ngang nhau. |
+| `configuration-drift` | Một biến thể đã chạy với nhiều hơn một cấu hình. Hãy cố định cấu hình rồi chạy lại. |
+| `insufficient-evidence` | Không ghép cặp được tác vụ nào. |
+
+Khoảng này được tính thận trọng, nên suite nhỏ hiếm khi đi đến kết luận. Kể cả
+khi bản ứng viên đạt mọi tác vụ và bản gốc không đạt tác vụ nào, bạn vẫn cần ít
+nhất 8 tác vụ ghép cặp. Với mức tăng trung bình 50 điểm phần trăm, hãy chuẩn bị
+khoảng 30 tác vụ. Vì vậy ví dụ một tác vụ ở trên kết thúc bằng
+`no-clear-quality-difference`.
+
+## Giữ lại một phần để kiểm tra
+
+Đặt `split` cho từng tác vụ. Dùng các tác vụ `regression` trong lúc cải thiện bản
+ứng viên, và để riêng các tác vụ `holdout` cho đến khi bản đó hoàn chỉnh. Nếu chỉ
+nhóm `regression` tăng, có thể bạn đã chỉnh bản ứng viên cho khớp với đúng các
+tác vụ đó.
+
+Tên split được nối vào `cohort` của tác vụ, nên bạn so sánh được từng nhóm:
+
+```bash
+ak insights compare --experiment <experiment-id> --baseline baseline --candidate candidate --cohort answers-holdout --json
+```
+
+Hãy chọn cặp cần so sánh trước khi xem kết quả. Nếu bạn thử nhiều cặp, hãy xác
+nhận cặp tốt nhất bằng một lần chạy mới.
+
 ## Contract và help của lệnh
 
 Execute repeated isolated evaluation trials
