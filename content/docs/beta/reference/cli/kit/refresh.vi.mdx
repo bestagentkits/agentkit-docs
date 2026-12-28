@@ -126,11 +126,11 @@ Lệnh retry lặp lại scope cùng các tuỳ chọn `--channel`, `--version`,
 `--registry-url`, `--no-backup`, `--switch-to-plugin` và `--yes` của lần chạy
 gốc. Hãy chạy nó sau khi đã xử lý lỗi được báo.
 
-Cửa sổ cập nhật có thể khác nhau giữa các runtime. Khi không có `--version`,
-runtime bị registry từ chối với `renewal_required` được báo là skipped kèm link
-gia hạn và giữ nguyên phiên bản đã cài. Riêng lần bỏ qua này không làm lệnh thất
-bại. Lệnh thoát với mã `15` khi không runtime nào được refresh, không runtime nào
-lỗi và có ít nhất một runtime bị từ chối vì cần gia hạn.
+Cửa sổ cập nhật có thể khác nhau giữa các runtime. Khi không có `--version` và
+registry từ chối một trong các lượt này với `renewal_required`, AgentKit thử phiên
+bản mới nhất mà cửa sổ của bạn bao gồm, nếu registry nêu một phiên bản không cũ hơn
+bản đã cài. Nếu không có phiên bản như vậy, runtime đó được báo là skipped và giữ
+nguyên phiên bản đã cài. Phần tóm tắt hiển thị link gia hạn khi có.
 
 Từ AgentKit CLI `v3.5.0-beta.15`, Kit được cài dưới dạng plugin Codex, Grok Build
 hoặc Oh My Pi, hoặc dưới dạng bundle DeepSeek Harness, cũng bị bỏ qua khi không
@@ -144,7 +144,17 @@ qua này; xem [đầu ra của lệnh đó](../update#đầu-ra-và-luồng).
 Từ chối preview của một runtime sẽ dừng vòng lặp: runtime đó được báo là
 `declined` và các runtime sau là `not_attempted`. Interrupt cũng đánh dấu các
 runtime còn lại là `not_attempted`. Runtime đã refresh xong vẫn giữ kết quả.
-Refresh từ nguồn `--local` tường minh không dùng các lượt theo từng runtime này.
+
+Các trạng thái này quyết định mã thoát. Mã là `1` nếu có runtime `declined`,
+`not_attempted` hoặc `failed`. Nếu không, mã là `15` khi không runtime nào
+`refreshed` và có ít nhất một runtime `skipped` với `renewal_required`, hoặc `1`
+khi mọi runtime đều `skipped` với `runtime_cli_unavailable`. Trong mọi trường hợp
+khác, mã là `0`, kể cả khi có runtime bị bỏ qua. Với `--json`, hãy đọc
+`data.targets[]` trong kết quả để biết trạng thái và lý do của từng runtime.
+
+Với nguồn `--local` tường minh, nhiều runtime cũng có thể được refresh cùng nhau
+trong một lượt duy nhất. `kind` của kết quả JSON cho biết cách đã chạy:
+`kit.refresh` là mỗi runtime một lượt, `kit.init` là một lượt duy nhất.
 
 ## Ví dụ
 
@@ -232,12 +242,12 @@ dẫn. `--verbose` có thể lộ lỗi gốc thô; hãy kiểm tra trước khi
 | Mã | Ý nghĩa |
 | --- | --- |
 | `0` | Route đã chọn được đồng bộ thành công. |
-| `1` | Lỗi validation, nguồn, xác thực, entitlement, mode, ownership, emission, snapshot, ghi dữ liệu hoặc từ chối trên TTY. Runtime hiện cũng dùng `1` cho phần lớn lỗi không tìm thấy Kit cục bộ và target không an toàn. Trong refresh theo từng runtime, `1` nghĩa là ít nhất một runtime lỗi hoặc chưa chạy, kể cả khi runtime khác đã refresh, hoặc mọi runtime đều bị bỏ qua với `runtime_cli_unavailable`. |
+| `1` | Lỗi validation, nguồn, xác thực, entitlement, mode, ownership, emission, snapshot, ghi dữ liệu hoặc từ chối trên TTY. Runtime hiện cũng dùng `1` cho phần lớn lỗi không tìm thấy Kit cục bộ và target không an toàn. Khi refresh chạy mỗi runtime một lượt (`kind=kit.refresh`), `1` nghĩa là có runtime `declined`, `not_attempted` hoặc `failed`, hoặc mọi runtime đều `skipped` với `runtime_cli_unavailable`. |
 | `2` | Cobra từ chối cờ, argument hoặc tổ hợp cờ. |
 | `3` | Đường huỷ hoặc interrupt dùng chung trả về trạng thái huỷ. |
 | `4` | Một thao tác vòng đời Kit khác đang giữ khoá. |
 | `6` | Không phát hiện target đã cài trong scope đã chọn, hoặc route project trỏ vào bản cài cấp người dùng. Khi bật `AGENTKIT_SKILL_STORE=1`, bước preflight alias skill cũng có thể từ chối thay đổi trước khi ghi bất cứ thứ gì, với `skill.alias_collision`, `ownership.modified` hoặc `target.link_refused`. Với `skill.alias_collision` giữa các Kit đã cài, hãy refresh chúng cùng lúc bằng `ak update`; xem [Skill dùng chung giữa các Kit](../../../guides/upgrading-to-v3#skill-dùng-chung-giữa-các-kit). |
-| `15` | Không có gì được ghi vì cửa sổ cập nhật của Kit không bao gồm bản phát hành (`renewal_required`). **Refresh một runtime duy nhất:** `--version` được yêu cầu nằm ngoài cửa sổ. Với `--json`, error envelope trên stderr có `error_code` là `renewal_required`, và `updates` gồm `kit_id`, `latest_entitled_version`, `updates_through` và `renew_url`. **Refresh theo từng runtime (`kind=kit.refresh`):** khi không có `--version`, không runtime nào được refresh, không runtime nào lỗi và có ít nhất một runtime bị từ chối vì cần gia hạn. Với `--json`, hãy đọc `data.targets[]` trên stdout; không có error envelope. Khi có `--version`, runtime bị từ chối có trạng thái `failed` và lệnh thoát với mã `1`. |
+| `15` | Không có gì được refresh vì registry từ chối một bản phát hành mà cửa sổ cập nhật của Kit không bao gồm (`renewal_required`). **Mỗi runtime một lượt (`kind=kit.refresh`):** không runtime nào `refreshed`, `declined`, `not_attempted` hoặc `failed`, và có ít nhất một runtime `skipped` với `renewal_required`. Với `--json`, hãy đọc `data.targets[]` trên stdout; không có thêm error envelope. **Một lượt duy nhất:** `--version` được yêu cầu nằm ngoài cửa sổ, hoặc bạn không truyền `--version` và không cài được phiên bản nào trong cửa sổ để thay thế. Với `--json`, error envelope trên stderr có `error_code` là `renewal_required`. Object `updates` trong đó có thể gồm `kit_id`, `latest_entitled_version`, `updates_through`, `renew_url` và `founder_legacy`; mỗi trường đều là tuỳ chọn. |
 
 Phần help dành mã `5` cho Kit cục bộ không tồn tại và mô tả mã `6` rộng hơn,
 nhưng chỉ đường không phát hiện target, lỗi từ chối route cấp người dùng và lỗi preflight alias skill được
