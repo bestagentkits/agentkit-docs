@@ -42,6 +42,51 @@ You can still opt out explicitly:
   `AK_TELEMETRY_DISABLED` to `1`, `true`, `yes`, or `on`. Any one of them keeps
   both tiers off, whatever a saved preference says.
 
+## Empty values
+
+An empty value is usually an unset shell variable, so `ak` refuses it where it
+would decide what to write, grant, run, or remove:
+
+```bash
+ak kit uninstall engineer --target "$TARGET"   # TARGET is not set
+```
+
+- An empty flag exits `2` with `remediation.reason` `cli.empty_flag`.
+- An empty path or name argument that names something to change exits `2` with
+  `cli.empty_argument`. To use the current directory, pass `.` or leave the
+  argument out where it is optional.
+- An empty filter on a read-only command, such as `ak plan search` or
+  `ak journal list`, works as if you had left the flag out. The command warns on
+  stderr and continues; `--json` and `--quiet` hide the warning. A value that is
+  only spaces is refused with exit `2`.
+- Free-text flags, and flags whose help says that an empty value clears the
+  field, still accept one. For example, `ak plan update <id> --branch ""` clears
+  the branch.
+
+Some commands check a name in their own way, so an empty name can also exit with
+that command's not-found or failure code.
+
+## Arguments
+
+A command that takes no arguments exits `1` when you pass one, and names the
+command to run instead. `ak gui` and `ak content schedule daemon` warn, ignore
+the extra argument, and continue.
+
+## Prompts, cancel, and interrupt
+
+- **Confirmations need Enter.** An answer that ends before Enter, such as
+  `printf y | ak ...`, declines. Send `y` and a newline, or use `--yes`.
+- **Data needs no newline.** A key or code piped on stdin is read to its end,
+  with or without a final newline.
+- **Ctrl-C ends every prompt.** The command exits with the code it declares for
+  a cancel or a decline, or with its ordinary failure code when it declares none.
+  No single code means "interrupted".
+- **Esc cancels** the forms of `ak setup`, `ak onboard`, and `ak feedback`. While
+  a list filter is open or applied, Esc first closes or clears the filter.
+
+An interrupt after work has started does not undo what is already written. Read
+the message for the state it reports, then check before you retry.
+
 ## Output modes
 
 | Mode | Behavior |
@@ -176,12 +221,14 @@ return. Read them from the command's help (**Exit status**) or from
 | `1` | command failure |
 | `2` | invalid flags or arguments |
 
-Flag parse errors exit `2`. Positional argument-count errors and unknown
-commands currently exit `1`.
+Flag parse errors, invalid flag values, and refused flag combinations exit `2`.
+A wrong number of arguments and an unknown command exit `1`.
 
 Codes `3` and above are command-specific, and the same number can mean
 different things on different commands. A command page's **Exit codes** section
 lists only those: `3` is user cancel on `ak recover`, `ak backups restore`,
-`ak setup`, and `ak onboard`, but reports a completed preview on the
-`ak analytics` subcommands and `ak content-search delete`. Consult the selected command's declared codes
-instead of applying one table everywhere.
+`ak setup`, and `ak onboard`. On the `ak analytics` subcommands it means that
+nothing was applied: a preview without `--yes`, or a declined or interrupted
+confirmation. On `ak content-search delete` it reports a completed preview.
+Consult the selected command's declared codes instead of applying one table
+everywhere.

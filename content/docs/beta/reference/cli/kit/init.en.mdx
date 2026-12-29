@@ -136,7 +136,7 @@ a Windows directory junction. AgentKit uses that canonical path for commands,
 writes, rollback, and ownership. Linked parents and leaves that resolve to any
 other target are rejected.
 
-`portable` is export-only. `--target portable` without `--out` exits `1` before
+`portable` is export-only. `--target portable` without `--out` exits `2` before
 preview, confirmation, source resolution, lifecycle preflight, or disk writes:
 
 ```text
@@ -176,7 +176,8 @@ On an interactive TTY, install mode prints a destination preview and asks
   `--fresh` is the exception: a scripted run without `--yes` stops with exit `3`.
 </Callout>
 
-A TTY decline currently exits `1`, not `3`. Build and export routes do not show
+A TTY decline exits `1`, not `3`, and so does Ctrl-C at the prompt. An answer
+that ends before Enter counts as a decline. Build and export routes do not show
 the install preview because they write to the selected output directory rather
 than an install destination.
 
@@ -413,15 +414,13 @@ and URL query strings are redacted while paths remain visible.
 | Exit | Meaning | What to do |
 | --- | --- | --- |
 | `0` | The selected build or install completed. | Verify the reported target, scope, mode, files, and warnings. |
-| `1` | A runtime, validation, authentication, entitlement, source, emission, or write error occurred, or the command was interrupted (Ctrl-C or SIGTERM). A TTY decline, a kit missing from the local kit directory, and a global Pi install into a profile that is not empty also exit `1`. A wrong `--target` or `--channel` value, a wrong number of arguments, and other refused combinations such as `--out` without `--build-only` or `--switch-to-plugin` with `--build-only` also exit `1`. | Read the error and recovery fields before retrying. |
-| `2` | An unknown or unparsable flag; a few refused flag combinations, such as `--fresh` with `--force`, `--accept-risks` without `--fresh`, or `--beta` with `--channel stable`; on Windows, a drive-relative `--out` path; an OpenCode plugin install over a plugin folder whose install record is gone; or a Codex plugin install refused before any write because the Codex CLI cannot run. | Correct the route or selection flags, or make the Codex CLI available. For the OpenCode case, follow the error message: it names the folder to delete and the command to run next. |
+| `1` | A runtime, validation, authentication, entitlement, source, emission, or write error occurred, or the command was interrupted (Ctrl-C or SIGTERM). A TTY decline, a wrong number of arguments, and a global Pi install into a profile that is not empty also exit `1`. | Read the error and recovery fields before retrying. |
+| `2` | An unknown or unparsable flag, or an empty flag value; a wrong `--target` or `--channel` value, or an unknown Skill name; a refused flag combination, such as `--fresh` with `--force`, `--accept-risks` without `--fresh`, `--beta` with `--channel stable`, `--out` without `--build-only`, `--switch-to-plugin` with `--build-only`, or `--target portable` without `--out`; on Windows, a drive-relative `--out` path; an OpenCode plugin install over a plugin folder whose install record is gone; or a Codex plugin install refused before any write because the Codex CLI cannot run. | Correct the route or selection flags, or make the Codex CLI available. For the OpenCode case, follow the error message: it names the folder to delete and the command to run next. |
 | `3` | A `--fresh` reset was not run because it needs confirmation or acceptance of listed risks. | Review the plan and run the printed command. |
 | `4` | Another AgentKit kit lifecycle operation holds the mutation lock. | Let it finish, then retry after a few seconds. |
+| `5` | The Kit was not found in the registry or the selected source, or the local kits directory does not exist. | Check the Kit name with `ak kit list-kits`, or correct `--kits-dir`. |
 | `6` | The target already exists and cannot be replaced without `--force`, or the project route resolves to the user-level install. With `AGENTKIT_SKILL_STORE=1`, the skill alias preflight can also refuse the change before anything is written, with `skill.alias_collision`, `ownership.modified`, or `target.link_refused`. For `skill.alias_collision` between installed Kits, refresh them together with `ak update`; see [Shared skills across kits](../../../guides/upgrading-to-v3#shared-skills-across-kits). | Verify ownership and route; use `--force` only after reviewing the bounded overwrite. For a user-level route, re-run with `--global` or from another project directory. |
 | `15` | The requested `--version` is outside the kit's update window (`renewal_required`). Nothing is written. With `--json`, `error_code` is `renewal_required` and `updates` carries `kit_id`, `latest_entitled_version`, `updates_through`, and `renew_url`. | Run `ak licenses`, renew at the link, or rerun without `--version` to install the newest covered version. |
-
-Command help lists `5` for a missing kit, but this command exits `1` for it, so
-do not branch on `5`.
 
 Exit meanings are command-local. In particular, do not interpret the TTY
 decline as the shared exit `3` promise.

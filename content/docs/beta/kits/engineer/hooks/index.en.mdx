@@ -30,7 +30,7 @@ The active graph is organized around outcomes rather than package file count:
 | Event | What you can observe |
 | --- | --- |
 | `PreToolUse` | Provides naming guidance for new files, checks sensitive-file access, stops overly broad or ignored-path scouting when the request falls outside the supported boundary, checks how much content a read, search, or shell command can return, and substitutes `${secret:NAME}` references in shell commands and fetch URLs. A check may allow the request, return guidance, or ask for approval. |
-| `PostToolUse` | Keeps plan formatting coherent after edits and writes, refreshes task/session state after supported task operations, updates usage state after tool activity, and records bounded tool-activity totals for the agent behavior linter. After `Bash` and `PowerShell` calls it can add a [host pressure reminder](#host-pressure-reminder). |
+| `PostToolUse` | Keeps plan formatting coherent after edits and writes, refreshes task/session state after supported task operations, updates usage state after tool activity, and records bounded tool-activity totals for the agent behavior linter. On Claude Code, the linter also runs after a failed `Bash` call. After `Bash` and `PowerShell` calls it can add a [host pressure reminder](#host-pressure-reminder). |
 | `PreCompact` | Captures enough workflow orientation to continue after context compaction and notes the compaction for the agent behavior linter. |
 | `SessionStart` | Initializes project and session context for the new session, and refreshes this project's background-auto-update liveness marker. Once per calendar day, the first session to start also deletes entries older than 30 days from Claude Code's `file-history`, `shell-snapshots`, and `todos` folders and from Codex `sessions`; set `AGENTKIT_STORAGE_GC_DRY_RUN=1` to report what it would delete without deleting. A failed sweep is logged and never blocks the session. When skill self-improvement is on, a Claude Code, Codex, or Oh My Pi session can also start with one `agentkit self-improve:` line naming Skills worth an `ak-dogfood` review; it is a suggestion to offer, not an instruction. |
 | `SubagentStart` | Initializes subagent state and supplies the relevant team context. |
@@ -71,10 +71,12 @@ preferences](../../../guides/managing-hook-preferences).
 
 ### Agent behavior linter
 
-The `agent-behavior-linter` Hook runs on `PostToolUse`, `PreCompact`, and
-`Stop` (matcher `*`). It is deliberately never registered on `PreToolUse`, the
-only event that can deny a tool call, so non-blocking observation is enforced
-by structure; every exit path prints `{"continue": true}`.
+The `agent-behavior-linter` Hook runs on `PostToolUse`, `PreCompact`, and `Stop`
+(matcher `*`). On Claude Code it also runs on `PostToolUseFailure` for `Bash`,
+so it sees commands that failed; it ignores calls you interrupted. It is
+deliberately never registered on `PreToolUse`, the only event that can deny a
+tool call, so non-blocking observation is enforced by structure; every exit path
+prints `{"continue": true}`.
 
 On `PreCompact`, the Hook records the compaction and clears its tracked
 file-read, command-failure, and search maps, so reads from before a compaction
@@ -88,18 +90,18 @@ report.
 | Detector | Severity | Trigger condition |
 | --- | --- | --- |
 | `repeated-unchanged-read` | `medium` | Same project file read 3 or more times with unchanged modification time and size, and every read covering the same single region. A file edited in the session is skipped; the count restarts when the file changes on disk or after compaction. |
-| `deterministic-retry` | `medium` | Same local deterministic command fails 2 or more times with the same normalized first-line error signature and no file edit between attempts. Network-bound commands and subcommands (such as `gh`, `curl`, `git fetch`/`push`, `npm install`, `go get`, and `docker pull`) are excluded. |
+| `deterministic-retry` | `medium` | Same local deterministic command fails 2 or more times with the same normalized first-line error signature and no file edit between attempts. A command line is excluded when any command in it depends on the network (such as `gh`, `curl`, `git fetch`/`push`, `npm install`, `go get`, and `docker pull`) or cannot be judged (such as a nested shell, a loop, or a command substitution). Not available on Codex, which does not report whether a shell command failed. |
 | `broad-search-without-narrowing` | `low` | 4 or more broad searches in the session with no narrowed subdirectory search, and at least 2 broad searches targeting the same root. A single top-level folder given as a relative path (`rg foo src`) still counts as broad; `rg foo src/lib` counts as narrowed. |
-| `low-yield-tool-output` | `low` | More than 200 KB of accumulated tool output with no write through `Write`, `Edit`, `MultiEdit`, or `NotebookEdit` (such a write to a plan or report counts as yield). |
+| `low-yield-tool-output` | `low` | More than 200 KB of accumulated tool output with no write through `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, or `apply_patch` (such a write to a plan or report counts as yield). |
 | `oversized-verification-for-docs-only-change` | `low` | A repository-wide test suite (such as `go test ./...`, bare `pnpm`/`npm`/`yarn`/`bun test`, `turbo run test`, `vitest run`, or full preflight) ran in the session, and every project file edit still on record at `Stop` is documentation (`.md`, `.mdx`, `.txt`, `.rst`, or under `docs/` or `plans/`). |
 
-For the linter, an edit is a write through the `Write`, `Edit`, `MultiEdit`,
-or `NotebookEdit` tool. A file changed by a shell command such as `sed -i`, or
-through a separate patch tool, is not counted as an edit. The
-documentation-only check compares what is on record at `Stop`, not at the
-moment the suite ran: a suite that ran before the documentation edit is also
-flagged, code edits from before a compaction are no longer on record, and only
-edits to project files are tracked.
+For the linter, an edit is a write through the `Write`, `Edit`, `MultiEdit`, or
+`NotebookEdit` tool, or a Codex `apply_patch` call, which counts for every file
+the patch names. A file changed by a shell command such as `sed -i` is not
+counted as an edit. The documentation-only check compares what is on record at
+`Stop`, not at the moment the suite ran: a suite that ran before the
+documentation edit is also flagged, code edits from before a compaction are no
+longer on record, and only edits to project files are tracked.
 
 The linter writes nothing into the repository and keeps bounded aggregates in
 private per-session state:
@@ -112,21 +114,23 @@ private per-session state:
   hash of the command, the executable name, the attempt count, a hash of the
   normalized first stderr line, retry flags, and a timestamp; for the latest
   full test suite, the executable name, command hash, and timestamp;
-- for the newest 200 searches: the search root (a project-relative path, or a
-  truncated hash plus extension when it is outside the project), the tool
+- for the newest 200 searches: the search root (a project-relative path, `.`, or
+  a truncated hash, with the file extension kept for a `Grep` or `Glob` path
+  outside the project), the tool
   name, the broad/narrow verdict, and a timestamp;
 - the first 32 findings.
 
 It does not store file contents, tool output text, prompt text, command text,
-or absolute paths outside the project root. The patterns passed to `Grep` and
-`Glob` are not stored. For a shell search, the linter infers the root from the
-command's arguments, so in some forms (such as `fd <pattern>` or
-`rg "two words"`) the search word itself is recorded as the root.
+patch content, search patterns, or absolute paths outside the project root. For
+a shell search, the root is stored as text only when it is a plain path that
+exists inside the project. A path that does not exist or is outside the project
+is stored as a hash, and a root the linter cannot read clearly from the command
+is stored as `.`.
 
-The Hook is projected without narrowing on Claude Code and Codex, and is
-admitted to the Pi reviewed Hook allowlist on `PostToolUse`, `PreCompact`, and
-`Stop` with `failureMode: open` (never on `PreToolUse`), so an unexpected Hook
-error cannot fail or block a tool call.
+The Hook keeps its `PostToolUse`, `PreCompact`, and `Stop` registrations on
+Claude Code and Codex, and is admitted to the Pi reviewed Hook allowlist on
+`PostToolUse`, `PreCompact`, and `Stop` with `failureMode: open` (never on
+`PreToolUse`), so an unexpected Hook error cannot fail or block a tool call.
 
 ## Sensitive-file approval
 
@@ -399,8 +403,10 @@ one fully dropped group and four narrowed matchers:
   `secrets-inject.cjs` active for Bash.
 
 The `agent-behavior-linter.cjs` registrations on `PostToolUse`, `PreCompact`,
-and `Stop` are projected without narrowing. Codex also receives a `SessionEnd`
-group that runs `session-heartbeat.cjs` and `self-improve-recorder.cjs`.
+and `Stop` are projected without narrowing. Codex has no failed-call event and
+does not report whether a shell command failed, so the linter cannot detect
+repeated failures there. Codex also receives a `SessionEnd` group that runs
+`session-heartbeat.cjs` and `self-improve-recorder.cjs`.
 
 A drop or narrow does not make installation fail. Human output lists them under
 **Hook groups not projected** and **Hook matchers narrowed
