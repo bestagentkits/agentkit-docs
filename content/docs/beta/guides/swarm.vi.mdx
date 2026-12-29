@@ -1,6 +1,6 @@
 ---
 title: Giao việc cho AgentKit Swarm
-description: Giao nhiều issue hoặc nhiều việc nghiên cứu cho AgentKit Swarm qua MCP gateway, giới hạn số việc một run nhận, đọc cảnh báo trùng file, giới hạn chi tiêu cho run do GitHub khởi động, và bật Skill hoặc tool kết nối chỉ đọc khi gateway hỗ trợ.
+description: Giao nhiều issue hoặc nhiều việc nghiên cứu cho AgentKit Swarm qua MCP gateway, theo dõi phiên và điều hướng agent, đọc tin nhắn giữa các việc liên kết và nguồn nghiên cứu, sửa check lỗi trên draft pull request, giới hạn số việc và chi tiêu cho run do GitHub khởi động, và bật Skill hoặc tool kết nối chỉ đọc khi gateway hỗ trợ.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
@@ -64,6 +64,85 @@ sau khi chờ sẽ đếm lại từ đầu. Kết quả cho bạn biết bướ
 
 Nếu một việc đã sẵn sàng bắt đầu, hoặc đang chờ ngân sách, trong 30 phút, nhật ký hoạt động
 của run sẽ báo một lần việc đó đang chờ gì. Ngoài ra không có gì thay đổi.
+
+## Theo dõi phiên và điều hướng agent
+
+Mở mục **Swarm** trong console gateway để xem danh sách các run ở tab **Sessions**, tìm
+theo mục tiêu và mở một phiên để theo dõi **Conversation** bên cạnh **Run controls**.
+
+- Khi một việc đã bắt đầu và đang chạy hoặc đang chờ (không ở trạng thái chưa chạy,
+  đang khôi phục, đang xuất bản, đã kết thúc hay là bước review cuối của run nhiều
+  việc), nhập tối đa 4.000 ký tự vào ô soạn thảo trong cuộc hội thoại rồi chọn **Send**
+  hoặc nhấn `Ctrl+Enter` / `Cmd+Enter`, hoặc mở **Send new directions** trên thẻ việc
+  và chọn **Send**.
+- Khi run có nhiều việc đang hoạt động, chọn đúng việc trong mục **Send to** trước khi
+  gửi.
+- Agent đọc chỉ dẫn của bạn ở bước tiếp theo. Chỉ dẫn không thể tăng giới hạn chi tiêu,
+  đổi repository hay cấp thêm quyền mới, và không tới được agent khi nó đang sửa check
+  lỗi cho một draft pull request.
+- Khi phiên kết thúc, cuộc hội thoại chuyển sang chỉ đọc.
+
+## Đọc tin nhắn giữa các agent và nguồn nghiên cứu
+
+Trên trang chi tiết của run, thẻ của từng việc hiển thị thêm mục kiểm tra khi áp dụng:
+
+- **Messages (chỉ với các việc có liên kết):** Chỉ hiện với việc phụ thuộc vào việc
+  khác hoặc có việc khác phụ thuộc vào nó trong cùng một run. Mở **Messages** để tải
+  các tin nhắn mà các việc liên kết trao đổi với nhau, 20 mục mỗi trang (**Show more
+  messages**). Mỗi mục mang nhãn `Finding`, `Correction`, `Decision` (kèm chủ đề và
+  `(replaced later)` khi một quyết định mới hơn thay thế nó), `Question` hoặc `Reply`.
+  Các tin nhắn này do agent viết, nên hãy tự kiểm tra các chi tiết quan trọng.
+- **Sources (run nghiên cứu đã hoàn tất):** Hiện trên các run nghiên cứu và lấy dữ liệu
+  từ tệp `sources.json` của việc đó sau khi run kết thúc. Mở **Sources** để xem 20
+  nguồn mỗi lần (**Show more sources**). Console đọc tối đa 500 nguồn từ tệp
+  `sources.json` kích thước tối đa 1 MiB; nếu tệp lớn hơn hoặc không đọc được, hãy tải
+  `sources.json` trong mục **Files**. Chỉ các địa chỉ `http://` và `https://` hiển thị
+  dưới dạng liên kết, và mỗi mục ghi rõ agent đã đọc trang (`page read`) hay chỉ xem
+  trích đoạn tìm kiếm (`search extract only`), cùng trạng thái trích dẫn (`cited`).
+  Nguồn chỉ cho biết nơi tra cứu; không có bước kiểm tra tự động nào xác nhận nguồn
+  khớp với phần tóm tắt.
+
+Cả **Messages** lẫn **Sources** đều bị xoá khi nội dung đã lưu của run bị xoá hoặc hết
+hạn.
+
+## Sửa check lỗi trên draft pull request (tắt mặc định)
+
+Khi operator của gateway bật tính năng sửa check trên draft PR, điều khoản của run và
+trang **Swarm → GitHub App** cho biết agent lập trình có thể đẩy thêm tối đa **hai**
+commit lên chính draft pull request đang mở của nó khi check bị lỗi. Ở nơi gateway bật
+tính năng này, quyền được bật sẵn cho các run mới—bao gồm kết nối GitHub và quy tắc
+khởi động đã tạo trước đó—trừ khi kết nối hoặc quy tắc được lưu với tuỳ chọn tắt cập
+nhật draft.
+
+- **Theo dõi check và giới hạn:** Sau khi mở draft, run kiểm tra trạng thái CI khoảng
+  mỗi phút một lần khi có slot worker rảnh. Nếu sau 2 phút không thấy check nào, run
+  coi repository không có CI; nếu sau 30 phút vẫn còn check đang chờ, việc theo dõi
+  kết thúc. Việc có việc khác phụ thuộc vào nó không được theo dõi CI để không làm
+  chậm phần việc phía sau. Mọi commit sửa lỗi đều nằm trong giới hạn chi tiêu, số lượt
+  và thời hạn sẵn có của run; với run có bước review cuối, việc chờ và sửa dừng khi tới
+  khung thời gian review.
+- **Những gì agent thấy và được sửa:** Tên, phần tóm tắt và chú thích của các check lỗi
+  được gửi lại cho chính agent đó dưới dạng dữ liệu không đáng tin; nhật ký chi tiết
+  của job CI không được đọc. Các check bị huỷ, đã cũ, đang chờ phê duyệt hoặc cũng lỗi
+  trên commit gốc đều bị bỏ qua. Trước khi đọc check hoặc đẩy commit, quyền push trên
+  GitHub được kiểm tra lại. Mỗi lần sửa là một commit không dùng force lên đúng commit
+  đầu nhánh mà run vừa đẩy, chỉ khi pull request vẫn đang là draft mở. Các tệp CI vẫn
+  bị khoá với agent, không có gì được đánh dấu sẵn sàng review hay merge, và nhánh có
+  commit mới hơn từ người khác sẽ được giữ nguyên.
+- **Tạm dừng và dừng hẳn:** Tạm dừng run giữ lại các lần sửa check cho tới khi chạy
+  tiếp. Huỷ run, thu hồi quyền hoặc chọn **Stop everything** chấm dứt vòng lặp (các
+  commit đã đẩy vẫn ở trên GitHub). Khi draft đã mở, liên kết và bản tóm tắt vẫn được
+  giữ như phần việc hoàn thành kể cả khi bước theo dõi kết thúc sớm do huỷ, dừng hoặc
+  hết giờ; chỉ khi thu hồi quyền thì trạng thái mới chuyển thành bị huỷ.
+- **Yêu cầu chỉnh sửa từ review:** Khi trang **GitHub App** hỗ trợ thêm việc sửa theo
+  review, việc kết nối (hoặc kết nối lại đối với kết nối cũ) cho phép người review có
+  quyền push yêu cầu chỉnh sửa trên đúng commit mà agent đã đẩy lên draft mở trong lúc
+  run vẫn đang theo dõi check. Tối đa 4.000 ký tự nội dung review và bình luận trên
+  dòng code được gửi tới model dưới dạng phản hồi không đáng tin; chỉnh sửa hoặc bác bỏ
+  review sẽ vô hiệu hoá bản sửa đang chờ. Sửa lỗi CI và sửa theo review dùng chung
+  **hai lần thử**, cùng giới hạn chi tiêu và thời hạn. Review gửi tới sau khi run ngừng
+  theo dõi check sẽ không khởi động lại run, và quy tắc khởi động từ GitHub hay kết nối
+  cũ không tự động nhận quyền sửa theo review.
 
 ## Giới hạn chi tiêu cho run do GitHub khởi động
 
