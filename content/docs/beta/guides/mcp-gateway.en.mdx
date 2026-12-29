@@ -124,6 +124,15 @@ ak mcp gateway tools accept <connection-id> <tool-name>
 ak mcp gateway tools reject <connection-id> <tool-name>
 ```
 
+In [Automatic mode](#choose-a-permission-mode), a compatible change to a server's
+tool does not stop it, for example new wording or a new optional field. Agents
+keep using the definition you approved until you accept the newer one; the console
+marks the tool **newer version available**. A change that can break a call or
+raise its risk still quarantines that tool alone. Every change is still held if
+you review risky actions, have an account-wide `approve` or `deny` rule, or use a
+gateway whose operator requires tool approval. A REST operation is quarantined on
+any change.
+
 To read one tool's description, risk, review state, and input and output
 schemas, use `tools show`. It never calls the tool.
 
@@ -223,8 +232,11 @@ ak mcp gateway approvals list --status pending
 ak mcp gateway approvals approve <approval-id>
 ```
 
-An approval lets the agent make that exact call once, before the approval
-expires. Use `approvals deny` to refuse it. Either decision is final.
+A request for your own call waits up to 24 hours. Approving it makes the gateway
+send that exact call once, and the agent gets the answer by repeating the call
+within 24 hours. In a few cases the agent has to repeat the call to send it, for
+example a call to a shared collection, which a workspace approver decides. Use
+`approvals deny` to refuse it. Either decision is final.
 
 <Callout type="info" title="Some commands need a person">
   `policies allow`, `policies delete`, `approvals approve`, `tools accept`, and
@@ -233,6 +245,80 @@ expires. Use `approvals deny` to refuse it. Either decision is final.
   skip it. When an agent runs one, it changes nothing, exits `3` or `7`, and
   names the command for you to run yourself.
 </Callout>
+
+## Let agents work on long tasks
+
+These are features of the gateway that your agents use through their own
+connection. A self-hosted gateway may have some of them turned off.
+
+### Check before a long run
+
+Ask the agent to run `mcp_diagnose` with the `tools` it plans to call, or with a
+saved `workflow`. It lists everything that is missing at once, such as an ended
+sign-in, a missing key, a server that is off, or a rule that denies or asks, with
+one `setupUrl`. Open that link to fix all of it on one console page. A saved
+workflow that would stop is refused with `setup_required` before its first step.
+
+### Calls that take long
+
+A long call goes on in the background, even if the agent disconnects. After 20
+seconds the agent gets `{status: "running", callId}` and collects the answer with
+`mcp_get_call_result` within 24 hours, or stops the call with `cancel: true`. A
+client that supports MCP Tasks gets a task instead.
+
+| Work | Longest time |
+| --- | --- |
+| A tool call | 12 minutes. The agent can pass `background: true` to `mcp_call_tool` for a call it knows is long. |
+| A saved workflow run | 30 minutes, or up to 60 with `deadlineMs`. A step gets 5 minutes, or up to 10. |
+| Code Mode or a function that asks for more than 30 seconds | 10 minutes. Code that is cut off is not run again; the answer names the calls it made. |
+
+On a self-hosted gateway, `GATEWAY_BACKGROUND_CALLS_ENABLED=false` turns this
+off, and a Cloudflare Worker needs the `BACKGROUND_CALLS` Durable Object binding.
+
+### Bursts and safe repeats
+
+A call over the short limit, 30 calls per 10 seconds, waits inside its own request
+for up to 25 seconds instead of failing. The daily limit is 20,000 calls, and
+nothing waits for it: the call is refused with `rate_limited`.
+
+For a write that may have to be repeated, the agent adds an `idempotencyKey` to
+`mcp_call_tool`. Repeating the call with the same key within 24 hours returns the
+first answer instead of doing the write again.
+
+| Answer | Meaning |
+| --- | --- |
+| `idempotency_conflict` | The key was already used with other arguments. |
+| `call_in_progress` | The first call with this key is still running. |
+| An unknown outcome | The answer was lost and the upstream takes no key. Check the effect, and use a new key only if it did not happen. |
+
+### Stop all agents
+
+**Stop all agents** in the console stops every agent of your account after one
+confirmation. New calls are refused with `stopped_by_owner`, and background tasks
+and Swarm runs end. A call a server already received may still finish there. In
+chat, you can ask an agent to stop everything (the `permission_mode` tool with
+mode `stop`). Only you, signed in directly, can let agents work again. What was
+stopped does not continue, so ask an agent to start it anew. Your permission
+settings stay as they were.
+
+### See what your agents did
+
+**What your agents did** on the console's Overview, the
+`observability_get_run_summary` tool, and `GET /api/v1/observability/runs` list
+the work run by run, with what waits for you first. A run is the calls of one app
+with no pause longer than 30 minutes. It never shows arguments or results. For
+notices, subscribe a webhook to `run.finished` and `run.stuck`, which report a
+saved workflow or Swarm run that ended or waits for you.
+
+### What agents build themselves
+
+In Automatic mode, a function an agent saves can be called at once when the
+gateway has Code Mode on; `mcp_rollback_function` undoes it. An API that an agent
+drafts from a document and saves as a new collection runs without an approval
+step, unless the document held text that reads like an instruction. Saving never
+attaches a key: you enter it yourself. A function can do only
+what the agent running it may do. Under Review risky actions, a person approves
+both first.
 
 ## Manage REST APIs with API Vault
 
@@ -324,6 +410,9 @@ does not skip that.
 | Switch environment | `ak mcp gateway api environments set <collection> <environment> --activate` |
 | Stop agents using the API | `ak mcp gateway api collections set <collection> --disable` |
 | Delete it with its credentials | `ak mcp gateway api collections remove <collection>` |
+
+A stored key is sent only to the host you entered it for. If you move an
+environment to another host, enter the key again.
 
 History records only metadata unless you turn payloads on. Stored payloads have
 the credential removed and are limited to 16 KiB each. A rollback or an

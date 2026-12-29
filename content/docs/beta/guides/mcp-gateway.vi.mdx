@@ -124,6 +124,15 @@ ak mcp gateway tools accept <connection-id> <tool-name>
 ak mcp gateway tools reject <connection-id> <tool-name>
 ```
 
+Ở [chế độ Automatic](#chọn-chế-độ-quyền), một thay đổi tương thích trong tool của
+server không làm tool dừng, ví dụ câu chữ mới hoặc một trường tùy chọn mới. Agent
+tiếp tục dùng định nghĩa bạn đã duyệt cho đến khi bạn chấp nhận bản mới hơn; console
+đánh dấu tool là **newer version available**. Thay đổi có thể làm hỏng lệnh gọi hoặc
+tăng rủi ro vẫn cách ly riêng tool đó. Mọi thay đổi vẫn bị giữ lại nếu bạn chọn review
+hành động rủi ro, có quy tắc `approve` hoặc `deny` cho toàn tài khoản, hoặc dùng
+gateway mà người vận hành yêu cầu duyệt tool. REST operation bị cách ly khi có bất kỳ
+thay đổi nào.
+
 Để đọc mô tả, mức rủi ro, trạng thái review cùng schema đầu vào và đầu ra của một
 tool, dùng `tools show`. Lệnh này không bao giờ gọi tool.
 
@@ -226,8 +235,11 @@ ak mcp gateway approvals list --status pending
 ak mcp gateway approvals approve <approval-id>
 ```
 
-Mỗi phê duyệt cho agent thực hiện đúng lệnh gọi đó một lần, trước khi phê duyệt
-hết hạn. Dùng `approvals deny` để từ chối. Cả hai quyết định đều không đổi lại
+Yêu cầu cho lệnh gọi của chính bạn chờ tối đa 24 giờ. Khi bạn phê duyệt, gateway
+gửi đúng lệnh gọi đó một lần, và agent nhận câu trả lời bằng cách lặp lại lệnh gọi
+trong vòng 24 giờ. Trong một số trường hợp agent phải lặp lại lệnh gọi thì lệnh mới
+được gửi, ví dụ lệnh gọi tới collection dùng chung, do người duyệt của workspace
+quyết định. Dùng `approvals deny` để từ chối. Cả hai quyết định đều không đổi lại
 được.
 
 <Callout type="info" title="Một số lệnh cần chính bạn xác nhận">
@@ -237,6 +249,79 @@ hết hạn. Dùng `approvals deny` để từ chối. Cả hai quyết định 
   được bước này. Khi agent chạy một trong các lệnh đó, không có gì thay đổi, lệnh
   thoát với mã `3` hoặc `7` và nêu lệnh để bạn tự chạy.
 </Callout>
+
+## Để agent làm việc dài
+
+Đây là các tính năng của gateway mà agent dùng qua kết nối của chính nó. Gateway tự
+host có thể đã tắt một số tính năng.
+
+### Kiểm tra trước khi chạy dài
+
+Yêu cầu agent chạy `mcp_diagnose` với các `tools` nó định gọi, hoặc với một
+`workflow` đã lưu. Kết quả liệt kê cùng lúc mọi thứ còn thiếu, chẳng hạn phiên đăng
+nhập đã hết hạn, thiếu key, server đang tắt, hoặc quy tắc từ chối hay yêu cầu hỏi,
+kèm một `setupUrl`. Mở liên kết đó để xử lý tất cả trên một trang console. Workflow
+đã lưu mà chắc chắn sẽ dừng giữa chừng bị từ chối với `setup_required` trước bước đầu
+tiên.
+
+### Lệnh gọi chạy lâu
+
+Lệnh gọi lâu tiếp tục chạy nền, kể cả khi agent mất kết nối. Sau 20 giây agent nhận
+`{status: "running", callId}` và lấy câu trả lời bằng `mcp_get_call_result` trong
+vòng 24 giờ, hoặc dừng lệnh gọi bằng `cancel: true`. Client hỗ trợ MCP Tasks thì
+nhận một task.
+
+| Công việc | Thời gian tối đa |
+| --- | --- |
+| Một lệnh gọi tool | 12 phút. Agent có thể truyền `background: true` cho `mcp_call_tool` khi biết lệnh gọi sẽ lâu. |
+| Một lần chạy workflow đã lưu | 30 phút, hoặc đến 60 phút với `deadlineMs`. Mỗi bước có 5 phút, hoặc đến 10 phút. |
+| Code Mode hoặc function yêu cầu hơn 30 giây | 10 phút. Code bị cắt ngang không được chạy lại; câu trả lời nêu các lệnh gọi nó đã thực hiện. |
+
+Trên gateway tự host, `GATEWAY_BACKGROUND_CALLS_ENABLED=false` tắt tính năng này, và
+Cloudflare Worker cần binding Durable Object `BACKGROUND_CALLS`.
+
+### Gọi dồn dập và lặp lại an toàn
+
+Lệnh gọi vượt giới hạn ngắn, 30 lệnh mỗi 10 giây, sẽ chờ ngay trong request của nó
+tối đa 25 giây thay vì thất bại. Giới hạn ngày là 20.000 lệnh và không có chờ: lệnh
+bị từ chối với `rate_limited`.
+
+Với thao tác ghi có thể phải lặp lại, agent thêm `idempotencyKey` vào
+`mcp_call_tool`. Lặp lại lệnh gọi với cùng key trong 24 giờ sẽ trả về câu trả lời đầu
+tiên thay vì ghi thêm lần nữa.
+
+| Câu trả lời | Ý nghĩa |
+| --- | --- |
+| `idempotency_conflict` | Key đã được dùng với tham số khác. |
+| `call_in_progress` | Lệnh gọi đầu tiên với key này vẫn đang chạy. |
+| Kết quả không xác định | Câu trả lời bị mất và upstream không nhận key. Hãy kiểm tra tác động, và chỉ dùng key mới nếu thao tác chưa xảy ra. |
+
+### Dừng mọi agent
+
+**Stop all agents** trong console dừng mọi agent của tài khoản sau một lần xác nhận.
+Lệnh gọi mới bị từ chối với `stopped_by_owner`, còn tác vụ nền và run Swarm kết thúc.
+Lệnh gọi mà server đã nhận vẫn có thể chạy xong ở đó. Trong chat, bạn có thể yêu cầu
+agent dừng tất cả (tool `permission_mode` với mode `stop`). Chỉ bạn, khi đăng nhập
+trực tiếp, mới cho agent làm việc lại được. Việc đã dừng không tự chạy tiếp, nên hãy
+yêu cầu agent bắt đầu lại. Thiết lập quyền của bạn giữ nguyên.
+
+### Xem agent đã làm gì
+
+**What your agents did** ở trang Overview của console, tool
+`observability_get_run_summary` và `GET /api/v1/observability/runs` liệt kê công việc
+theo từng run, phần đang chờ bạn được đặt lên đầu. Một run là các lệnh gọi của một
+ứng dụng không nghỉ quá 30 phút. Kết quả không bao giờ hiển thị tham số hay dữ liệu
+trả về. Để được báo, đăng ký webhook cho `run.finished` và `run.stuck`, hai sự kiện
+cho biết một workflow đã lưu hoặc run Swarm đã kết thúc hay đang chờ bạn.
+
+### Những thứ agent tự tạo
+
+Ở chế độ Automatic, function do agent lưu được gọi ngay khi gateway bật Code Mode;
+`mcp_rollback_function` hoàn tác nó. API mà agent soạn từ một tài liệu rồi lưu thành
+collection mới sẽ chạy mà không có bước phê duyệt, trừ khi tài liệu chứa nội dung
+giống như câu lệnh ra chỉ thị. Việc lưu không bao giờ gắn key: bạn tự nhập. Function
+chỉ làm được những gì agent đang chạy nó được phép làm. Ở Review risky actions, cả
+hai phải được một người duyệt trước.
 
 ## Quản lý REST API với API Vault
 
@@ -327,6 +412,9 @@ chính bạn xác nhận trên terminal, và `--yes` không bỏ qua được b�
 | Đổi environment | `ak mcp gateway api environments set <collection> <environment> --activate` |
 | Ngừng cho agent dùng API | `ak mcp gateway api collections set <collection> --disable` |
 | Xóa collection cùng credential | `ak mcp gateway api collections remove <collection>` |
+
+Key đã lưu chỉ được gửi tới đúng host bạn đã nhập cho nó. Nếu chuyển environment
+sang host khác, hãy nhập lại key.
 
 Lịch sử chỉ ghi metadata, trừ khi bạn bật lưu payload. Payload được lưu đã loại bỏ
 credential và giới hạn 16 KiB mỗi phần. Quay lại phiên bản cũ hoặc đổi environment
