@@ -145,12 +145,14 @@ Declining a runtime's preview stops the loop: that runtime is reported as
 remaining runtimes `not_attempted`. Runtimes that already refreshed stay
 refreshed.
 
-These statuses decide the exit code. It is `1` if any runtime is `declined`,
-`not_attempted`, or `failed`. Otherwise, it is `15` if no runtime is `refreshed`
-and at least one is `skipped` with `renewal_required`, or `1` if every runtime is
-`skipped` with `runtime_cli_unavailable`. In every other case it is `0`, even if a
-runtime was skipped. With `--json`, read `data.targets[]` in the result for the
-status and reason of each runtime.
+These statuses decide the exit code. It is `5` if no runtime is `refreshed` and
+every failure was a missing Kit or a missing local kits directory. It is `1` if
+any other runtime is `declined`, `not_attempted`, or `failed`. Otherwise, it is
+`15` if no runtime is `refreshed` and at least one is `skipped` with
+`renewal_required`, or `1` if every runtime is `skipped` with
+`runtime_cli_unavailable`. In every other case it is `0`, even if a runtime was
+skipped. With `--json`, read `data.targets[]` in the result for the status and
+reason of each runtime.
 
 With an explicit `--local` source, several runtimes can also refresh together in a
 single pass. The `kind` of the JSON result shows which way ran: `kit.refresh` for
@@ -188,7 +190,8 @@ interactive TTY. Only `y` or `yes` proceeds.
   without `--yes`. Include `--yes` in automation to make the write explicit.
 </Callout>
 
-A TTY decline currently exits `1`, not `3`.
+A TTY decline exits `1`, not `3`, and so does Ctrl-C at the prompt. An answer
+that ends before Enter counts as a decline.
 
 ## Output and streams
 
@@ -242,15 +245,15 @@ known secret shapes and URL query strings redacted and paths preserved.
 | Exit | Meaning |
 | --- | --- |
 | `0` | The selected route was reconciled successfully. |
-| `1` | Validation, source, authentication, entitlement, mode, ownership, emission, snapshot, write, or TTY-decline failure, or an interrupt (Ctrl-C or SIGTERM). A kit that is missing from the local kit directory, and most unsafe-target errors, also exit `1`. When the refresh runs one pass per runtime (`kind=kit.refresh`), `1` means that a runtime is `declined`, `not_attempted`, or `failed`, or that every runtime is `skipped` with `runtime_cli_unavailable`. A wrong `--target` or `--channel` value, a wrong number of arguments, and `--switch-to-plugin` with a native Claude Code install, with Pi, or without `--target` when the detected install is Codex, Grok Build, omp, OpenCode, or dsh also exit `1`. |
-| `2` | An unknown or unparsable flag; `--switch-to-plugin` refused for a `--target` of Codex, Grok Build, omp, OpenCode, or dsh, or for a project-scope Cursor plugin; `--rebuild-ownership` with `--no-backup` when a record has to be rebuilt; an OpenCode plugin folder whose install record is gone; or a single Codex plugin refresh refused before any write because the Codex CLI cannot run. |
+| `1` | Validation, source, authentication, entitlement, mode, ownership, emission, snapshot, write, or TTY-decline failure, or an interrupt (Ctrl-C or SIGTERM). Most unsafe-target errors, a wrong number of arguments, and `--switch-to-plugin` with a native Claude Code install also exit `1`. When the refresh runs one pass per runtime (`kind=kit.refresh`), `1` means that a runtime is `declined`, `not_attempted`, or `failed` (except for the missing-Kit case under `5`), or that every runtime is `skipped` with `runtime_cli_unavailable`. |
+| `2` | An unknown or unparsable flag, or an empty flag value; a wrong `--target` or `--channel` value; `--switch-to-plugin` refused for Codex, Grok Build, omp, OpenCode, dsh, or Pi, or for a project-scope Cursor plugin; a Claude Code plugin refresh that needs an explicit `--switch-to-plugin`; `--rebuild-ownership` with `--no-backup` when a record has to be rebuilt; an OpenCode plugin folder whose install record is gone; or a single Codex plugin refresh refused before any write because the Codex CLI cannot run. |
 | `4` | Another kit lifecycle mutation holds the lock. |
+| `5` | The Kit was not found in the registry or the selected source, or the local kits directory does not exist. When the refresh runs one pass per runtime, `5` means that nothing refreshed and every failure was one of these. |
 | `6` | No installed target could be detected for the selected scope, or the project route resolves to the user-level install. With `AGENTKIT_SKILL_STORE=1`, the skill alias preflight can also refuse the change before anything is written, with `skill.alias_collision`, `ownership.modified`, or `target.link_refused`. For `skill.alias_collision` between installed Kits, refresh them together with `ak update`; see [Shared skills across kits](../../../guides/upgrading-to-v3#shared-skills-across-kits). |
 | `15` | Nothing was refreshed because the registry refused a release that the kit's update window does not cover (`renewal_required`). **One pass per runtime (`kind=kit.refresh`):** no runtime is `refreshed`, `declined`, `not_attempted`, or `failed`, and at least one is `skipped` with `renewal_required`. With `--json`, read `data.targets[]` on stdout; no error envelope is added. **Single pass:** the requested `--version` is outside the window, or you gave no `--version` and no covered version could be installed instead. With `--json`, the error envelope on stderr has `error_code` set to `renewal_required`. Its `updates` object can carry `kit_id`, `latest_entitled_version`, `updates_through`, `renew_url`, and `founder_legacy`; each field is optional. |
 
-Command help lists `5` for a missing kit, but this command exits `1` for it, so
-do not branch on `5`. Help also describes `6` more broadly than the three cases
-above; other source and ownership errors exit `1`.
+Command help describes `6` more broadly than the three cases above; other source
+and ownership errors exit `1`.
 
 ## Effects and stale-file safety
 

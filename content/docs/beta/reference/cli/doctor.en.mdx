@@ -302,7 +302,10 @@ it. Run one check on its own with `ak doctor --check <name>`.
 ## Apply fixes safely
 
 `ak doctor --fix` can run suggested repair commands that modify AgentKit or
-runtime files. On an interactive terminal, it asks before each available fix.
+runtime files. It asks before each available fix unless you pass
+`--yes`. An answer that ends before Enter skips the fix. Ctrl-C at a question
+runs no further fix and exits `1`; the report still lists the fixes already
+applied.
 
 Doctor runs a fix only as `ak` commands, against the running `ak` binary and
 without a shell. A fix can join `ak` commands with `&&`, which stops at the
@@ -318,13 +321,26 @@ ak doctor --fix --yes --json
 ```
 
 <Callout type="warning">
-  Do not treat `--fix --json` or `--fix --no-interactive` as prompt-free unless
-  you also pass `--yes`. Without `--yes`, the current fix path can still read
-  process stdin. End-of-file skips a fix, while piped confirmation can apply it.
+  Without `--yes`, `--fix --json` and `--fix --no-interactive` ask nothing and
+  apply no fix. `--no-interactive` prints the command that applies each skipped
+  fix on stderr. With `--json`, read it from that check's `remediation` in the
+  report.
 </Callout>
 
-Review suggested commands before approving them. A fix is rechecked after it
-runs, and a failed repair remains visible in the final report.
+Review suggested commands before approving them. Doctor rechecks after each fix.
+If the check still fails, it stays failed in the report. Without `--json` or
+`--quiet`, doctor says on stderr that the fix ran without resolving it.
+
+In a `--fix --json` report, a failing check whose `fix_cmd` was skipped, refused,
+failed, or did not resolve the problem carries `remediation`: `reason` is a code
+and `steps` says what to do next.
+
+| `remediation.reason` | Meaning |
+| --- | --- |
+| `doctor.fix_not_confirmed` | The fix was skipped because `--yes` was absent. |
+| `doctor.fix_refused` | Doctor does not run this command. |
+| `doctor.fix_failed` | The fix command failed. |
+| `doctor.fix_ineffective` | The fix ran, but the check still fails. |
 
 ## Automation output
 
@@ -339,9 +355,10 @@ data.summary: total, ok, warn, fail, and skip counts
 data.healthy: boolean
 ```
 
-Each check can report a name, status, evidence, a suggested fix command, and
-additional details. `advisory: true` is present only on advisory rows; false is
-omitted. Advisory rows retain `status: "warn"`, and `summary.warn` includes both
+Each check can report a name, status, evidence, a suggested fix command,
+additional details, and, after `--fix`, a
+[`remediation`](#apply-fixes-safely). `advisory: true` is present only on
+advisory rows; false is omitted. Advisory rows retain `status: "warn"`, and `summary.warn` includes both
 actionable warnings and Notes. There is no `summary.notes` field. Gate on the
 outer `schema_version` and `kind` before reading `data`.
 
@@ -353,12 +370,16 @@ shared [error envelope](../cli-conventions#json-output).
 | Exit | Meaning | What to do |
 | --- | --- | --- |
 | `0` | The selected checks completed, whether healthy or unhealthy. | Read `.data.healthy` in JSON or the human summary. |
-| `1` | The command failed, a check name was unknown, or `--exit-on-fail` found an unhealthy result. An unexpected argument also exits `1`. | Correct the invocation or check name, inspect the error, or act on the failing checks. |
+| `1` | The command failed, a check name was unknown, `--exit-on-fail` found an unhealthy result, or you pressed Ctrl-C at a `--fix` question. An unexpected argument also exits `1`. | Correct the invocation or check name, inspect the error, or act on the failing checks. |
 | `2` | Flags were invalid. | Correct the invocation before retrying. |
 
 The default unhealthy result is therefore not a process failure. Notes do not
 change `healthy`, `--exit-on-fail`, `--fix`, or exit classification. Use
 `--exit-on-fail` only when process status should represent health.
+
+A check that has not reported a result when the time limit ends is a warning with
+an unknown state, so it does not change `healthy` or fail `--exit-on-fail`. Rerun
+it on its own with `ak doctor --check <name>`.
 
 ## Verify and recover
 

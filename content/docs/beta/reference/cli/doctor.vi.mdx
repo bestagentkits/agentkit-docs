@@ -301,8 +301,10 @@ Chạy riêng một check bằng `ak doctor --check <name>`.
 ## Áp dụng bản sửa an toàn
 
 `ak doctor --fix` có thể chạy các lệnh sửa chữa được đề xuất và thay đổi tệp của
-AgentKit hoặc runtime. Trong terminal tương tác, lệnh hỏi xác nhận trước từng
-bản sửa có thể áp dụng.
+AgentKit hoặc runtime. Lệnh hỏi xác nhận trước từng bản sửa có thể áp dụng, trừ
+khi có `--yes`. Câu trả lời kết thúc trước khi có Enter sẽ bỏ qua bản sửa. Nhấn
+Ctrl-C tại câu hỏi sẽ không chạy thêm bản sửa nào và thoát `1`; báo cáo vẫn liệt
+kê các bản sửa đã áp dụng.
 
 Doctor chỉ chạy bản sửa dưới dạng lệnh `ak`, bằng chính binary `ak` đang chạy
 và không qua shell. Một bản sửa có thể nối các lệnh `ak` bằng `&&`, dừng ở lỗi
@@ -318,14 +320,27 @@ ak doctor --fix --yes --json
 ```
 
 <Callout type="warning">
-  Không xem `--fix --json` hoặc `--fix --no-interactive` là không cần prompt nếu
-  chưa truyền thêm `--yes`. Khi thiếu `--yes`, đường sửa chữa hiện tại vẫn có
-  thể đọc stdin của process. End-of-file sẽ bỏ qua bản sửa, còn xác nhận được
-  pipe vào có thể áp dụng bản sửa đó.
+  Khi thiếu `--yes`, `--fix --json` và `--fix --no-interactive` không hỏi gì và
+  không áp dụng bản sửa nào. `--no-interactive` in trên stderr lệnh để áp dụng
+  từng bản sửa bị bỏ qua. Với `--json`, hãy đọc lệnh đó trong `remediation` của
+  phép kiểm tra tương ứng trong báo cáo.
 </Callout>
 
-Hãy xem lại các lệnh được đề xuất trước khi chấp thuận. Sau khi chạy, mỗi bản sửa
-được kiểm tra lại; bản sửa thất bại vẫn xuất hiện trong báo cáo cuối cùng.
+Hãy xem lại các lệnh được đề xuất trước khi chấp thuận. Doctor kiểm tra lại sau
+mỗi bản sửa. Nếu phép kiểm tra vẫn thất bại, nó giữ trạng thái thất bại trong báo
+cáo. Khi không có `--json` hoặc `--quiet`, doctor báo trên stderr rằng bản sửa đã
+chạy nhưng chưa giải quyết được vấn đề.
+
+Trong báo cáo `--fix --json`, phép kiểm tra thất bại có `fix_cmd` bị bỏ qua, bị
+từ chối, chạy lỗi hoặc không giải quyết được vấn đề sẽ mang `remediation`:
+`reason` là một mã, còn `steps` cho biết việc cần làm tiếp theo.
+
+| `remediation.reason` | Ý nghĩa |
+| --- | --- |
+| `doctor.fix_not_confirmed` | Bản sửa bị bỏ qua vì thiếu `--yes`. |
+| `doctor.fix_refused` | Doctor không chạy lệnh này. |
+| `doctor.fix_failed` | Lệnh sửa chạy lỗi. |
+| `doctor.fix_ineffective` | Bản sửa đã chạy nhưng phép kiểm tra vẫn thất bại. |
 
 ## Đầu ra cho tự động hoá
 
@@ -340,8 +355,9 @@ data.summary: total, ok, warn, fail, and skip counts
 data.healthy: boolean
 ```
 
-Mỗi check có thể báo tên, trạng thái, bằng chứng, lệnh sửa đề xuất và thông tin
-bổ sung. `advisory: true` chỉ có trên advisory row; giá trị false bị lược bỏ.
+Mỗi check có thể báo tên, trạng thái, bằng chứng, lệnh sửa đề xuất, thông tin bổ
+sung và, sau `--fix`, [`remediation`](#áp-dụng-bản-sửa-an-toàn).
+`advisory: true` chỉ có trên advisory row; giá trị false bị lược bỏ.
 Advisory row vẫn có `status: "warn"`, còn `summary.warn` gồm cả warning cần hành
 động lẫn Notes. Không có field `summary.notes`. Hãy kiểm tra `schema_version` và
 `kind` bên ngoài trước khi đọc `data`.
@@ -354,12 +370,16 @@ bằng [error envelope](../cli-conventions#output-json) dùng chung.
 | Mã thoát | Ý nghĩa | Bạn nên làm gì |
 | --- | --- | --- |
 | `0` | Các phép kiểm tra đã chọn đã chạy xong, dù healthy hay unhealthy. | Đọc `.data.healthy` trong JSON hoặc phần tổng hợp dành cho người dùng. |
-| `1` | Lệnh thất bại, tên phép kiểm tra không tồn tại hoặc `--exit-on-fail` gặp kết quả unhealthy. Truyền argument thừa cũng thoát `1`. | Sửa cách gọi hoặc tên phép kiểm tra, đọc lỗi hoặc xử lý các phép kiểm tra thất bại. |
+| `1` | Lệnh thất bại, tên phép kiểm tra không tồn tại, `--exit-on-fail` gặp kết quả unhealthy hoặc bạn nhấn Ctrl-C tại câu hỏi của `--fix`. Truyền argument thừa cũng thoát `1`. | Sửa cách gọi hoặc tên phép kiểm tra, đọc lỗi hoặc xử lý các phép kiểm tra thất bại. |
 | `2` | Cờ không hợp lệ. | Sửa cách gọi trước khi thử lại. |
 
 Vì vậy, kết quả unhealthy mặc định không phải lỗi process. Notes không thay đổi
 `healthy`, `--exit-on-fail`, `--fix` hay phân loại exit. Chỉ dùng
 `--exit-on-fail` khi trạng thái process cần phản ánh tình trạng sức khoẻ.
+
+Phép kiểm tra chưa báo kết quả khi hết thời gian được tính là cảnh báo với trạng
+thái chưa xác định, nên không đổi `healthy` và không làm `--exit-on-fail` thất
+bại. Hãy chạy lại riêng phép kiểm tra đó bằng `ak doctor --check <name>`.
 
 ## Xác minh và khôi phục
 
