@@ -1,0 +1,287 @@
+---
+title: Thiết lập MCP gateway trong web console
+description: Đăng nhập AgentKit MCP web console, cấu hình nhà cung cấp model cá nhân và hạ tầng Cloudflare cho Swarm, kết nối Swarm GitHub App, quản lý gói đăng ký báo cáo từ thiết bị, chọn My Skills và tạo collection API Vault với dry run và phê duyệt độc lập.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+AgentKit MCP web console (`/console` trên origin của gateway) là giao diện trình
+duyệt để quản lý kết nối, collection API Vault, Skill, gói đăng ký báo cáo từ
+thiết bị và [AgentKit Swarm](./swarm). Để thao tác từ terminal, xem
+[Quản lý MCP gateway từ CLI](./mcp-gateway).
+
+<Callout type="info">
+  Các trang có tính năng đang tắt trên gateway sẽ hiện trạng thái không khả dụng
+  (và mục **Swarm** bị ẩn khi module Swarm đang tắt). Các trang phiên đăng nhập
+  hiện tại chưa có quyền truy cập sẽ hiện trạng thái khoá kèm scope cần thiết.
+</Callout>
+
+## Đăng nhập, gia hạn phiên và danh tính tài khoản
+
+1. Mở `/console` trên origin của gateway.
+2. Chọn **Sign in with AgentKit** (authorization code kèm PKCE qua public client
+   của gateway) khi đã cấu hình, hoặc dán user access token trực tiếp làm phương
+   án dự phòng.
+3. Kiểm tra nhãn tài khoản và các scope hiển thị ở thanh trên cùng.
+
+Phiên trình duyệt chấp nhận user token trực tiếp có `mcp:manage`,
+`observability:read` hoặc `subscriptions:manage` (khi tính năng subscriptions
+đang bật), và từ chối mọi token có `mcp:invoke`. Gateway mã hoá xác thực access
+token (và refresh token khi đăng nhập bằng AgentKit) trong cookie `HttpOnly`,
+chỉ giữ CSRF token trong bộ nhớ trang và không bao giờ lưu bearer token trong
+browser storage.
+
+- **Tự gia hạn và giới hạn phiên:** Phiên OAuth AgentKit tự gia hạn access token
+  ngắn hạn bằng refresh token đã niêm phong cho tới mức trần 8 giờ của phiên.
+  Nếu gia hạn thất bại, hãy đăng nhập lại. Phiên dùng token dán tay kết thúc khi
+  token đó hết hạn hoặc đạt trần 8 giờ, tuỳ điều kiện nào đến trước.
+- **Làm mới scope:** Nếu gateway bật thêm tính năng sau khi bạn đã đăng nhập (ví
+  dụ Swarm, Subscriptions hoặc hiển thị tên tài khoản), hãy đăng xuất và đăng
+  nhập lại để phiên mới xin các scope cập nhật (`swarm:manage`,
+  `subscriptions:manage` hoặc `account:read`).
+- **Danh tính tài khoản thân thiện:** Khi phiên OAuth có `account:read` và
+  Account API xác nhận đúng subject đã đăng nhập, thanh trên hiển thị tên hoặc
+  email tài khoản. Nếu không có hồ sơ xác nhận, console ẩn chuỗi UUID thô và
+  hiển thị `AgentKit account` trong khi vẫn giữ nguyên menu tài khoản.
+- **Đăng xuất và thu hồi token:** Chọn **Sign out** sẽ xoá cookie phiên và cố
+  gắng thu hồi OAuth refresh grant. Mọi access token ngắn hạn đã bị sao chép ở
+  nơi khác vẫn có hiệu lực cho đến thời điểm hết hạn bình thường.
+
+## Cấu hình nhà cung cấp model cho Swarm
+
+Mở **Swarm → Model providers** (cần `swarm:manage` từ console). Khi kết nối một
+nhà cung cấp cá nhân, các run Swarm mới—kể cả run tự động—sẽ dùng tài khoản đó.
+Hãy dùng tài khoản của chính bạn và kiểm tra điều khoản sử dụng của nhà cung
+cấp.
+
+| Nhà cung cấp | Model | Cách kết nối |
+| --- | --- | --- |
+| **DeepSeek** | `deepseek-flash` | Nhập `DEEPSEEK_API_KEY` cá nhân của bạn và chọn **Verify and use DeepSeek**. |
+| **OpenCode Go** | `deepseek-v4.1-flash` | Nhập `OPENCODE_API_KEY` thuộc gói thuê bao của chính bạn và chọn **Verify and use OpenCode Go**. Thiết lập owner của operator chỉ áp dụng cho key OpenCode Go riêng của runtime, không áp dụng cho key cá nhân của bạn. |
+| **ChatGPT** | `gpt-6-luna` (Pi) | Chọn **Sign in with ChatGPT**, nhập mã dùng một lần trên trang đăng nhập thiết bị của OpenAI và giữ tab Swarm mở cho tới khi hiện **Connected**. |
+
+- **Đăng nhập thiết bị ChatGPT:** Mã dùng một lần hết hạn sau 15 phút. Nếu
+  OpenAI từ chối mã, hãy bật đăng nhập bằng mã thiết bị (device code login)
+  trong cài đặt bảo mật ChatGPT hoặc quyền workspace. Swarm tự làm mới quyền
+  truy cập khi cần; chọn **Reconnect ChatGPT** nếu hết hạn hoặc bị thu hồi, hoặc
+  **Disconnect ChatGPT** để xoá token đã lưu và huỷ yêu cầu đăng nhập đang chờ.
+- **Phạm vi bước kiểm tra key:** Bước xác minh chỉ đọc danh sách model hoặc mức
+  sử dụng mà không sinh văn bản. Xác minh thành công cho biết credential được
+  chấp nhận, nhưng không bảo đảm model đang sẵn sàng hay còn đủ hạn mức.
+- **Chi phí và giới hạn mô phỏng:** AgentKit không thu phí cho các run Swarm,
+  nhưng run dùng nhà cung cấp cá nhân sẽ tiêu tốn hạn mức và được tính phí trực
+  tiếp bởi nhà cung cấp đó. Với giới hạn chi tiêu mô phỏng, Swarm tính cả gói
+  OpenCode Go và ChatGPT theo đơn giá cao điểm của DeepSeek; hãy kiểm tra trang
+  sử dụng của nhà cung cấp để biết chi phí thực tế.
+- **Chuyển lại mặc định, xoay vòng và thu hồi:** Chọn **Use gateway default** để
+  các run mới quay về cấu hình mặc định của gateway. Hãy dừng các run đang chạy
+  trước khi thay thế hoặc xoá credential vì run đang chạy sẽ mất quyền truy cập
+  ở lần gọi model kế tiếp. Gateway mã hoá key và token và không bao giờ hiển thị
+  lại; nếu nghi ngờ lộ credential, hãy xoá hoặc ngắt kết nối trong console đồng
+  thời thu hồi key hoặc OAuth grant tại nhà cung cấp.
+
+## Kết nối hạ tầng Cloudflare và rerank tuỳ chọn bằng Workers AI
+
+### Runtime Swarm Cloudflare của riêng bạn
+
+Mở **Swarm → Cloudflare** để kết nối một bản triển khai Swarm Cloudflare có sẵn
+(Durable Objects cho run và agent cùng Container cho mỗi sandbox lập trình):
+
+1. Nhập **Cloudflare Account ID** (32 ký tự hex) và **Cloudflare API Token** chỉ
+   ghi có quyền đọc Workers scripts, Durable Objects và Containers.
+2. Chọn **Verify and connect** (hoặc **Verify and replace**). Gateway kiểm tra
+   namespace Durable Object của run và agent, service binding sandbox của
+   runtime và Container đi kèm mà không tạo mới hay xoá tài nguyên nào trên
+   Cloudflare. Nếu tài khoản có nhiều runtime Worker, hãy chọn đúng Worker và
+   xác minh lại. Chưa có gì được lưu cho tới khi xác minh thành công.
+3. Để trống **Runtime signing key** nếu bạn chỉ muốn kiểm tra tài nguyên và giữ
+   các phiên mới chạy trên runtime của gateway. Để chạy phiên mới trên hạ tầng
+   của bạn, mở **Run sessions on my infrastructure** và nhập `SWARM_RUNTIME_KEY`
+   của runtime đó.
+
+Một runtime riêng cần endpoint `workers.dev`, model trực tiếp của riêng nó và
+(cho run lập trình) phần giao hàng GitHub cùng credential repository của sandbox
+gắn với cùng GitHub App như gateway. Credential model trên gateway, tool đã kết
+nối và Skill trên gateway vẫn ở lại gateway. Dùng **Test connection** để kiểm
+tra lại bản triển khai đã lưu sau này. Trước khi đổi hoặc ngắt kết nối, hãy dừng
+các phiên đang chạy và xoá nội dung lưu trữ (hoặc chờ hết hạn); **Disconnect
+Cloudflare** giữ nguyên các tài nguyên trên Cloudflare.
+
+### Cloudflare Workers AI cho bước rerank tuỳ chọn
+
+Khi operator bật tính năng semantic rerank tuỳ chọn cho Decision Layer, chủ sở
+hữu có thể lưu tối đa ba nhà cung cấp rerank cá nhân—`openrouter`,
+`openai_compatible` (với base URL HTTPS) hoặc `workers_ai` (dùng Cloudflare
+Account ID 32 ký tự hex và Cloudflare API token chỉ ghi)—qua management API của
+gateway (`/api/v1/decisions/provider`).
+
+- **Chỉ chạy khi bật rõ ràng:** Rerank chỉ chạy khi cờ của gateway đang bật, bạn
+  đã lưu nhà cung cấp và yêu cầu chọn `rerank: true` (hoặc bạn bật
+  `rerankByDefault`).
+- **Phạm vi giới hạn và dự phòng xác định:** Bộ rerank chỉ nhận mô tả tác vụ
+  cùng ID, loại, tên và mô tả giới hạn độ dài của từng ứng viên, và chỉ được sắp
+  xếp lại các ứng viên sẵn có. Mọi lỗi timeout, lỗi nhà cung cấp hoặc ID lạ/trùng
+  đều quay về thứ tự xác định ban đầu.
+- **Cập nhật an toàn và thu hồi:** Việc cập nhật hoặc xoá một mục `workers_ai`
+  chỉ định đúng vị trí mục đó kèm `revision` và `providerVersion` hiện tại, giữ
+  nguyên các nhà cung cấp khác trong chuỗi. Cloudflare tính phí trực tiếp cho
+  mức dùng Workers AI; hãy thu hồi API token trong bảng điều khiển Cloudflare
+  bên cạnh việc xoá khỏi gateway khi ngừng sử dụng.
+
+## Thiết lập Swarm GitHub App
+
+Mở **Swarm → GitHub App**. Bảng thiết lập luôn hiển thị khi có `swarm:manage` kể
+cả lúc tính năng lập trình GitHub đang tắt trên gateway (run nghiên cứu vẫn chạy
+không cần GitHub). Đăng ký App, cài đặt lên repository và kết nối tài khoản
+người đóng góp là ba bước tách biệt:
+
+1. **Operator gateway — đăng ký App và cấu hình Worker tách biệt:** Mở **Set up
+   the GitHub App as a gateway operator** (cần console chạy trên HTTPS) và chọn
+   **Create a GitHub App** để mở biểu mẫu GitHub đã điền sẵn thiết lập công
+   khai. Sao chép **Callback URL** (`/console/swarm/github`) và **Webhook URL**
+   (`/webhooks/github/swarm`), đặt định dạng webhook là JSON cùng webhook secret
+   ngẫu nhiên tối thiểu 32 ký tự (khớp với `SWARM_GITHUB_WEBHOOK_SECRET` trên
+   gateway Worker). Cấp
+   quyền đọc/ghi cho Contents và Pull requests, chỉ đọc cho Issues, Checks,
+   Commit statuses và Metadata, tắt Workflows và các quyền cấp tài khoản (bật
+   token expiry, tắt user authorization during installation, tắt device flow và
+   để trống setup URL). Chỉ lưu `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`,
+   `GITHUB_APP_PRIVATE_KEY` và `GITHUB_APP_CLIENT_SECRET` trong Swarm GitHub
+   Worker tách biệt—không đưa vào console hay chat và không dùng chung App
+   staging cho production.
+2. **Chủ repository — cài đặt App:** Dùng **Install GitHub App** (khi gateway
+   cung cấp liên kết cài đặt đã xác minh) hoặc **Manage repository access** để
+   chỉ chọn các repository cần thiết.
+3. **Người đóng góp — kết nối tài khoản:** Chọn **Connect GitHub** để uỷ quyền
+   tài khoản GitHub có quyền push vào các repository đó. Gateway kiểm tra lại
+   quyền push trước khi bắt đầu công việc lập trình. **Disconnect GitHub** hoặc
+   **Use another account** dừng ngay các run lập trình đang chạy trong khi vẫn
+   giữ các draft pull request đã mở trên GitHub.
+
+## Quản lý gói đăng ký báo cáo từ thiết bị
+
+Mở **Subscriptions → Accounts** hoặc **Subscriptions → Devices** (cần
+`subscriptions:manage` không đi kèm scope quota như `subscriptions:read`,
+`subscriptions:refresh`, `subscriptions:diagnose`, `subscriptions:report` hay
+`mcp:invoke`). Xem [Hạn mức gói đăng ký](./subscription-quota) để thiết lập từ
+CLI.
+
+Console hiển thị các số liệu gần nhất do các thiết bị đã ghép đôi báo cáo lên
+(`ak subscriptions connect <provider> --gateway` và `ak subscriptions sync`);
+console không hỏi trực tiếp nhà cung cấp và không giữ credential nhà cung cấp
+bên thứ ba ở chế độ này. Trên các gateway hosted của AgentKit, việc lưu key
+OpenCode Go trên gateway và lập lịch tư vấn vẫn tắt.
+
+- **Waiting for your decision:** Liệt kê các yêu cầu cấp quyền hoặc ngắt kết nối
+  từ client (mỗi yêu cầu hết hạn sau 10 phút) và các ghép đôi thiết bị đang chờ.
+  Lệnh `ak subscriptions connect` tự kết nối ngay trừ khi thiết bị không có mã
+  định danh ổn định cần chọn giữa nhiều tài khoản, chủ sở hữu từng huỷ liên kết
+  thiết bị, client khác đã báo cáo cho thiết bị đó, hoặc vượt mức trần (64 thiết
+  bị mỗi chủ sở hữu, 16 tài khoản mỗi nhà cung cấp).
+- **Accounts:** Hiển thị bí danh, gói, nhóm, thiết bị liên kết, phần trăm còn
+  lại (giá trị không rõ không bao giờ bị hiển thị là 0 hay không giới hạn), giờ
+  đặt lại theo giờ địa phương và độ mới dữ liệu (dữ liệu chuyển sang cũ sau
+  `maxAgeSeconds`, mặc định 600 giây).
+- **Thiết bị và quyền client:** Liên kết, huỷ liên kết, kết nối lại hoặc thu hồi
+  ghép đôi thiết bị đang hoạt động, và thu hồi quyền của MCP client bất cứ lúc
+  nào.
+- **Lịch sử và cảnh báo:** Lịch sử hạn mức do nhà cung cấp báo cáo và cảnh báo
+  hạn mức đều tắt mặc định. Bật chúng trong mục **History and alerts** (áp dụng
+  cho toàn bộ tài khoản sở hữu, với thời gian lưu 1, 7, 14, 30, 60 hoặc 90 ngày
+  và ngưỡng cảnh báo thấp từ 1% đến 50%). Tắt từng mục sẽ xoá lịch sử hoặc cảnh
+  báo đã lưu; **Delete all history** xoá toàn bộ mẫu đã lưu nhưng giữ nguyên cài
+  đặt.
+- **Xác nhận thao tác huỷ diệt:** Ngắt kết nối hoặc xoá tài khoản, huỷ liên kết
+  thiết bị, hoặc thu hồi client/ghép đôi yêu cầu gõ chính xác `delete` để xác
+  nhận.
+
+## Chọn My Skills
+
+Mở **Skills → My Skills** (cần `mcp:manage` không có `mcp:invoke` để thay đổi;
+phiên có thêm `mcp:invoke` chỉ xem được). Bên cạnh các bản phát hành SkillX công
+khai đã cài từ **Skill Store**, mục **AgentKit skills** dùng `skills:read` và
+kit lease của gateway để hiển thị các Kit gắn với tài khoản của bạn:
+
+- Chọn **Check purchases** để làm mới danh sách Kit đã mua.
+- Chọn **Install all AgentKit skills**, **Install kit** / **Remove kit** cho cả
+  một Kit, hoặc mở **Choose skills** (kèm ô lọc theo tên) để cài hoặc gỡ từng
+  Skill riêng lẻ. Mỗi Skill đã chọn hiển thị trạng thái `Ready` hoặc `Pending`
+  cho tới khi xác minh xong.
+- Mở **Built-in Skills · AgentKit Core** để quản lý các Skill Core có sẵn thông
+  qua những Kit bạn sở hữu và mở hướng dẫn công khai cho các Skill Core chưa có
+  trong Kit của bạn.
+
+Việc chọn Skill phục vụ chúng cho các phiên MCP của bạn mà không sao chép tệp Kit
+thương mại vào gateway mã nguồn mở. Hãy làm mới danh sách Skill trong MCP client
+sau khi thay đổi.
+
+## Tạo và quản lý collection API Vault
+
+Mở **MCP Servers → API Vault** (cần `mcp:manage` và API Vault đang bật trên
+gateway). Với yêu cầu credential do agent gửi, xem
+[Phản hồi yêu cầu credential API Vault](./api-vault-credential-requests).
+
+### Tạo hoặc nhập collection
+
+1. Chọn **New collection** rồi nhập tên, môi trường và base URL HTTPS công
+   khai—hoặc chọn **Import** rồi chọn **OpenAPI URL**, **Upload file** hoặc
+   **Paste text**.
+   - **OpenAPI URL** tải trực tiếp tài liệu OpenAPI 3 dạng JSON hoặc YAML qua
+     HTTPS công khai mà không gửi credential hay theo chuyển hướng (tối đa 2 MiB,
+     timeout 15 giây). Đây là lần nhập một lần, không thiết lập đồng bộ định kỳ.
+   - **Upload file** và **Paste text** nhận OpenAPI 3.x, Postman, cURL, dotenv
+     hoặc bản xuất AgentKit tối đa 2 MiB. Xoá secret trước khi nhập.
+2. Mở **Environment settings** nếu URL máy chủ bị thiếu hoặc là đường dẫn tương
+   đối, hoặc để đổi tên một môi trường duy nhất vừa nhập.
+3. Chọn **Review import** để kiểm tra host đích, các mục bị bỏ qua/điều chỉnh và
+   xung đột. Các mục xung đột mặc định không được đánh dấu; chỉ đánh dấu nếu
+   muốn thay thế định nghĩa đã lưu.
+
+### Tạo endpoint và chạy dry run
+
+Mở collection và chọn **New endpoint** hoặc **Edit** để đặt tên thao tác, phương
+thức HTTP (`GET`, `HEAD`, `POST`, `PUT`, `PATCH` hoặc `DELETE`), đường dẫn, mức
+rủi ro (`unknown`, `read`, `write` hoặc `destructive`), tham số yêu cầu (thêm
+tham số vị trí `path` cho các placeholder như `/orders/{id}`), header/query cố
+định và JSON Schema cho phần thân yêu cầu. Dùng management API cho thao tác
+GraphQL.
+
+Chọn **Test and preview** trước khi lưu. Thao tác này kiểm tra định nghĩa với
+`dryRun=true` và hiển thị đầy đủ tác động mà không gửi yêu cầu nào tới API đích,
+rồi chờ bạn chọn **Confirm and save**.
+
+### Quản lý môi trường và credential chỉ ghi
+
+- **Environments:** Dùng **New environment** hoặc **Duplicate** để thêm môi
+  trường, chỉnh base URL, biến không chứa secret, chính sách gọi và tuỳ chọn
+  tham số query cho API key, rồi chọn **Make active** trước khi xoá một môi
+  trường đang hoạt động.
+- **Credentials & secrets:** Đặt, xoay vòng hoặc xoá **Collection credential**
+  (được kế thừa bởi các môi trường dùng cùng origin với host đang hoạt động)
+  hoặc credential riêng của từng môi trường (`bearer`, `basic`, `api_key` hoặc
+  JSON giao thức đã bật). Giá trị chỉ ghi, được niêm phong trên gateway, gắn
+  chặt với đúng host đích hiển thị và không bao giờ hiển thị lại. Lưu credential
+  sẽ huỷ các phê duyệt gọi đang chờ; xoá credential riêng của một môi trường để
+  trống ô đó chứ không khôi phục tính kế thừa. Giữ secret ngoài header, tham số,
+  biến và tài liệu nhập. Khi lộ credential, hãy xoay vòng hoặc xoá tại đây đồng
+  thời thu hồi tại nhà cung cấp API đích.
+
+### Phê duyệt độc lập
+
+Các thao tác mới nhập và định nghĩa đã thay đổi đều bắt đầu ở trạng thái
+**quarantined**, và agent không thể gọi cho tới khi được phê duyệt. Để bảo đảm tách biệt nhiệm vụ,
+việc phê duyệt fingerprint của thao tác (hoặc quyết định một lệnh gọi đang giữ)
+phải do một người có `mcp:manage` đăng nhập trên một **OAuth client khác** với
+client đã nhập hoặc chỉnh sửa định nghĩa đó. Sau khi phê duyệt, hãy kiểm thử lệnh
+gọi thực tế bằng MCP client được cấp quyền (`mcp:discover` và `mcp:invoke`).
+
+Để tạm ngừng agent gọi một collection, chọn **Disable**; để xoá vĩnh viễn
+collection cùng các credential của nó, chọn **Delete collection**, kiểm tra bản
+xem trước dry run và xác nhận.
+
+## Liên quan
+
+- [Quản lý MCP gateway từ CLI](./mcp-gateway)
+- [Giao việc cho AgentKit Swarm](./swarm)
+- [Hạn mức gói đăng ký](./subscription-quota)
+- [Phản hồi yêu cầu credential API Vault](./api-vault-credential-requests)
