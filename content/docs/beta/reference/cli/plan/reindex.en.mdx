@@ -16,7 +16,7 @@ ak plan reindex [--path <root>] [--apply]
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--path <root>` | Empty | Scan the safe project-relative directory configured by `paths.plans` (default or fallback: `plans`). Without the flag, the scan starts from the current project; an empty value is refused; a Git worktree root is used when available. |
+| `--path <root>` | Empty | Scan the directory configured by `paths.plans`: a safe project-relative value, or an [absolute one from your user config](../../../concepts/projects-artifacts-checkpoints#keep-plans-in-one-directory-outside-the-project) (default or fallback: `plans`). Without the flag, the scan starts from the current project; an empty value is refused; a Git worktree root is used when available. |
 | `--apply` | `false` | Write recognized plans into the index. Without it, classify only. |
 
 The command accepts no positional arguments. Shared flags are described in
@@ -47,8 +47,28 @@ escape the root are skipped without being read.
 </Callout>
 
 The command is local-only and never prompts. It runs Git context probes but
-does not contact a remote. There is no `--force`, confirmation, snapshot, or
-automatic rollback.
+does not contact a remote. There is no `--force`, confirmation, or automatic rollback,
+and a snapshot is taken only before index rows are removed.
+
+## Index rows outside the plans directory
+
+From the first AgentKit CLI beta after `v3.5.0-beta.39`, reindex also reviews the current project's index rows whose plan
+folder is not directly inside the plans directory, for example after
+`paths.plans` changed. The preview lists them, and `--apply` removes a row only
+when both are true:
+
+- its `plan.md` is gone, including from the other branches that AgentKit checks
+  before it calls a plan missing; and
+- the row holds nothing that only the index has, such as a non-active state,
+  issue or PR links, a current phase, or phase notes.
+
+Every other such row is reported and kept, so plans created with `--basedir`
+stay indexed. AgentKit takes an index snapshot before it removes rows. It skips
+this review when the configured value is not used and the command fell back to
+`plans/`. Plan files are never deleted.
+
+In a shared absolute plans directory, a folder that another project indexed is
+reported as skipped.
 
 ## Output
 
@@ -57,6 +77,8 @@ JSON success uses `kind=plan.reindex`:
 ```text
 data.applied, data.root, data.plans_dir
 data.outcomes[]: slug, status, optional reason, optional store_id, optional phases
+data.pruned[]?, data.kept[]?: id, path, reason
+data.snapshot?
 ```
 
 Human output names dry-run/applied mode and each classification. Plain output
@@ -70,7 +92,7 @@ is tab-separated. Results go to stdout; JSON runtime errors go to stderr.
 | `1` | The root, plans directory, Git context, store, or top-level filesystem operation failed. An unexpected argument also exits `1`. | Fix the reported path/store problem or remove the extra argument, and rerun the preview. |
 | `2` | Flags were invalid. | Correct the invocation. |
 
-Reindex has no dedicated backup. Repository files remain canonical; keep them
+Reindex backs up the index only before it removes rows. Repository files remain canonical; keep them
 under version control, correct them there, and rerun preview before apply.
 
 ## Related commands
