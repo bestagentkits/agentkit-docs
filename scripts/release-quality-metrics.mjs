@@ -69,7 +69,9 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Beta guides/review-page-conversions and ten `ak decision` reference pages
     // per locale (639 -> 650 Beta routes); the Linux fresh build is
     // 5_762_451_272 bytes, rounded up to the next 10 MB.
-    outputBudgetBytes: 5_770_000_000,
+    // Beta guides/swarm per locale (650 -> 651 Beta routes); the Linux fresh
+    // build is 5_773_634_465 bytes, rounded up to the next 10 MB.
+    outputBudgetBytes: 5_780_000_000,
     fileCount: 23_584,
     // Grows with the same per-route file allowance as the 485 -> 517 step.
     // After the v3.2.0 promotion the Linux CI fresh build has 31_727 files; the
@@ -81,7 +83,9 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // Beta guides/review-page-conversions and ten `ak decision` pages add 13
     // files per page and locale, 286 in total (32_975 -> 33_261); the budget
     // rises by the same amount.
-    fileCountBudget: 33_282,
+    // Beta guides/swarm adds 13 files per locale (33_287 files); the budget
+    // rises by the same 26.
+    fileCountBudget: 33_308,
     // Aggregate across the four locale/channel shards (recorded, not budgeted).
     searchBytes: 20_067_964,
     // Each shard is held to this budget on its own: a reader loads one shard.
@@ -95,9 +99,9 @@ export const RELEASE_QUALITY_BASELINE = Object.freeze({
     // troubleshooting/windows, troubleshooting/network, the six
     // `ak subscriptions` reference pages, the `ak self-uninstall`,
     // `ak skills recover` and `ak skills prune-cache` pages,
-    // kits/marketing/skills/page-cro, desktop-app/deploy and the ten
-    // `ak decision` pages ahead of the next promotion.
-    searchPagesPerLocaleChannel: { stable: 619, beta: 649 },
+    // kits/marketing/skills/page-cro, desktop-app/deploy, guides/swarm and the
+    // ten `ak decision` pages ahead of the next promotion.
+    searchPagesPerLocaleChannel: { stable: 619, beta: 650 },
     // Pages outside every channel (the unlisted `_showcase` visual QA page) are
     // real site routes but never search results: each shard must contain only
     // the pages served under its own locale/channel prefix.
