@@ -323,12 +323,24 @@ ak doctor --fix --yes --json
 <Callout type="warning">
   Without `--yes`, `--fix --json` and `--fix --no-interactive` ask nothing and
   apply no fix. `--no-interactive` prints the command that applies each skipped
-  fix on stderr. `--json` prints no such command: find the failing check that has
-  a `fix_cmd` in the report, then run `ak doctor --check <name> --fix --yes`.
+  fix on stderr. With `--json`, read it from that check's `remediation` in the
+  report.
 </Callout>
 
-Review suggested commands before approving them. A fix is rechecked after it
-runs, and a failed repair remains visible in the final report.
+Review suggested commands before approving them. Doctor rechecks after each fix.
+If the check still fails, doctor says on stderr that the fix ran without
+resolving it, and the check stays failed in the report.
+
+In a `--fix --json` report, a failing check whose `fix_cmd` was skipped, refused,
+failed, or did not resolve the problem carries `remediation`: `reason` is a code
+and `steps` says what to do next.
+
+| `remediation.reason` | Meaning |
+| --- | --- |
+| `doctor.fix_not_confirmed` | The fix was skipped because `--yes` was absent. |
+| `doctor.fix_refused` | Doctor does not run this command. |
+| `doctor.fix_failed` | The fix command failed. |
+| `doctor.fix_ineffective` | The fix ran, but the check still fails. |
 
 ## Automation output
 
@@ -343,8 +355,9 @@ data.summary: total, ok, warn, fail, and skip counts
 data.healthy: boolean
 ```
 
-Each check can report a name, status, evidence, a suggested fix command, and
-additional details. `advisory: true` is present only on advisory rows; false is
+Each check can report a name, status, evidence, a suggested fix command,
+additional details, and, after `--fix`, a
+[`remediation`](#apply-fixes-safely). `advisory: true` is present only on advisory rows; false is
 omitted. Advisory rows retain `status: "warn"`, and `summary.warn` includes both
 actionable warnings and Notes. There is no `summary.notes` field. Gate on the
 outer `schema_version` and `kind` before reading `data`.
@@ -363,6 +376,10 @@ shared [error envelope](../cli-conventions#json-output).
 The default unhealthy result is therefore not a process failure. Notes do not
 change `healthy`, `--exit-on-fail`, `--fix`, or exit classification. Use
 `--exit-on-fail` only when process status should represent health.
+
+A check that has not reported a result when the time limit ends is a warning with
+an unknown state, so it does not change `healthy` or fail `--exit-on-fail`. Rerun
+it on its own with `ak doctor --check <name>`.
 
 ## Verify and recover
 
