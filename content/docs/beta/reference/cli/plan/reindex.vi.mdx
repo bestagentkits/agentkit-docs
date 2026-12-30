@@ -16,7 +16,7 @@ ak plan reindex [--path <root>] [--apply]
 
 | Cờ | Mặc định | Mô tả |
 | --- | --- | --- |
-| `--path <root>` | Trống | Scan thư mục an toàn, tương đối với project, do `paths.plans` cấu hình (mặc định hoặc fallback: `plans`). Khi bỏ cờ, lệnh bắt đầu từ project hiện tại; giá trị trống bị từ chối; dùng root của Git worktree nếu có. |
+| `--path <root>` | Trống | Scan thư mục do `paths.plans` cấu hình: giá trị tương đối với project và an toàn, hoặc [giá trị tuyệt đối từ cấu hình user](../../../concepts/projects-artifacts-checkpoints#gom-plan-vào-một-thư-mục-ngoài-project) (mặc định hoặc fallback: `plans`). Khi bỏ cờ, lệnh bắt đầu từ project hiện tại; giá trị trống bị từ chối; dùng root của Git worktree nếu có. |
 | `--apply` | `false` | Ghi plan hợp lệ vào index. Khi thiếu cờ này, lệnh chỉ phân loại. |
 
 Lệnh không nhận argument theo vị trí. Xem cờ dùng chung trong
@@ -46,7 +46,28 @@ skip mà không được đọc.
 </Callout>
 
 Lệnh chỉ hoạt động cục bộ và không prompt. Nó chạy Git context probe nhưng
-không liên hệ remote. Không có `--force`, xác nhận, snapshot hay rollback tự động.
+không liên hệ remote. Không có `--force`, xác nhận hay rollback tự động,
+và snapshot chỉ được chụp trước khi dòng index bị xoá.
+
+## Dòng index nằm ngoài thư mục plan
+
+Từ bản beta AgentKit CLI đầu tiên sau `v3.5.0-beta.40`, reindex còn rà soát các dòng index của project hiện tại có thư
+mục plan không nằm trực tiếp trong thư mục plan, ví dụ sau khi `paths.plans`
+thay đổi. Bản preview liệt kê các dòng này, và `--apply` chỉ xoá một dòng khi
+cả hai điều sau đều đúng:
+
+- `plan.md` của nó không còn, kể cả trên các branch khác mà AgentKit kiểm tra
+  trước khi kết luận một plan đã mất; và
+- dòng đó không chứa dữ liệu chỉ có trong index, như trạng thái khác active,
+  liên kết issue hoặc PR, phase hiện tại hoặc ghi chú phase.
+
+Mọi dòng còn lại được báo ra và giữ nguyên, nên các plan tạo bằng `--basedir`
+vẫn còn trong index. AgentKit chụp snapshot index trước khi xoá dòng. Bước rà
+soát này bị bỏ qua khi giá trị đã cấu hình không được dùng và lệnh đã fallback
+về `plans/`. Tệp plan không bao giờ bị xoá.
+
+Trong thư mục plan tuyệt đối dùng chung, thư mục đã được project khác index sẽ
+được báo là skipped.
 
 ## Đầu ra
 
@@ -55,6 +76,8 @@ JSON thành công dùng `kind=plan.reindex`:
 ```text
 data.applied, data.root, data.plans_dir
 data.outcomes[]: slug, status, optional reason, optional store_id, optional phases
+data.pruned[]?, data.kept[]?: id, path, reason
+data.snapshot?
 ```
 
 Human output nêu mode dry-run/applied và từng classification. Plain output phân
@@ -68,7 +91,7 @@ tách bằng tab. Kết quả dùng stdout; lỗi runtime JSON dùng stderr.
 | `1` | Root, thư mục plans, Git context, store hoặc thao tác filesystem cấp cao lỗi. Truyền argument thừa cũng thoát `1`. | Sửa path/store hoặc bỏ argument thừa, rồi chạy lại preview. |
 | `2` | Cờ không hợp lệ. | Sửa cách gọi. |
 
-Reindex không có backup riêng. Tệp repository vẫn là nguồn chuẩn; giữ chúng
+Reindex chỉ backup index trước khi xoá dòng. Tệp repository vẫn là nguồn chuẩn; giữ chúng
 trong version control, sửa tại đó và preview lại trước apply.
 
 ## Lệnh liên quan

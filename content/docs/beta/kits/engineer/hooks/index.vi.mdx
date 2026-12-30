@@ -43,6 +43,41 @@ package:
 Những kết quả này hỗ trợ workflow Engineer; chúng không tự phê duyệt plan,
 commit, merge, deploy hay phát hành công việc thay bạn.
 
+## Snapshot tiến độ plan
+
+Từ bản beta AgentKit CLI đầu tiên sau `v3.5.0-beta.40`, Hook của Engineer duy trì một phần **Progress snapshot
+(AgentKit)** ở cuối `plan.md` của plan đang hoạt động, để bạn tiếp tục một lượt
+chạy bị gián đoạn ngay từ tệp. Phần này ghi danh sách task của session, trạng
+thái checkbox của plan, branch, commit mới nhất và các tệp chưa commit. Session
+mới, được tiếp tục hoặc vừa compact sẽ được xem phần đó, với trạng thái checkbox
+đọc trực tiếp, và làm tiếp từ mục chưa xong đầu tiên.
+
+Plan đang hoạt động là plan mà session đã kích hoạt, hoặc con trỏ
+`ak plan use` / `ak plan create` của worktree. Plan chỉ khớp theo tên branch,
+hoặc đã completed, cancelled hay archived, không bao giờ bị ghi. Chỉ session
+gắn với plan (đã kích hoạt, hoặc đã đọc hay sửa tệp của plan) mới ghi danh sách
+task. Session khác trong cùng worktree giữ nguyên các task đã ghi và có thể làm
+mới trạng thái plan, branch và danh sách tệp.
+
+Chỉ phần nằm giữa hai marker `agentkit:progress` bị thay thế; marker thiếu, lặp
+hoặc không cân xứng thì không ghi gì. `plan.md` là symlink được giữ nguyên, phần
+này có giới hạn kích thước, và chuỗi có dạng token được che. Vì snapshot nằm
+trong plan, `plan.md` sẽ hiện là đã sửa trong Git khi công việc đang dở.
+
+| Runtime | Ghi khi | Giới hạn |
+| --- | --- | --- |
+| Claude Code | cập nhật task, `Stop`, `PreCompact`, `SessionEnd` | Ngắt giữa chừng hoặc process bị kill không phát event nào, nên phần ghi gần nhất được giữ. |
+| Codex | `Stop`, `PreCompact`, `SessionEnd` | Không đọc danh sách task; phần này chứa plan, branch và tệp. |
+| Pi | `Stop`, `PreCompact` | Không có danh sách task. |
+| Oh My Pi, OpenCode 2.x | `Stop`, `PreCompact`, `SessionEnd` | Chưa xác minh việc thu danh sách task. |
+| Cursor, Grok Build | không bao giờ | Không có phần snapshot và không có thông báo tiếp tục. |
+
+Snapshot cần Engineer Kit của bản phát hành đó, nên hãy refresh Kit đã cài sau
+khi cập nhật AgentKit (`ak update`).
+
+Để tắt, chạy `ak config prefs set hooks.plan-progress false`. Đặt
+`hooks.session-state` thành `false` cũng tắt tính năng này.
+
 ## Context firewall và agent behavior linter
 
 Hook `context-firewall` chạy trước các lệnh `Bash`, `PowerShell`, `Read`, `Grep`
@@ -137,8 +172,8 @@ tool.
 
 ## Phê duyệt truy cập tệp nhạy cảm
 
-Hook `privacy-block` chạy trước các lệnh gọi `Read`, `Write`, `Edit`, `Bash` và
-`PowerShell`,
+Hook `privacy-block` chạy trước các lệnh gọi `Read`, `Write`, `Edit`, `Grep`,
+`Bash` và `PowerShell`,
 bảo vệ các tệp dotenv như `.env` và `.env.local`, tệp credentials,
 `secrets.yaml` hoặc `secret.yml`, tệp `.pem` và `.key`, cùng SSH private key.
 Lần truy cập đầu tiên vào một path như vậy bị từ chối trên mọi runtime và mọi
@@ -153,6 +188,11 @@ hoặc viết dưới dạng NTFS alternate data stream hay tên ngắn 8.3 củ
 được nhận diện. Các tệp mẫu như `.env.example`,
 `.env.sample` và `.env.template` vẫn được phép, và một biểu thức mã nguồn như
 `process.env.API_KEY` không bị coi là path tệp.
+
+Sau `v3.5.0-beta.40`, công cụ tệp hoặc patch cũng bị hỏi khi gọi tên tệp bí mật
+bằng kiểu chữ hoa/thường khác hoặc đi tới nó qua liên kết. `Grep` được kiểm tra
+theo `path` và `glob`, không theo mẫu tìm kiếm; tìm trên cả một thư mục vẫn có
+thể khớp tệp bí mật nằm trong đó.
 
 Thông báo từ chối nêu rõ thao tác (`read`, `write` hoặc `edit`) và yêu cầu agent
 hỏi bạn qua khả năng ask-user của runtime: `AskUserQuestion` trên Claude Code,
@@ -354,8 +394,11 @@ trường mà workflow Engineer sử dụng. Giá trị tương đối của `pa
 `paths.plans` được resolve dưới project base của session. Giá trị tuyệt đối được
 export nguyên vẹn dưới dạng `CK_DOCS_PATH` hoặc `CK_PLANS_PATH`, thay vì được
 join vào path của project. Export này cung cấp các vị trí đã cấu hình cho Skill;
-các bề mặt plan, journal và dashboard Go native yêu cầu riêng `paths.plans`
-tương đối theo project và fallback về `plans/` khi giá trị là path tuyệt đối.
+`ak plan`, journal và dashboard resolve `paths.plans` riêng: từ bản beta
+AgentKit CLI đầu tiên sau `v3.5.0-beta.40`, chúng dùng [giá trị tuyệt đối từ cấu
+hình user của
+bạn](../../../concepts/projects-artifacts-checkpoints#gom-plan-vào-một-thư-mục-ngoài-project)
+và bỏ qua giá trị tuyệt đối trong cấu hình project.
 
 ## Projection theo runtime
 

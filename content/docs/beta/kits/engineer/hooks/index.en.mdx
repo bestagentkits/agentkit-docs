@@ -42,6 +42,42 @@ The active graph is organized around outcomes rather than package file count:
 These outcomes support the Engineer workflow; they do not approve a plan,
 commit, merge, deploy, or release work for you.
 
+## Plan progress snapshot
+
+From the first AgentKit CLI beta after `v3.5.0-beta.40`, Engineer Hooks keep one **Progress snapshot (AgentKit)** section
+at the end of the active plan's `plan.md`, so you can resume an interrupted run
+from the file. It records the session's task list, the plan's checkbox state,
+the branch, the latest commit, and uncommitted files. A new, resumed, or
+compacted session is shown that section, with checkbox state read live, and
+continues from the first unfinished item.
+
+The active plan is the one the session activated, or the worktree's
+`ak plan use` or `ak plan create` pointer. A plan that only matches the branch
+name, or that is completed, cancelled, or archived, is never written. Only a
+session bound to the plan (it activated the plan, or read or changed its files)
+writes the task list. Another session in the same worktree keeps the recorded
+tasks and may refresh the plan state, branch, and files.
+
+Only the text between the two `agentkit:progress` markers is replaced; a
+missing, duplicated, or unbalanced marker means nothing is written. A symlinked
+`plan.md` is left alone, the section is size-limited, and token-shaped text is
+redacted. Because the snapshot lives in the plan, `plan.md` shows as modified in
+Git while work is in progress.
+
+| Runtime | Written on | Limit |
+| --- | --- | --- |
+| Claude Code | task updates, `Stop`, `PreCompact`, `SessionEnd` | An interrupt or a killed process fires no event, so the last recorded section stands. |
+| Codex | `Stop`, `PreCompact`, `SessionEnd` | Its task list is not read; the section holds plan, branch, and files. |
+| Pi | `Stop`, `PreCompact` | No task list. |
+| Oh My Pi, OpenCode 2.x | `Stop`, `PreCompact`, `SessionEnd` | Task-list capture is not verified. |
+| Cursor, Grok Build | never | No section and no resume notice. |
+
+The snapshot needs the Engineer Kit from that release, so refresh an installed
+Kit after updating AgentKit (`ak update`).
+
+To turn it off, run `ak config prefs set hooks.plan-progress false`. Setting
+`hooks.session-state` to `false` also turns it off.
+
 ## Context firewall and agent behavior linter
 
 The `context-firewall` Hook runs before `Bash`, `PowerShell`, `Read`, `Grep`,
@@ -134,8 +170,8 @@ Claude Code and Codex, and is admitted to the Pi reviewed Hook allowlist on
 
 ## Sensitive-file approval
 
-The `privacy-block` Hook runs before `Read`, `Write`, `Edit`, `Bash`, and
-`PowerShell` calls and guards dotenv files such as `.env` and `.env.local`, credentials files,
+The `privacy-block` Hook runs before `Read`, `Write`, `Edit`, `Grep`,
+`Bash`, and `PowerShell` calls and guards dotenv files such as `.env` and `.env.local`, credentials files,
 `secrets.yaml` or `secret.yml`, `.pem` and `.key` files, and SSH private keys.
 The first access to one of these paths is denied on every runtime and every
 tool path, including paths named inside shell commands and Codex `apply_patch`
@@ -149,6 +185,11 @@ by a dot-leading glob, or spelled as an NTFS alternate data stream or Windows
 8.3 short name is recognised too. Template files such
 as `.env.example`, `.env.sample`, and `.env.template` stay allowed, and a
 source expression such as `process.env.API_KEY` is not treated as a file path.
+
+After `v3.5.0-beta.40`, a file tool or patch is also asked about when it names a
+secret in another letter case or reaches one through a link. A `Grep` is checked
+by its `path` and `glob`, not by its search pattern; a plain directory search can
+still match a secret file inside that directory.
 
 The denial names the operation (`read`, `write`, or `edit`) and tells the agent
 to ask you through the runtime's ask-user capability: `AskUserQuestion` on
@@ -354,9 +395,11 @@ the environment used by Engineer workflows. A relative `paths.docs` or
 `paths.plans` value resolves under the session's project base. An absolute value
 is exported verbatim as `CK_DOCS_PATH` or `CK_PLANS_PATH`, rather than being
 joined to the project path. This export makes the configured locations
-available to Skills; Go-native plan, journal, and dashboard surfaces separately
-require a project-relative `paths.plans` and fall back to `plans/` for an
-absolute value.
+available to Skills. `ak plan`, journals, and the dashboard resolve
+`paths.plans` separately: from the first AgentKit CLI beta after `v3.5.0-beta.40`, they
+honor an [absolute value from your user
+config](../../../concepts/projects-artifacts-checkpoints#keep-plans-in-one-directory-outside-the-project)
+and ignore one from a project config.
 
 ## Runtime projection
 

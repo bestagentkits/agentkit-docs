@@ -1,0 +1,140 @@
+---
+title: Free disk space with ak-disk-cleanup
+description: Preview the dependency and build folders of inactive projects, then permanently remove only the ones you select.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
+
+Use `ak-disk-cleanup` when the disk is full or old projects still hold large
+dependency and build folders. The Skill shows what each folder frees and how to
+rebuild it, then removes only the folders you pick.
+
+## Choose ak-disk-cleanup for inactive projects
+
+### Use ak-disk-cleanup when
+
+- Projects nobody has touched for weeks still hold `node_modules`, `target`, or
+  framework build folders.
+- You want to see sizes and rebuild commands before anything is deleted.
+
+### Choose another workflow when
+
+- You want to remove a Git worktree. Use [`ak-worktree`](./worktree).
+- You want to clear caches or temporary folders of a parallel run. Use
+  [`ak-orchestrate`](./orchestrate).
+- You want to free Docker data, system caches, AI models, or personal files.
+  The Skill does not touch them.
+
+## Prepare the machine
+
+- Complete [Onboarding](../../../getting-started/onboarding), and confirm the
+  Kit containing `ak-disk-cleanup` is installed for the runtime and scope you
+  use.
+- Use Linux or macOS with Python 3.9 or later and Git 2.31 or later. Windows is
+  refused, because the script cannot check there which projects are in use.
+- Know which folder holds your projects. The home folder and the filesystem root
+  are refused.
+
+## Run the Skill
+
+<Tabs items={['Claude Code', 'Cursor', 'Codex']}>
+  <Tab value="Claude Code">
+
+```text
+/ak-disk-cleanup ~/projects --older-than 60
+```
+
+  </Tab>
+  <Tab value="Cursor">
+
+```text
+/ak-disk-cleanup ~/projects --older-than 60
+```
+
+  </Tab>
+  <Tab value="Codex">
+
+```text
+$ak-disk-cleanup ~/projects --older-than 60
+```
+
+  </Tab>
+</Tabs>
+
+| Input | Behavior |
+| --- | --- |
+| `[projects-folder...]` | One or more folders to search |
+| `--older-than DAYS` | Minimum days without activity; the default is 30 |
+
+The Skill looks for `node_modules`, `target`, `dist`, `build`, `.next`, `.nuxt`,
+`.svelte-kit`, and `.turbo` beside a matching project manifest.
+
+## Understand the workflow
+
+1. **The Skill previews.** It lists each folder with its path, the space it
+   frees, the days without activity, and the rebuild command. Nothing is
+   deleted.
+2. **The Skill explains what it kept.** Skipped folders are summarized by
+   reason.
+3. **You select.** A general request to free space is not a selection. Without
+   an answer, the Skill stops at the preview.
+4. **The Skill checks again and removes.** Each selected folder is rechecked
+   just before deletion.
+5. **The Skill reports.** You get the freed space and the reason for every
+   skipped or failed folder.
+
+A folder stays when any of these is true:
+
+- Git tracks a file in it, or does not ignore it.
+- The project manifest beside it is not tracked by Git, for example a library
+  inside `vendor`.
+- The project has recent commits, edits, or installs.
+- A process or container uses it.
+- It contains a Git repository or a mount point.
+- It was replaced after the preview.
+
+## Keep approval and safety with you
+
+<Callout type="warn" title="Deletion is permanent">
+  Removed folders do not go to the trash. They come back only when you run their
+  rebuild command. `dist` and `build` may hold release files that cannot be
+  rebuilt identically, so keep them unless you are sure.
+</Callout>
+
+Read two warnings in the preview before you select:
+
+- **A container can see the folder.** Check whether that container serves the
+  project.
+- **Some processes could not be read.** Processes of other users were not fully
+  checked, so confirm that nobody else is using the project.
+
+If the script refuses a folder, do not delete that folder by hand to get around
+the refusal.
+
+## Verify the result
+
+- Only the folders you selected were removed.
+- The report states the freed space and lists each skipped or failed folder with
+  its reason. If a deletion stopped halfway, it also says where the remaining
+  files are.
+- Before you work on a cleaned project again, run its rebuild command.
+
+Files hard-linked to a package store are not counted as freed space, so the
+reported number can be smaller than the folder size.
+
+## Troubleshoot or continue
+
+| Symptom | Safe next step |
+| --- | --- |
+| The Skill refuses the folder | Pass the folder that holds your projects, not the home folder or the filesystem root. |
+| An old project is missing from the preview | Check the skipped reasons; it may have recent activity or an untracked manifest. |
+| A selected folder was skipped | It changed or came into use after the preview. Preview again. |
+| The run stops before listing folders | Processes, working directories, or container mounts could not be read. Fix the reported cause; do not bypass the check. |
+| The runtime does not recognize the Skill | Confirm target and scope, restart the session, then follow [Runtime cannot find a Skill or Agent](../../../troubleshooting/runtime-cannot-find-skill-or-agent). |
+
+## Know the current limits
+
+- Containers are found only when the `docker` command is on `PATH`.
+- Only the folder names listed above are considered.
+- Rebuilding may need network access and the project's original toolchain.

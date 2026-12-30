@@ -1,6 +1,6 @@
 ---
 title: Run work with AgentKit Swarm
-description: Hand several issues or research tasks to AgentKit Swarm through your MCP gateway, cap how many a run takes, read its file-overlap warnings, limit spending on runs started from GitHub, and turn on skills or read-only connected tools when your gateway offers them.
+description: Hand several issues or research tasks to AgentKit Swarm through your MCP gateway, follow sessions and steer agents, read linked-task messages and research sources, fix failing checks on draft pull requests, cap run size and GitHub-triggered spending, and enable optional skills or read-only connected tools.
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
@@ -65,6 +65,86 @@ starts the count again. The result tells you what to do next for that issue.
 
 If a task has been ready to start, or waiting for budget, for 30 minutes, the run's
 activity says once what it is waiting for. Nothing else changes.
+
+## Follow a session and steer an agent
+
+Opening **Swarm** in the gateway console lists your runs under **Sessions**, where you
+can search by goal and open a session to read its **Conversation** alongside
+**Run controls**.
+
+- Once a task has started and is working or waiting (not `pending`, recovering,
+  publishing, finished, or the closing review of a multi-task run), enter up to
+  4,000 characters in the conversation composer and choose **Send** or press
+  `Ctrl+Enter` / `Cmd+Enter`, or expand **Send new directions** on the task and
+  choose **Send**.
+- When a run has several active tasks, select the target task in **Send to** before
+  sending.
+- The agent reads your directions at its next step. Directions cannot raise the
+  spending limit, change the repository, or grant new capabilities, and steering does
+  not reach an agent while it is fixing checks on a draft pull request.
+- Once a session finishes, its conversation is read-only.
+
+## Read agent messages and research sources
+
+On the run detail page, each task card exposes extra inspection panels when they apply:
+
+- **Messages (linked tasks only):** Shown only for tasks that depend on another task or
+  have another task depending on them inside the same run. Expand **Messages** to load
+  what linked tasks exchanged, 20 entries per page (**Show more messages**). Each entry
+  is labeled `Finding`, `Correction`, `Decision` (with topic and `(replaced later)`
+  when a newer decision supersedes it), `Question`, or `Reply`. Agents write these
+  messages, so check important claims yourself.
+- **Sources (finished research runs):** Shown on research runs and populated from the
+  assignment's `sources.json` output once the run finishes. Expand **Sources** to browse
+  20 entries at a time (**Show more sources**). The console parses up to 500 entries
+  from a `sources.json` file of at most 1 MiB; if the file is larger or cannot be
+  parsed, download `sources.json` under **Files**. Only `http://` and `https://`
+  addresses render as links, and each row notes whether the agent read the page
+  (`page read`) or only saw a search snippet (`search extract only`), plus whether it
+  was `cited`. Sources show where to look; nothing checks automatically that a source
+  supports the summary.
+
+Both **Messages** and **Sources** are removed when the run's saved content is deleted
+or expires.
+
+## Fix failing checks on a draft pull request (off by default)
+
+When the gateway operator turns draft-PR check fixes on, the run terms and the
+**Swarm → GitHub App** page state that coding agents may push up to **two** further
+commits to their own open draft pull request when its checks fail. Where the gateway
+enables it, this permission is on by default for new runs—including earlier GitHub
+connections and trigger rules—unless the connection or rule was saved with draft
+updates turned off.
+
+- **Polling and bounds:** After opening the draft, the run checks CI status about once
+  a minute when a worker slot is available. If no checks appear within 2 minutes, the
+  run assumes the repository has none; if checks are still pending after 30 minutes,
+  waiting ends. Tasks that another task depends on are not followed for CI so
+  downstream work is not held up. All fix commits stay within the run's existing
+  spending limit, turn cap, and deadline, and in a run with a closing review, waiting
+  and fixing stop when the review window begins.
+- **What the agent sees and can change:** Failed check names, summaries, and
+  annotations go to the same agent as untrusted data; raw CI job logs are not read.
+  Checks that were cancelled, are stale, wait for approval, or also fail on the base
+  commit are skipped. Before reading checks or pushing, GitHub push access is
+  rechecked. Each fix is a single non-force commit on the exact head commit the run
+  previously pushed, only while the pull request remains an open draft. CI files stay
+  closed to the agent, nothing is marked ready or merged, and a branch with a newer
+  commit from someone else is left alone.
+- **Pausing and stopping:** Pausing a run holds further check fixes until resumed.
+  Cancelling, revoking, or choosing **Stop everything** ends the loop (commits already
+  pushed stay on GitHub). Once a draft is open, its link and summary stand as finished
+  work even if the follow-up ends early from cancellation, a stop, or a timeout; only
+  revoking access marks it cancelled.
+- **Review change requests:** When the **GitHub App** page also offers review fixes,
+  connecting (or reconnecting an earlier connection) lets a reviewer with push access
+  request changes on the exact commit the agent pushed to its open draft while the run
+  is still following checks. Up to 4,000 characters of review text and inline comments
+  are sent to the model as untrusted feedback; editing or dismissing the review
+  invalidates a pending fix. CI fixes and review fixes share the **same two attempts**,
+  spending limit, and deadline. A review received after the run stops following checks
+  does not restart it, and trigger rules or earlier connections do not acquire
+  review-fix permission automatically.
 
 ## Limit spending on runs started from GitHub
 

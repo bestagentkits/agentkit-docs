@@ -22,10 +22,10 @@ export const RELEASE_SHAPE_BASELINE = Object.freeze({
   // troubleshooting/network, the six reference/cli/subscriptions pages, reference/cli/self-uninstall,
   // reference/cli/skills/recover, reference/cli/skills/prune-cache,
   // kits/marketing/skills/page-cro, desktop-app/deploy, guides/swarm,
-  // guides/mcp-console and the ten reference/cli/decision pages ahead of the
-  // next promotion.
-  sourceRoutesPerLocaleChannel: { stable: 621, beta: 653 },
-  routesPerLocaleChannel: { stable: 620, beta: 652 },
+  // guides/mcp-console, the ten reference/cli/decision pages and
+  // kits/engineer/skills/disk-cleanup ahead of the next promotion.
+  sourceRoutesPerLocaleChannel: { stable: 621, beta: 654 },
+  routesPerLocaleChannel: { stable: 620, beta: 653 },
   reviewedSourceOnlyRoutes: [
     {
       route: 'changelog',
