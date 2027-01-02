@@ -1,0 +1,299 @@
+---
+title: Set up your MCP gateway in the web console
+description: Sign in to the AgentKit MCP web console, configure personal Swarm model providers and Cloudflare infrastructure, connect the Swarm GitHub App, manage device-reported subscriptions, select My Skills, and author API Vault collections with dry runs and independent approvals.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+The AgentKit MCP web console (`/console` on your gateway origin) is the browser
+control plane for managing connections, API Vault collections, skills, device-reported
+subscriptions, and [AgentKit Swarm](./swarm). For terminal management, see
+[Manage your MCP gateway from the CLI](./mcp-gateway).
+
+<Callout type="info">
+  Pages whose feature is turned off on a gateway appear as unavailable (and
+  **Swarm** is hidden while the Swarm module is off). Pages your current sign-in
+  cannot access appear as locked with the scope they require.
+</Callout>
+
+## Sign in, renew sessions, and verify identity
+
+1. Open `/console` on your gateway origin.
+2. Choose **Sign in with AgentKit** (authorization code with PKCE via the
+   gateway's public client) when configured, or paste a direct user access token
+   as a fallback.
+3. Confirm your account label and scopes in the top bar.
+
+Browser sessions accept a direct user token carrying `mcp:manage`,
+`observability:read`, or `subscriptions:manage` (when subscriptions are enabled),
+and refuse any token holding `mcp:invoke`. The gateway seals the access token
+(and, for AgentKit sign-in, the refresh token) in an `HttpOnly` cookie using
+authenticated encryption, keeps the CSRF token in memory only, and never stores
+bearer tokens in browser storage.
+
+- **Automatic renewal and session cap:** An AgentKit OAuth session renews its
+  short-lived access token automatically with the sealed refresh token up to the
+  8-hour session cap. If renewal fails, sign in again. A pasted-token session
+  ends when that token expires or at the 8-hour cap, whichever comes first.
+- **Refreshing scopes:** If the gateway enables a new feature after you signed
+  in (such as Swarm, Subscriptions, or account profile display), sign out and
+  sign in again so the new session requests the updated scopes (`swarm:manage`,
+  `subscriptions:manage`, or `account:read`).
+- **Friendly account identity:** When your OAuth session includes `account:read`
+  and the Account API confirms your signed-in subject, the top bar shows your
+  account name or email. Without a confirmed profile, the console hides raw
+  UUID subjects and displays `AgentKit account` while keeping the account menu
+  usable.
+- **Sign-out and token revocation:** Choosing **Sign out** clears the session
+  cookie and revokes the OAuth refresh grant on a best-effort basis. Any
+  short-lived access token copied elsewhere remains valid until its normal
+  expiry.
+
+## Configure Swarm model providers
+
+Open **Swarm → Model providers** (requires `swarm:manage` from the console).
+Connecting a personal provider directs new Swarm runs—including automated
+runs—to that account. Use an account you own and check its usage terms.
+
+| Provider | Model | How to connect |
+| --- | --- | --- |
+| **DeepSeek** | `deepseek-flash` | Enter your personal `DEEPSEEK_API_KEY` and choose **Verify and use DeepSeek**. |
+| **OpenCode Go** | `deepseek-v4.1-flash` | Enter your own subscriber `OPENCODE_API_KEY` and choose **Verify and use OpenCode Go**. The gateway operator's owner setting applies only to the runtime's own OpenCode Go key, not your personal key. |
+| **ChatGPT** | `gpt-6-luna` (Pi) | Choose **Sign in with ChatGPT**, enter the one-time code on OpenAI's device login page, and keep the Swarm tab open until it shows **Connected**. |
+
+- **ChatGPT device sign-in:** The one-time code expires after 15 minutes. If
+  OpenAI refuses the code, enable device code login in your ChatGPT security
+  settings or workspace permissions. Swarm refreshes access as needed; choose
+  **Reconnect ChatGPT** if access expires or is revoked, or **Disconnect
+  ChatGPT** to delete the saved tokens and cancel any pending sign-in.
+- **Verification scope:** Key verification reads the provider's model list or
+  usage endpoint without generating text. Passing verification confirms the
+  credential was accepted, not that a model is available or that your balance is
+  sufficient.
+- **Billing and simulated limits:** AgentKit charges nothing for Swarm runs, but
+  runs using a personal provider consume your allowance there and are billed
+  directly by that provider. For simulated spending limits, Swarm counts both
+  OpenCode Go and ChatGPT subscriptions at DeepSeek's peak rate; check the
+  provider's own usage page for actual charges.
+- **Switching, rotation, and revocation:** Choose **Use gateway default** to
+  return new runs to the deployment preset. Stop active runs before replacing or
+  deleting credentials, because active runs lose access on their next model
+  call. The gateway encrypts stored keys and tokens and never displays them
+  again; if a credential is compromised, delete or disconnect it in the console
+  and revoke the key or OAuth grant at the provider.
+
+## Connect Cloudflare infrastructure and optional Workers AI reranking
+
+### Per-owner Cloudflare Swarm runtime
+
+Open **Swarm → Cloudflare** to connect an existing Cloudflare Swarm deployment
+(Durable Objects for runs and agents plus a Container for each coding sandbox):
+
+1. Enter your 32-character hexadecimal **Cloudflare Account ID** and a
+   write-only **Cloudflare API Token** with read access to Workers scripts,
+   Durable Objects, and Containers.
+2. Choose **Verify and connect** (or **Verify and replace**). The gateway checks
+   the run and agent Durable Object namespaces, the runtime's sandbox service
+   binding, and its linked Container without provisioning or removing any
+   Cloudflare resources. If the account has multiple runtime Workers, select one
+   and verify again. Nothing is saved until verification succeeds.
+3. Leave **Runtime signing key** blank to keep new sessions on the gateway
+   runtime while checking your resources. To route new sessions to your own
+   deployment, expand **Run sessions on my infrastructure** and enter that
+   runtime's `SWARM_RUNTIME_KEY`.
+
+A dedicated runtime needs a `workers.dev` endpoint, its own direct model, and
+(for coding runs) GitHub delivery and sandbox repository credentials bound to
+the same GitHub App as the gateway. Gateway model credentials, connected tools,
+and gateway skills remain on the gateway. Use **Test connection** to recheck a
+saved deployment later. Before switching or disconnecting deployments, stop
+active sessions and delete retained content (or wait for it to expire);
+**Disconnect Cloudflare** leaves your Cloudflare resources untouched.
+
+### Cloudflare Workers AI for optional reranking
+
+When a gateway operator enables optional semantic reranking for the Decision
+Layer, owners can store up to three personal rerank providers—`openrouter`,
+`openai_compatible` (with an HTTPS base URL), or `workers_ai` (using your
+32-hex Cloudflare Account ID and a write-only Cloudflare API token)—through the
+gateway's management API (`/api/v1/decisions/provider`).
+
+- **Opt-in only:** Reranking runs only when the gateway feature is on, you have
+  stored a provider, and a route opts in (`rerank: true` or your
+  `rerankByDefault` preference).
+- **Bounded scope and deterministic fallback:** The reranker receives only the
+  task and each candidate's ID, kind, name, and capped description, and can only
+  reorder existing candidates. Any timeout, provider error, or unknown or
+  repeated ID falls back to the deterministic order.
+- **Safe updates and revocation:** Updating or removing a `workers_ai` entry
+  targets that entry by index along with the current `revision` and
+  `providerVersion`, preserving other providers in your chain. You are billed
+  directly by Cloudflare for Workers AI usage; revoke the API token in the
+  Cloudflare dashboard as well as removing it from the gateway when you stop
+  using it.
+
+## Set up the Swarm GitHub App
+
+Open **Swarm → GitHub App**. The setup panel is visible with `swarm:manage` even
+when GitHub coding runs are turned off on the gateway (research runs work
+without GitHub). Registration, repository installation, and contributor sign-in
+are three separate steps:
+
+1. **Gateway operator — register the App and configure the isolated Worker:**
+   Expand **Set up the GitHub App as a gateway operator** (requires an HTTPS
+   console origin) and choose **Create a GitHub App** to open GitHub with the
+   public settings prefilled. Copy the **Callback URL**
+   (`/console/swarm/github`) and **Webhook URL** (`/webhooks/github/swarm`), set
+   the webhook content type to JSON, and configure a random webhook secret of at
+   least 32 characters (stored as `SWARM_GITHUB_WEBHOOK_SECRET` on the gateway
+   Worker). Grant read and write
+   for Contents and Pull requests, read-only for Issues, Checks, Commit
+   statuses, and Metadata, and leave Workflows and account permissions off (keep
+   token expiry on, user authorization during installation off, device flow off,
+   and setup URL empty). Store `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`,
+   `GITHUB_APP_PRIVATE_KEY`, and `GITHUB_APP_CLIENT_SECRET` only in the isolated
+   Swarm GitHub Worker—never in the console or chat, and never reuse a staging
+   App in production.
+2. **Repository owner — install the App:** Use **Install GitHub App** (when the
+   gateway exposes a verified installation link) or **Manage repository access**
+   to grant access only to the repositories needed.
+3. **Contributor — connect your account:** Choose **Connect GitHub** to
+   authorize a GitHub account with push access to those repositories. The
+   gateway rechecks push access before starting coding work. **Disconnect
+   GitHub** or **Use another account** stops active coding runs immediately while
+   leaving already-open draft pull requests on GitHub.
+
+## Manage device-reported subscriptions
+
+Open **Subscriptions → Accounts** or **Subscriptions → Devices** (requires
+`subscriptions:manage` without quota scopes such as `subscriptions:read`,
+`subscriptions:refresh`, `subscriptions:diagnose`, `subscriptions:report`, or
+`mcp:invoke`). See [Subscription quota](./subscription-quota) for CLI setup.
+
+The console displays the last readings reported by your paired devices
+(`ak subscriptions connect <provider> --gateway` and `ak subscriptions sync`);
+it never queries providers directly and holds no third-party provider
+credentials in this mode. On hosted AgentKit gateways, third-party hosted
+OpenCode Go key storage and advisory scheduling remain off.
+
+- **Waiting for your decision:** Lists client access and disconnect requests
+  (each expires after 10 minutes) and pending device pairings. A pairing runs
+  immediately from `ak subscriptions connect` unless a device without a stable
+  account identity must pick among several accounts, the owner previously
+  unlinked the device, another client already reports for it, or the per-owner
+  caps (64 devices per owner, 16 accounts per provider) are exceeded.
+- **Accounts:** Shows each account's alias, plan, groups, linked devices,
+  remaining percentage (unknown is never shown as zero or unlimited), reset time
+  in local time, and freshness (readings turn stale past `maxAgeSeconds`, 600
+  seconds by default).
+- **Devices and client grants:** Link, unlink, reconnect, or revoke active
+  device pairings, and revoke MCP client grants at any time.
+- **History and alerts:** Provider-reported quota history and quota alerts are
+  both off by default. Turn them on in **History and alerts** (owner-wide, with
+  retention of 1, 7, 14, 30, 60, or 90 days and a 1%–50% low-quota threshold).
+  Turning either off deletes stored history or alerts; **Delete all history**
+  clears stored samples while keeping your settings.
+- **Destructive confirmation:** Disconnecting or deleting an account, unlinking
+  a device, or revoking a client or pairing requires typing `delete` to confirm.
+
+## Select My Skills
+
+Open **Skills → My Skills** (requires `mcp:manage`; as on every console page,
+tokens holding `mcp:invoke` are refused). Alongside public
+SkillX releases installed from **Skill Store**, **AgentKit skills** uses
+`skills:read` and the gateway's kit lease to display the kits linked to your
+account:
+
+- Choose **Check purchases** to refresh your linked kits.
+- Choose **Install all AgentKit skills**, **Install kit** / **Remove kit** for
+  one kit, or expand **Choose skills** (with the name filter) to add or remove
+  individual skills. Each selected skill displays `Ready` or `Pending` while
+  verification completes.
+- Expand **Built-in Skills · AgentKit Core** to manage Core skills available
+  through your entitled kits and open public guides for Core skills not covered
+  by your current kits.
+
+Selecting a skill serves it to your MCP sessions without copying commercial kit
+files into the open-source gateway. Refresh the skill list in your MCP client
+after making changes.
+
+## Author API Vault collections
+
+Open **MCP Servers → API Vault** (requires `mcp:manage` and API Vault enabled on
+the gateway). For agent-initiated credential requests, see
+[Respond to API Vault credential requests](./api-vault-credential-requests).
+
+### Create or import a collection
+
+1. Choose **New collection** and enter a name, environment, and public HTTPS
+   base URL—or choose **Import** and pick **OpenAPI URL**, **Upload file**, or
+   **Paste text**.
+   - **OpenAPI URL** fetches a direct public HTTPS OpenAPI 3 JSON or YAML
+     document without credentials or redirects (2 MiB maximum, 15-second
+     timeout). It performs a one-time import rather than recurring sync.
+   - **Upload file** and **Paste text** accept OpenAPI 3.x, Postman, cURL,
+     dotenv, or AgentKit exports up to 2 MiB. Remove secrets before importing.
+2. Expand **Environment settings** if a server URL is missing or relative, or to
+   rename a single imported environment.
+3. Choose **Review import** to inspect destination hosts, skipped or adjusted
+   omissions, and conflicts. Conflicting items stay unchecked by default; check
+   one only to replace the saved definition.
+
+### Author endpoints and run dry runs
+
+Open a collection and choose **New endpoint** or **Edit** to set the operation
+name, HTTP method (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, or `DELETE`), path,
+risk (`unknown`, `read`, `write`, or `destructive`), request parameters (add a
+`path` parameter for placeholders such as `/orders/{id}`), fixed headers or
+query values, and an optional JSON Schema request body. Use the management API
+for GraphQL operations.
+
+Choose **Test and preview** before saving. It validates the definition with
+`dryRun=true` and shows the exact effects without sending any request to the
+upstream API, then waits for **Confirm and save**.
+
+### Manage environments and write-only credentials
+
+- **Environments:** Use **New environment** or **Duplicate** to add targets,
+  edit their base URL, non-secret variables, call policy, and optional API key
+  query parameter, and choose **Make active** before deleting an active
+  environment.
+- **Credentials & secrets:** Set, rotate, or remove a **Collection credential**
+  (inherited by environments on the active host's origin) or a per-environment
+  credential (`bearer`, `basic`, `api_key`, or an enabled protocol JSON
+  credential). Values are write-only, sealed on the gateway, bound to the exact
+  destination host shown, and never displayed again. Saving a credential cancels
+  outstanding call approvals. On the active environment, setting a first
+  credential (except when a person sets it in Automatic mode), removing a
+  credential, or setting a new header or type quarantines the operations again,
+  so approve operations after setting the credential. Removing an environment's
+  own credential leaves its slot empty rather than restoring inheritance. Keep
+  secrets out of headers,
+  parameters, variables, and import documents. To revoke a leaked credential,
+  rotate or remove it here and revoke it at the upstream API provider.
+
+### Independent approvals
+
+Newly imported operations and changed definitions start **quarantined**, and
+agents cannot call them until approved. To preserve separation of duties:
+
+- **Approving an operation definition:** Approving an operation's reviewed
+  fingerprint must be done by a person with `mcp:manage` signed in on a
+  **different OAuth client** than the client that imported or edited the
+  definition. Once approved, test live calls with an authorized MCP client
+  (`mcp:discover` and `mcp:invoke`).
+- **Deciding a held call:** A held call is decided on the **approval page** (not
+  in the console) by a person on a client other than the one that **requested
+  the call**. The console's **Access & Approvals** page lists pending approvals
+  and links to that approval page.
+
+To temporarily stop agents from calling a collection, choose **Disable**; to
+permanently delete the collection and its credentials, choose **Delete
+collection**, review the dry-run preview, and confirm.
+
+## Related
+
+- [Manage your MCP gateway from the CLI](./mcp-gateway)
+- [Run work with AgentKit Swarm](./swarm)
+- [Subscription quota](./subscription-quota)
+- [Respond to API Vault credential requests](./api-vault-credential-requests)
